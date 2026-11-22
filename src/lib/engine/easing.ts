@@ -252,6 +252,22 @@ export function seamArrival(sceneKey: string, groupDur: number, demoteMs: number
   return (0.5 + 0.06 * hash01(h)) * groupDur;
 }
 
+/**
+ * cadenceAct — the B20 motion-cadence clock. One PERCEPTIBLE state change
+ * every `period` ms (3.4–4.0s — the window where a cold, high-RPM audience
+ * decides the frame is static and scrolls). Returns the act index for the
+ * scene-group time `t`; scenes sequence their existing primitives against
+ * it (lamp bloom, light sweep, accent ticks), deterministic in t.
+ */
+export function cadenceAct(t: number, period = 3600): number {
+  return Math.floor(Math.max(0, t) / Math.max(800, period));
+}
+
+/** Progress through the current cadence act, 0..1 (scrub-safe). */
+export function cadencePhase(t: number, period = 3600): number {
+  return (Math.max(0, t) % Math.max(800, period)) / Math.max(800, period);
+}
+
 /** Word-aware wrap: never breaks mid-word. Pure function of the args. */
 export function wrapWords(
   measure: (s: string) => number,

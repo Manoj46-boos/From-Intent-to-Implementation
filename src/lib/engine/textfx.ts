@@ -10,6 +10,7 @@
 
 import { clamp01, easeOutExpo, easeOutCubic, hash01, lerp } from './easing';
 import { PALETTE, rgba, setFont, fitText, wrapText, roundRect, drawSeal, FONT_DISPLAY, FONT_UI, CAPTION_ZONE_TOP, TYPE_FLOOR, LABEL_FLOOR } from './theme';
+import { registerCaptionPill } from './collision';
 
 export interface CaptionWord {
   t: number; d: number; w: string;
@@ -41,31 +42,49 @@ export function drawCaptions(
   const exit = tMs > active.end ? clamp01(1 - (tMs - active.end) / 240) : 1;
   const alpha = Math.min(enter, exit);
   const words = active.words;
-  const size = 40 * scale;
-  setFont(ctx, FONT_UI, size, 700);
-  const spaceW = ctx.measureText(' ').width;
   const maxW = W * CAPTION_MAX_W;
-  // wrap
-  const rows: CaptionWord[][] = [];
-  let cur: CaptionWord[] = [];
-  let curW = 0;
-  for (const w of words) {
-    const ww = ctx.measureText(w.w).width;
-    if (curW + ww + spaceW > maxW && cur.length) {
-      rows.push(cur);
-      cur = [];
-      curW = 0;
+  // (B22/B12) the pill must live INSIDE its own reserved band: the old
+  // pill grew upward without limit — a 4-row caption started at y≈769,
+  // ABOVE the CAPTION_ZONE_TOP line the whole engine treats as law, and
+  // the band contract broke. The size ladder steps the caption down until
+  // the pill's top edge clears the band (baseY ≥ 796).
+  let size = 40;
+  let rows: CaptionWord[][] = [];
+  let rowH = 0;
+  let pillH = 0;
+  let baseY = 0;
+  let spaceW = 0;
+  for (const s of [40, 36, 32, 30, 28]) {
+    setFont(ctx, FONT_UI, s, 700);
+    const spW = ctx.measureText(' ').width;
+    const cand: CaptionWord[][] = [];
+    let cur: CaptionWord[] = [];
+    let curW = 0;
+    for (const w of words) {
+      const ww = ctx.measureText(w.w).width;
+      if (curW + ww + spW > maxW && cur.length) {
+        cand.push(cur);
+        cur = [];
+        curW = 0;
+      }
+      cur.push(w);
+      curW += ww + spW;
     }
-    cur.push(w);
-    curW += ww + spaceW;
+    if (cur.length) cand.push(cur);
+    const cRowH = s * 1.42;
+    const cPillH = cRowH * cand.length + 40;
+    const cBaseY = Math.min(H - cPillH - 44, H - 120 - cPillH * 0.5);
+    size = s;
+    rows = cand;
+    rowH = cRowH;
+    pillH = cPillH;
+    baseY = cBaseY;
+    spaceW = spW;
+    if (cand.length <= 5 && cBaseY >= 796) break;
   }
-  if (cur.length) rows.push(cur);
-  const rowH = size * 1.42;
   const pillW = Math.min(maxW, Math.max(...rows.map((r) => r.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (r.length - 1)))) + 72;
-  const pillH = rowH * rows.length + 40;
   const cx = W / 2;
-  const baseY = Math.min(H - pillH - 44, H - 120 - pillH * 0.5) + (1 - easeOutCubic(enter)) * 14;
-  const py = baseY;
+  const py = baseY + (1 - easeOutCubic(enter)) * 14;
   const px = cx - pillW / 2;
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -83,6 +102,8 @@ export function drawCaptions(
   // the words
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
+  const sc = scale;
+  registerCaptionPill(px / sc, py / sc, pillW / sc, pillH / sc);
   let ry = py + 20 + rowH * 0.5;
   for (const row of rows) {
     const rowW = row.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (row.length - 1);

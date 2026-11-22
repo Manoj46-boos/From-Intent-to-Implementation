@@ -413,8 +413,16 @@ export const SCRIPT: ChapterSpec[] = [
       {
         vo: 'So here\u2019s the question I want you to fight about in the comments \u2014 genuinely, I read them: is a family that splits the fortune cleanly and stays powerful a failure \u2014 and a family that keeps the pile intact but stops speaking to each other a success? The industry has a default answer. I don\u2019t think it survives contact with the Pritzkers.',
         pauseAfter: 400,
-        scene: P('commentPrompt', 'c4-comment', {
-          prompt: 'Which family succeeded \u2014 the one that split the fortune, or the one that kept the pile?',
+        scene: P('reckoning', 'c4-paradox', {
+          // (B18) the paradox-resolve beat finally ships the reckoning
+          // stage — the host standing between the two colliding claims
+          // with the seal stamping the synthesis. The scene was built for
+          // exactly this beat and referenced by zero script lines.
+          claims: [
+            { text: 'The pile stays intact', tone: 'fail' },
+            { text: 'The family still functions', tone: 'endure' },
+          ],
+          synthesis: 'WHICH FAMILY SUCCEEDED?',
         }),
       },
       {

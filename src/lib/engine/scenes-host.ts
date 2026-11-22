@@ -12,14 +12,15 @@
  * commentPrompt / endScreen — the engagement plates.
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drift } from './easing';
+import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drift, wrapWords } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
   paintBg, scenePlate, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
 } from './theme';
-import { goldMotes, subjectHalo, drawRule, impactRing } from './effects';
+import { goldMotes, subjectHalo, drawRule, impactRing, sealRing } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerFigureArea, scaleForFigureArea } from './composition';
+import { registerText } from './collision';
 import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 
@@ -292,37 +293,51 @@ export function duoCounselScene(g: SceneCtx): void {
     pointAt: bWalk ? undefined : secondPoint,
   });
 
-  // the caption plate
+  // the caption plate — (B13) TWO-LINE capacity with word-wrap: the old
+  // plate drew one unwrapped line that clipped at the frame edge in the
+  // roles and leave beats
   if (caption) {
     ctx.save();
     const inP = clamp01((t - 350) / 600);
     ctx.globalAlpha = inP;
     const cw = W * 0.52;
-    const ch = H * 0.16;
+    const ch = H * 0.19;
     const cx = W / 2;
-    const cy = H * 0.16;
+    const cy = H * 0.15;
     estateCard(ctx, cx - cw / 2, cy, cw, ch, { tone: 'gold', shadow: 0.35 });
-    const size = fitText(ctx, caption, cw - 70, FONT_UI, 32, 600);
-    setFont(ctx, FONT_UI, Math.max(size, TYPE_FLOOR - 6), 600);
+    setFont(ctx, FONT_UI, 32, 600);
+    const capLines = wrapWords((w) => ctx.measureText(w).width, caption, cw - 90, 2);
+    const capSize = capLines.length > 1 ? 30 : 32;
+    setFont(ctx, FONT_UI, Math.max(capSize, TYPE_FLOOR - 8), 600);
     ctx.fillStyle = PALETTE.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(caption, cx, cy + ch / 2);
+    capLines.forEach((ln, i) => {
+      const ly = cy + ch / 2 + (i - (capLines.length - 1) / 2) * (capSize * 1.5);
+      ctx.fillText(ln, cx, ly);
+    });
     ctx.restore();
+    registerText('duo-caption', cx - cw / 2, cy, cw, ch);
   }
 }
 
 /**
  * reckoning — the paradox-resolve moment: the two claims collide, the
- * host stands between them, the seal stamps the synthesis.
+ * host stands between them, the seal stamps the synthesis. (B18) The
+ * scene was complete, registered, and referenced by ZERO script beats —
+ * the one stage where the character and the data share the frame sat on
+ * the shelf for the whole film. It is now shipped as an act pivot, and
+ * its claims/synthesis are driven by the beat's props.
  */
 export function reckoningScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
-  paintBg(ctx, W, H, t, g.chapterTone);
-  const claims = [
+  const s = g.s;
+  const claims = (s.claims as { text: string; tone: string }[]) ?? [
     { text: 'The pile stays intact', tone: 'fail' },
     { text: 'The family still functions', tone: 'endure' },
-  ] as { text: string; tone: string }[];
+  ];
+  const synthesis = (s.synthesis as string) ?? 'WHICH FAMILY SUCCEEDED?';
+  paintBg(ctx, W, H, t, g.chapterTone);
   claims.forEach((c, i) => {
     const pop = clamp01((t - i * 260) / 600);
     ctx.save();
@@ -338,6 +353,7 @@ export function reckoningScene(g: SceneCtx): void {
     ctx.textBaseline = 'middle';
     ctx.fillText(c.text, cx, cy + ch / 2);
     ctx.restore();
+    registerText(`claim-${i}`, cx - W * 0.15, H * 0.32, W * 0.30, H * 0.18);
   });
   // the host between them — the near hand PRESENTS the synthesis claim
   subjectHalo(ctx, W * 0.5, H * 0.5, W * 0.17, 1.1);
@@ -352,6 +368,33 @@ export function reckoningScene(g: SceneCtx): void {
     figureTag: 'host',
     pointAt: { x: W * 0.65, y: H * 0.3, w: W * 0.3, h: H * 0.2, hand: 'palm' },
   });
+  // the seal stamps the synthesis — mid-frame, inside the safe band
+  const stampAt = Math.max(2200, g.d * 0.42);
+  const age = t - stampAt;
+  if (age > 0) {
+    sealRing(ctx, W * 0.5, H * 0.665, W * 0.09, age);
+    ctx.save();
+    ctx.globalAlpha = clamp01(age / 400) * 0.97;
+    ctx.translate(W * 0.5, H * 0.665);
+    ctx.rotate(-0.02);
+    setFont(ctx, FONT_UI, 46, 800);
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.9);
+    ctx.lineWidth = 6;
+    const tw = ctx.measureText(synthesis).width;
+    roundRect(ctx, -tw / 2 - 44, -52, tw + 88, 104, 14);
+    ctx.stroke();
+    ctx.lineWidth = 2.4;
+    roundRect(ctx, -tw / 2 - 32, -40, tw + 64, 80, 10);
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.goldDisplay;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.letterSpacing = '4px';
+    ctx.fillText(synthesis, 0, 0);
+    ctx.letterSpacing = '0px';
+    ctx.restore();
+    registerText('reckoning-synthesis', W * 0.5 - tw / 2 - 44, H * 0.665 - 52, tw + 88, 104);
+  }
 }
 
 /**
@@ -390,11 +433,14 @@ export function commentPromptScene(g: SceneCtx): void {
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
   ctx.fillStyle = PALETTE.ivory;
   ctx.textAlign = 'left';
-  const lines = prompt.length > 66 ? [prompt.slice(0, 64), prompt.slice(64)] : [prompt];
+  // (B13) word-wrap, never a mid-word slice — the old cut shipped
+  // "No names need / ed."
+  const lines = wrapWords((w) => ctx.measureText(w).width, prompt, pw - 130, 2);
   lines.forEach((ln, i) => {
-    ctx.fillText(ln, px + 70, py + ph * (0.5 + i * 0.22));
+    ctx.fillText(ln, px + 70, py + ph * (0.5 + (i - (lines.length - 1) / 2) * 0.24));
   });
   ctx.restore();
+  registerText('comment-plate', px, py, pw, ph);
   goldMotes(ctx, W, H, t, 0.6);
 }
 

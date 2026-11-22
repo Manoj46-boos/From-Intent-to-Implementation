@@ -193,6 +193,71 @@ export function occupancyViolations(): OccupancyViolation[] {
   return out;
 }
 
+// ── The presence rule (B19) ──────────────────────────────────────────────────
+// "You are building a stick-man financial channel: the stick man is the
+// retention asset and the brand." The figure must appear — or drive the
+// frame's motif — in at least 40% of the runtime. These are the scene
+// types that stage the figure (the host register, the rebuilt cold open,
+// the statement beats and the two big-number beats that carry the
+// presenter via scenes-cast.deskPresenter).
+export const PRESENCE_FLOOR_PCT = 40;
+
+export const FIGURE_STAGED_TYPES = new Set([
+  'host', 'duoCounsel', 'reckoning',
+  'portraitWall', 'bigText', 'purposeSentence', 'gapBars', 'statCards',
+]);
+
+export interface PresenceReport {
+  totalMs: number;
+  figureMs: number;
+  pct: number;
+  passes: boolean;
+  uncoveredGroups: { type: string; sceneKey: string; ms: number }[];
+}
+
+interface PresenceBeatLike {
+  startMs: number;
+  endMs: number;
+  beat: { scene: { type: string; sceneKey?: string } };
+}
+
+/** Runtime share of beats that stage the figure (consecutive beats of one
+ * scene group merge into one entry for the uncovered list). */
+export function presenceReport(beats: PresenceBeatLike[]): PresenceReport {
+  let figureMs = 0;
+  let totalMs = 0;
+  const uncovered: { type: string; sceneKey: string; ms: number }[] = [];
+  let lastKey: string | null = null;
+  let lastType: string | null = null;
+  for (const b of beats) {
+    const dur = Math.max(0, b.endMs - b.startMs);
+    totalMs += dur;
+    const type = String(b.beat.scene.type);
+    const key = String(b.beat.scene.sceneKey ?? type);
+    if (FIGURE_STAGED_TYPES.has(type)) {
+      figureMs += dur;
+      lastKey = null;
+    } else {
+      if (key === lastKey) {
+        uncovered[uncovered.length - 1].ms += dur;
+      } else {
+        uncovered.push({ type, sceneKey: key, ms: dur });
+      }
+      lastKey = key;
+      lastType = type;
+    }
+  }
+  void lastType;
+  const pct = totalMs > 0 ? (figureMs / totalMs) * 100 : 0;
+  return {
+    totalMs: Math.round(totalMs),
+    figureMs: Math.round(figureMs),
+    pct: Math.round(pct * 10) / 10,
+    passes: pct >= PRESENCE_FLOOR_PCT,
+    uncoveredGroups: uncovered.sort((a, b) => b.ms - a.ms),
+  };
+}
+
 // ── The value-structure gate (ONE dark mass + ONE gold mass) ────────────────
 export interface ValueSample {
   darkPct: number;

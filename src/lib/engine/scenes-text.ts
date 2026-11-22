@@ -5,16 +5,22 @@
  * (the five-question save artifact).
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01, wrapWords } from './easing';
+import { clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01, hashStr, wrapWords } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
-  FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE,
+  FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
 } from './theme';
-import { drawRule, letterbox, sealRing, goldMotes } from './effects';
+import { drawRule, letterbox, sealRing, goldMotes, cadencePulse } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea } from './composition';
+import { registerText } from './collision';
+import { deskPresenter } from './scenes-cast';
 
 // ── bigText — the display statement ─────────────────────────────────────────
+// (B17/B19) the old cut held 10–20s on two lines of text in an empty room
+// — sparse plus static plus unlit reads as an unfinished slide. The beat
+// now gets the figure and one prop: the presenter stands into the right
+// third and the type block sits left-of-center.
 export function bigTextScene(g: SceneCtx): void {
   const { ctx, W, H, t, d } = g;
   const s = g.s;
@@ -23,11 +29,14 @@ export function bigTextScene(g: SceneCtx): void {
   const stamp = s.stamp !== false;
 
   paintBg(ctx, W, H, t, g.chapterTone);
+  // (B20) the statement breathes on the cadence clock
+  cadencePulse(ctx, W, H, t, hashStr(String(g.beat.scene.sceneKey ?? 'big')) % 89);
   // the statement frame — the cinema bars slide in
   const barsP = clamp01(t / 500) * clamp01((d - t) / 500);
   letterbox(ctx, W, H, barsP, 0.085);
 
   const kicker = (s.kicker as string) ?? null;
+  const textCx = W * 0.42;
   ctx.save();
   const inP = clamp01(t / 700);
   ctx.globalAlpha = inP;
@@ -39,14 +48,14 @@ export function bigTextScene(g: SceneCtx): void {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.letterSpacing = '6px';
-    ctx.fillText(kicker.toUpperCase(), W / 2, H * 0.28);
+    ctx.fillText(kicker.toUpperCase(), textCx, H * 0.28);
     ctx.letterSpacing = '0px';
   }
   // the display lines — engraved serif, one gold
   setFont(ctx, FONT_DISPLAY, 84, 600);
   let size = 84;
   for (const ln of lines) {
-    size = Math.min(size, fitText(ctx, ln, W * 0.72, FONT_DISPLAY, 92, 600));
+    size = Math.min(size, fitText(ctx, ln, W * 0.60, FONT_DISPLAY, 92, 600));
   }
   size = Math.max(size, TYPE_FLOOR + 8);
   setFont(ctx, FONT_DISPLAY, size, 600);
@@ -59,14 +68,25 @@ export function bigTextScene(g: SceneCtx): void {
       ? PALETTE.goldDisplay
       : PALETTE.ivory;
     ctx.translate(0, (1 - pop) * 18);
-    ctx.fillText(ln, W / 2, ly);
+    ctx.fillText(ln, textCx, ly);
     ctx.restore();
   });
   // the underline rule
-  drawRule(ctx, W / 2, cy + size * 0.9 + 30, W * 0.16, 0.75);
+  drawRule(ctx, textCx, cy + size * 0.9 + 30, W * 0.16, 0.75);
   ctx.restore();
+  registerText('bigtext-block', textCx - W * 0.31, cy - lines.length * size * 0.72, W * 0.62, lines.length * size * 1.44 + 80);
 
   goldMotes(ctx, W, H, t, 0.7);
+  // (B17/B19) the figure and one prop — the line is SAID by someone
+  deskPresenter(g, {
+    side: 'right',
+    x: W * 0.85,
+    groundY: H * 0.875,
+    rig: 2.5,
+    gesture: 'counsel',
+    pointAt: { x: W * 0.12, y: H * 0.28, w: W * 0.56, h: H * 0.38, hand: 'palm' },
+    prop: 'document',
+  });
 }
 
 // ── quoteCard — the engraved quotation plate ────────────────────────────────
@@ -175,6 +195,13 @@ export function stampCardScene(g: SceneCtx): void {
 }
 
 // ── auditCard — the five-question audit (the save artifact) ─────────────────
+// (B12) The card was rebuilt: the old geometry (card bottom at 89% of
+// frame height, the verdict banner at y≈926) put the film's whole verdict
+// line — "Failed 2 or more? That is a governance problem" — fully behind
+// the caption pill on the exact beat where the film lands its save
+// artifact. The card now ends inside the safe band and the verdict is a
+// red banner strip pinned above the caption zone, where nothing can take
+// it off the frame.
 export function auditCardScene(g: SceneCtx): void {
   const { ctx, W, H, t, d } = g;
   const s = g.s;
@@ -183,9 +210,9 @@ export function auditCardScene(g: SceneCtx): void {
 
   paintBg(ctx, W, H, t, g.chapterTone);
   const cardW = W * 0.60;
-  const cardH = H * 0.685;
+  const cardH = H * 0.545;
   const cx = W * 0.5;
-  const cy = H * 0.465;
+  const cy = H * 0.39;
   const px = cx - cardW / 2;
   const py = cy - cardH / 2;
   const inP = clamp01(t / 500);
@@ -238,31 +265,47 @@ export function auditCardScene(g: SceneCtx): void {
     setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.letterSpacing = '3px';
-    ctx.fillText(q.kicker, px + 92, ry + rowH * 0.2);
+    ctx.fillText(q.kicker, px + 92, ry + Math.min(rowH * 0.16, 14));
     ctx.letterSpacing = '0px';
-    // the question
+    // the question — fixed 30px leading so wrapped lines never kiss the kicker
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = PALETTE.ink;
     const wrap = wrapWords((t) => ctx.measureText(t).width, q.q, cardW - 140, 3);
     wrap.forEach((ln, j) => {
-      ctx.fillText(ln, px + 92, ry + rowH * (0.42 + j * 0.2));
+      ctx.fillText(ln, px + 92, ry + Math.max(rowH * 0.40, 40) + j * 30);
     });
     ctx.restore();
   });
   ctx.restore();
-  // the verdict banner
+  registerText('audit-card', px, py, cardW, cardH);
+  // the verdict banner — INSIDE the safe band (B12): a solid fail strip
+  // pinned above the caption zone, unmissable, unpaintable
   if (verdict) {
     const age = t - 200;
     const pop = clamp01(age / 500);
+    const bannerCy = H * 0.71;
+    const bannerH = 62;
+    const text = 'FAILED 2 OR MORE? THAT\u2019S A GOVERNANCE PROBLEM.';
+    setFont(ctx, FONT_UI, 40, 800);
+    const bw = ctx.measureText(text).width + 96;
     ctx.save();
     ctx.globalAlpha = pop;
-    setFont(ctx, FONT_UI, 44, 800);
-    ctx.fillStyle = rgba(PALETTE.fail, 0.98);
+    ctx.fillStyle = rgba(PALETTE.fail, 0.96);
+    roundRect(ctx, cx - bw / 2, bannerCy - bannerH / 2, bw, bannerH, 12);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.fail, 0.5);
+    ctx.lineWidth = 2;
+    roundRect(ctx, cx - bw / 2 + 5, bannerCy - bannerH / 2 + 5, bw - 10, bannerH - 10, 9);
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.ivory;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.letterSpacing = '4px';
-    ctx.fillText('FAILED 2 OR MORE? THAT\u2019S A GOVERNANCE PROBLEM.', cx, py + cardH + 54);
+    ctx.letterSpacing = '3px';
+    ctx.fillText(text, cx, bannerCy);
     ctx.letterSpacing = '0px';
     ctx.restore();
+    registerText('audit-verdict', cx - bw / 2, bannerCy - bannerH / 2, bw, bannerH);
+    // geometry contract: banner bottom = 0.71H + 31 ≈ 798 — inside the
+    // safe band, and the guard sweep (B22) holds the line
   }
 }

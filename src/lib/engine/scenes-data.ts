@@ -9,14 +9,18 @@
 import { clamp01, easeOutExpo, easeOutCubic, easeOutBack, stagger as staggerFn, hash01, hashStr, lerp, seamArrival, fmtCountUp, wrapWords } from './easing';
 import {
   PALETTE, rgba, hexMix, setFont, fitText, roundRect, drawSeal, cornerTicks,
-  estateCard, chip, paintBg, scenePlate, drawChapterRoom,
-  FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, TONE,
+  estateCard, chip, chipWidth, paintBg, scenePlate, drawChapterRoom,
+  FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, TONE, CAPTION_ZONE_TOP,
 } from './theme';
-import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve } from './effects';
+import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve, cadencePulse, lampBloom, subjectHalo } from './effects';
 import { SceneCtx } from './scene-context';
-import { registerHeroArea } from './composition';
-import { documentPlate, sourceTag, lineChart, barRow, dotGrid, pieChart, gauge, statCard } from './charts';
+import { registerHeroArea, registerFigureArea } from './composition';
+import { documentPlate, sourceTag, sourceDock, lineChart, barRow, dotGrid, pieChart, gauge, statCard } from './charts';
 import { drawStamp } from './textfx';
+import { registerText } from './collision';
+import { deskPresenter } from './scenes-cast';
+import { walkIn, poseAt, POSES } from './stickman';
+import { drawStickmanV3 } from './stickman-v3';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 function deskRoom(g: SceneCtx, family: string): void {
@@ -24,6 +28,10 @@ function deskRoom(g: SceneCtx, family: string): void {
   paintBg(ctx, W, H, t, g.chapterTone);
   scenePlate(ctx, W, H, g.chapterTone, 0.9, family as any);
   drawChapterRoom(ctx, W, H, family as any);
+  // (B20) the cadence rule: one perceptible state change every ~3.6s,
+  // sequenced from the engine's own light primitives — no more 20s
+  // static plateaus that read as an unfinished slide
+  cadencePulse(ctx, W, H, t, hashStr(family) % 97);
 }
 
 function displayNumeral(
@@ -43,11 +51,20 @@ function displayNumeral(
 }
 
 // ── portraitWall — the reunion (the cold open + the close callback) ─────────
+// (B21) The old open was furniture: a faint kicker over an empty room and
+// a portrait wall assembling itself for two seconds — no figure, no motion
+// promise, no tension. The open is rebuilt so the PRESENTER walks in
+// already mid-story (stride phase consumed by the rig, B2), and on the dim
+// beat HE dims the portraits — a staggered sweep that starts at his raised
+// hand — instead of the room fading on its own.
 export function portraitWallScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
   const s = g.s;
   const phase = (s.phase as string) ?? 'gather';
   const seedN = (s.seed as number) ?? 1;
+
+  // the figure's anchor — he stands into the wall's left third
+  const figX = phase === 'legacy' ? W * 0.74 : W * 0.26;
 
   paintBg(ctx, W, H, t, 'gold');
   scenePlate(ctx, W, H, 'gold', 0.9, 'estate');
@@ -60,7 +77,13 @@ export function portraitWallScene(g: SceneCtx): void {
     const fw = W * spans[i % spans.length];
     const fh = fw * 1.28;
     const pop = staggerFn(t, i, 170, 800);
-    const dim = phase === 'dim' ? 0.35 : phase === 'legacy' ? 0.85 : 1;
+    const frameCx = fx + fw / 2;
+    // (B21) the dim starts AT THE FIGURE'S HAND and sweeps outward across
+    // the wall — the portraits answer him, the room doesn't just fade
+    const handDist = Math.abs(frameCx - figX);
+    const dimDelay = phase === 'dim' ? 420 + handDist * 0.9 : 0;
+    const dimP = phase === 'dim' ? clamp01((t - dimDelay) / 700) : phase === 'legacy' ? 1 : 0;
+    const dim = phase === 'dim' ? 1 - dimP * 0.65 : phase === 'legacy' ? 0.85 : 1;
     ctx.save();
     ctx.globalAlpha = pop * dim;
     const fy = wallY + hash01(seedN * 9 + i * 3.1) * H * 0.06;
@@ -95,9 +118,9 @@ export function portraitWallScene(g: SceneCtx): void {
   ctx.save();
   ctx.globalAlpha = inP;
   const mw = W * 0.30;
-  const mh = H * 0.17;
+  const mh = H * 0.155;
   const mx = W / 2 - mw / 2;
-  const my = H * 0.60;
+  const my = H * 0.56;
   estateCard(ctx, mx, my, mw, mh, { tone: phase === 'dim' ? 'fail' : 'gold', shadow: 0.5 });
   setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 6), 800);
   ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
@@ -113,6 +136,49 @@ export function portraitWallScene(g: SceneCtx): void {
   ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9);
   ctx.fillText(phase === 'legacy' ? '120 descendants \u00b7 not one millionaire' : 'the largest private fortune in America', mx + mw / 2, my + mh * 0.84);
   ctx.restore();
+  registerText('portrait-meter', mx, my, mw, mh);
+
+  // ── the figure (B21): the open has a BODY from its first second ──
+  subjectHalo(ctx, figX, H * 0.44, W * 0.19, 1);
+  let hx = figX;
+  let walkPhase: number | undefined;
+  let landAt: number | undefined;
+  if (phase === 'gather') {
+    // walks in OFF-SCREEN already mid-story — mid-stride, mid-sentence
+    const w = walkIn(-W * 0.04, figX, t, 2400);
+    hx = w.x;
+    walkPhase = w.phase;
+    if (t >= 2400 && t < 2400 + 226) landAt = t - 2400;
+  }
+  const figPose = poseAt(t + 200, {
+    gesture: walkPhase !== undefined
+      ? 'walkPose'
+      : phase === 'gather' ? 'counsel' : 'presentL',
+    speaking: g.speaking,
+    sentenceId: g.sentenceId,
+    prevSentenceId: g.prevSentenceId,
+    sentenceT: g.sentenceT,
+    wordTimes: g.gWordTimes,
+    pointBias: phase === 'legacy' ? 'left' : 'right',
+  });
+  drawStickmanV3(ctx, hx, H * 0.845, 2.9, t, {
+    pose: figPose,
+    talk: g.speaking ? 1 : 0,
+    wordTimes: g.gWordTimes,
+    wordTexts: g.wordTexts,
+    beatT: t,
+    subject: true,
+    figureTag: 'host',
+    shadow: 0.5,
+    walkPhase,
+    landAt,
+    // on the dim beat his raised hand is ON the wall — the portraits
+    // dim from where he touches them
+    pointAt: phase === 'gather'
+      ? undefined
+      : { x: W * 0.22, y: H * 0.19, w: W * 0.36, h: H * 0.30, hand: 'palm' as const },
+  });
+
   goldMotes(ctx, W, H, t, 1.1);
   inkDissolve(ctx, W, H, t, 700);
 }
@@ -154,10 +220,14 @@ export function proverbRowScene(g: SceneCtx): void {
     const size = fitText(ctx, pr.text, cw - 70, FONT_DISPLAY, 40, 600);
     setFont(ctx, FONT_DISPLAY, Math.max(size, 30), 600);
     ctx.fillStyle = PALETTE.ink;
-    const lines = pr.text.length > 30 ? [pr.text.slice(0, 30), pr.text.slice(30)] : [pr.text];
+    // (B13) word-wrap, never a mid-word slice — the old cut shipped
+    // "shirtsleeves i / n three generations" and "neto po / bre."
+    const lines = wrapWords((w) => ctx.measureText(w).width, pr.text, cw - 70, 3);
     lines.forEach((ln, j) => {
-      ctx.fillText(ln, cx, cy2 + ch * (0.5 + j * 0.16), cw - 60);
+      const ly = cy2 + ch * 0.5 + (j - (lines.length - 1) / 2) * Math.max(size, 30) * 1.24;
+      ctx.fillText(ln, cx, ly, cw - 60);
     });
+    registerText(`proverb-${i}`, cx - cw / 2 + 20, cy2 + 20, cw - 40, ch - 40);
     ctx.restore();
   });
 }
@@ -170,10 +240,10 @@ export function statCardsScene(g: SceneCtx): void {
   const kicker = (g.s.kicker as string) ?? '';
   const source = (g.s.source as string) ?? '';
   const n = cards.length;
-  const gw = W * 0.13;
-  const gap = W * 0.02;
-  const ch = H * 0.42;
-  const cy = H * 0.36;
+  const gw = W * 0.155;
+  const gap = W * 0.024;
+  const ch = H * 0.36;
+  const cy = H * 0.33;
   const totalW = n * gw + (n - 1) * gap;
   const x0 = W / 2 - totalW / 2;
   if (kicker) {
@@ -195,7 +265,7 @@ export function statCardsScene(g: SceneCtx): void {
     ctx.save();
     ctx.globalAlpha = pop;
     estateCard(ctx, cx, cy2, gw, ch, { tone: c.tone as any, shadow: 0.5 });
-    const bigSize = Math.min(128, gw * 0.26);
+    const bigSize = Math.min(128, gw * 0.28);
     displayNumeral(ctx, fmtCountUp(c.big, pop), cx + gw / 2, cy2 + ch * 0.48, bigSize, PALETTE.ink, 'center');
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
@@ -206,8 +276,22 @@ export function statCardsScene(g: SceneCtx): void {
       ctx.fillText(ln, cx + gw / 2, cy2 + ch * 0.62 + li * 32);
     });
     ctx.restore();
+    registerText(`stat-card-${i}`, cx, cy2, gw, ch);
   });
-  if (source) sourceTag(ctx, x0, cy + ch + 44, source, clamp01((t - 800) / 500));
+  // (B12) the citation docks above the caption band — the old cut parked
+  // it at 82% of frame height, under the karaoke pill
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 800) / 500), x0);
+  // (B17/B19) the beat gets the figure and one prop — the old layout left
+  // ~70% of the frame width empty around two narrow cards and read as a
+  // draft; the presenter stands into that emptiness and presents the cards
+  deskPresenter(g, {
+    side: 'left',
+    x: W * 0.115,
+    rig: 2.4,
+    gesture: 'presentR',
+    pointAt: { x: x0, y: cy, w: totalW, h: ch, hand: 'palm' },
+    prop: 'document',
+  });
 }
 
 // ── citeCollapse — the citation chain collapsing to 1987 ────────────────────
@@ -217,13 +301,15 @@ export function citeCollapseScene(g: SceneCtx): void {
   const chain = (g.s.chain as { label: string; sub: string }[]) ?? [];
   const n = chain.length;
   // the chain runs top → bottom; each link collapses into the next
-  const linkH = H * 0.16;
+  // (B12) the third card was sinking under the caption pill — the chain
+  // is tightened so every link's lowest edge stays above the band
+  const linkH = H * 0.148;
   const linkW = W * 0.5;
   const cx = W * 0.36;
   const y0 = H * 0.22;
   chain.forEach((c, i) => {
     const pop = staggerFn(t, i, 500, 700);
-    const cy = y0 + i * linkH * 1.24;
+    const cy = y0 + i * linkH * 1.18;
     const collapse = clamp01((t - 1400 - i * 500) / 500);
     const scale = 1 - collapse * 0.22;
     const alpha = pop * (i === n - 1 ? 1 : 1 - collapse * 0.6);
@@ -241,6 +327,7 @@ export function citeCollapseScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9);
     ctx.fillText(c.sub, 40, linkH * 0.68);
     ctx.restore();
+    registerText(`cite-link-${i}`, cx, cy, linkW, linkH);
     // the connector
     if (i < n - 1) {
       ctx.save();
@@ -332,8 +419,11 @@ export function treeCollapseScene(g: SceneCtx): void {
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 600);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
     ctx.textAlign = 'left';
-    ctx.fillText(note, W * 0.12, H * 0.76);
+    // (B12) lifted above the caption band — the old cut put it at 76% of
+    // frame height, where the karaoke pill painted over it
+    ctx.fillText(note, W * 0.12, H * 0.72);
     ctx.restore();
+    registerText('tree-note', W * 0.12, H * 0.72 - 26, ctx.measureText(note).width, 34);
   }
 }
 
@@ -352,10 +442,12 @@ export function failureBarsScene(g: SceneCtx): void {
   });
   const bx = plate.x + plate.w * 0.06;
   const bw = plate.w * 0.72;
-  const by = plate.y + plate.h * 0.30;
+  // (B12) the bar stack is raised so the fourth row's track bottom stays
+  // above the caption band (the old geometry ran it to y≈802)
+  const by = plate.y + plate.h * 0.27;
   const rowH = plate.h * 0.13;
   rows.forEach((r, i) => {
-    barRow(ctx, bx, by + i * rowH * 1.24, bw, rowH, r.label, r.value, max, {
+    barRow(ctx, bx, by + i * rowH * 1.18, bw, rowH, r.label, r.value, max, {
       tone: TONE(r.tone).main,
       entry: t,
       idx: i,
@@ -365,11 +457,16 @@ export function failureBarsScene(g: SceneCtx): void {
       valueText: `${Math.round(r.value * staggerFn(t, i, 170, 760))}%`,
     });
   });
-  if (source) sourceTag(ctx, plate.x + 40, plate.y + plate.h - 30, source, clamp01((t - 1000) / 500));
+  // (B12) the source tag docks above the caption band, attached to the plate
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1000) / 500), plate.x + 40);
   registerHeroArea(String(g.beat.scene.sceneKey ?? 'failureBars'), 'failureBars', plate.w, plate.h, W, H);
 }
 
 // ── gapBars — the two-number gap (Citi, Sun Life) ───────────────────────────
+// (B17) the old cut was two numerals and a dashed line that ran THROUGH
+// its own "THE GAP" label — sparse, static, self-colliding. Rebuilt: the
+// connector moves BELOW the numerals and carries the delta as a solid
+// chip seated on the line, and the beat gets the figure and one prop.
 export function gapBarsScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
   deskRoom(g, 'ledger');
@@ -379,8 +476,8 @@ export function gapBarsScene(g: SceneCtx): void {
   const rightLabel = (g.s.rightLabel as string) ?? '';
   const kicker = (g.s.kicker as string) ?? '';
   // the two giant numerals — the gap IS the scene
-  const c1x = W * 0.30;
-  const c2x = W * 0.70;
+  const c1x = W * 0.36;
+  const c2x = W * 0.72;
   const numY = H * 0.42;
   const pair = (v: number, cx: number, col: string, i: number, label: string): void => {
     const pop = staggerFn(t, i, 260, 800);
@@ -391,27 +488,32 @@ export function gapBarsScene(g: SceneCtx): void {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label.toUpperCase(), cx, numY + W * 0.045);
+    registerText(`gap-${i}`, cx - W * 0.10, numY - W * 0.09, W * 0.20, W * 0.135);
   };
   pair(left, c1x, PALETTE.fail, 0, leftLabel);
   pair(right, c2x, PALETTE.steel, 1, rightLabel);
-  // the gap bridge — a red line with the delta
+  // the gap bridge — BELOW the numerals, with the delta seated ON the line
   const inP = clamp01((t - 1100) / 600);
   if (inP > 0) {
+    const bridgeY = H * 0.585;
+    const chipText = `THE GAP: ${Math.max(0, left - right)} POINTS`;
+    const chipW = chipWidth(ctx, chipText, 28) + 44;
     ctx.save();
     ctx.globalAlpha = inP;
     ctx.strokeStyle = rgba(PALETTE.fail, 0.85);
     ctx.lineWidth = 3;
     ctx.setLineDash([10, 8]);
     ctx.beginPath();
-    ctx.moveTo(c1x + W * 0.05, numY - W * 0.02);
-    ctx.lineTo(c2x - W * 0.05, numY - W * 0.02);
+    ctx.moveTo(c1x - W * 0.02, bridgeY);
+    ctx.lineTo(W / 2 - chipW / 2, bridgeY);
+    ctx.moveTo(W / 2 + chipW / 2, bridgeY);
+    ctx.lineTo(c2x + W * 0.02, bridgeY);
     ctx.stroke();
     ctx.setLineDash([]);
-    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
-    ctx.fillStyle = rgba(PALETTE.fail, 0.95);
-    ctx.textAlign = 'center';
-    ctx.fillText(`THE GAP: ${Math.max(0, left - right)} POINTS`, W / 2, numY - W * 0.035);
+    // the delta — a solid chip on the line, legible at thumbnail scale
+    chip(ctx, W / 2 - chipW / 2 + 22, bridgeY - 26, chipText, { tone: 'fail', size: 28, solid: true, align: 'left' });
     ctx.restore();
+    registerText('gap-chip', W / 2 - chipW / 2, bridgeY - 26, chipW, 52);
   }
   if (kicker) {
     ctx.save();
@@ -424,6 +526,17 @@ export function gapBarsScene(g: SceneCtx): void {
     ctx.letterSpacing = '0px';
     ctx.restore();
   }
+  // (B17/B19) the figure and one prop — the old cut played this beat to
+  // an empty room; the presenter walks the eye from the left numeral
+  // across the gap
+  deskPresenter(g, {
+    side: 'left',
+    x: W * 0.115,
+    rig: 2.4,
+    gesture: 'pointR',
+    pointAt: { x: W * 0.26, y: H * 0.30, w: W * 0.55, h: H * 0.34, hand: 'point' },
+    prop: 'document',
+  });
 }
 
 // ── contrastColumns — investment ops vs governance ──────────────────────────
@@ -434,8 +547,10 @@ export function contrastColumnsScene(g: SceneCtx): void {
   const right = g.s.right as { title: string; rows: [string, number][]; tone: string };
   const source = (g.s.source as string) ?? '';
   const colW = W * 0.385;
-  const colH = H * 0.56;
-  const cy = H * 0.26;
+  // (B12) the columns are lifted so their bottom edge stays above the
+  // caption band — the old geometry ran them to y≈896, under the pill
+  const colH = H * 0.49;
+  const cy = H * 0.24;
   const cols = [
     { ...left, x: W * 0.075 },
     { ...right, x: W * 0.545 },
@@ -481,9 +596,9 @@ export function contrastColumnsScene(g: SceneCtx): void {
     });
     ctx.restore();
   });
-  // the verdict line between the columns
+  // the verdict line between the columns — docked above the band (B12)
   const inP = clamp01((t - 1500) / 600);
-  if (inP > 0 && source) sourceTag(ctx, W * 0.075, cy + colH + 44, source, inP);
+  if (inP > 0 && source) sourceDock(ctx, W, H, source, inP);
 }
 
 // ── readinessSplit — the 9/14/45/25/7 stacked bar ───────────────────────────
@@ -532,10 +647,18 @@ export function readinessSplitScene(g: SceneCtx): void {
     }
     sx += segW;
   });
-  if (source) sourceTag(ctx, barX, H * 0.78, source, clamp01((t - 1400) / 500));
+  // (B12) the UBS citation docks above the caption band — the old cut
+  // parked it at 78% of frame height, inside the pill's zone
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1400) / 500), barX);
 }
 
 // ── wealthRiver — the $124T transfer ────────────────────────────────────────
+// (B16) The largest fact in the film rendered as a ~150px numeral owning
+// ~8% of the frame with the upper half empty — the film's biggest number
+// got the smallest hero treatment. The HERO SCALE RULE now applies: the
+// beat's one number owns ≥22% of frame height AND ≥25% of frame width,
+// with lampBloom and lightSweep firing on its landing (both primitives
+// already shipped in effects.ts).
 export function wealthRiverScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
   deskRoom(g, 'ledger');
@@ -543,18 +666,36 @@ export function wealthRiverScene(g: SceneCtx): void {
   const flows = (g.s.flows as { value: number; label: string; tone: string }[]) ?? [];
   const apac = g.s.apac as number | undefined;
   const source = (g.s.source as string) ?? '';
-  // the source pool — the giant numeral
+  // ── the hero scale rule ──
+  // Manrope digits: cap height ≈ 0.72em. Solve the font size so the
+  // numeral's GLYPH height clears 22% of the frame and its width clears
+  // 25% — the floor the audit sets for a hero number.
+  const heroText = `$${total}T`;
+  setFont(ctx, FONT_UI, 100, 800);
+  const w100 = Math.max(1, ctx.measureText(heroText).width);
+  const byHeight = (H * 0.22) / 0.72;
+  const byWidth = (W * 0.25) / (w100 / 100);
+  const heroSize = Math.max(byHeight, byWidth, H * 0.30);
+  const heroBaseline = H * 0.375;
   const pop = clamp01(t / 800);
-  displayNumeral(ctx, fmtCountUp(`$${total}T`, pop), W * 0.5, H * 0.33, Math.min(150, W * 0.08), PALETTE.goldDisplay, 'center');
-  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+  const heroW = (w100 / 100) * heroSize;
+  // the lamp bloom behind the hero on landing (age from the numeral pop)
+  lampBloom(ctx, W * 0.5, heroBaseline - heroSize * 0.34, heroW * 0.62, t - 650, 1.5);
+  displayNumeral(ctx, fmtCountUp(heroText, pop), W * 0.5, heroBaseline, heroSize, PALETTE.goldDisplay, 'center');
+  // the light sweep across the hero band on landing
+  lightSweep(ctx, W * 0.5 - heroW * 0.62, heroBaseline - heroSize * 0.86, heroW * 1.24, heroSize * 1.0, t - 950, 1.2);
+  registerHeroArea(String(g.beat.scene.sceneKey ?? 'wealthRiver'), 'hero-numeral', heroW, heroSize * 0.74, W, H);
+  registerText('hero-numeral', W * 0.5 - heroW / 2, heroBaseline - heroSize * 0.78, heroW, heroSize * 0.9);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 700);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
   ctx.textAlign = 'center';
-  ctx.fillText('THE GREAT WEALTH TRANSFER \u00b7 US \u00b7 THROUGH 2048', W * 0.5, H * 0.365);
-  // the two flows
+  ctx.fillText('THE GREAT WEALTH TRANSFER \u00b7 US \u00b7 THROUGH 2048', W * 0.5, H * 0.475);
+  registerText('hero-label', W * 0.24, H * 0.475 - 22, W * 0.52, 34);
+  // the two flows — the river dividing under the hero
   flows.forEach((f, i) => {
     const fpop = staggerFn(t, i + 1, 300, 800);
     const fx = W * (i === 0 ? 0.32 : 0.68);
-    const fy = H * 0.56;
+    const fy = H * 0.62;
     // the flow ribbon
     ctx.save();
     ctx.globalAlpha = fpop * 0.9;
@@ -562,14 +703,15 @@ export function wealthRiverScene(g: SceneCtx): void {
     ctx.lineWidth = H * 0.035 * (f.value / total);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(W * 0.5, H * 0.40);
-    ctx.quadraticCurveTo(fx, H * 0.47, fx, fy - H * 0.02);
+    ctx.moveTo(W * 0.5, H * 0.50);
+    ctx.quadraticCurveTo(fx, H * 0.55, fx, fy - H * 0.02);
     ctx.stroke();
     ctx.restore();
     displayNumeral(ctx, `$${Math.round(f.value * fpop)}T`, fx, fy, 74, TONE(f.tone).main, 'center');
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
     ctx.fillText(f.label.toUpperCase(), fx, fy + 38);
+    registerText(`flow-${i}`, fx - 110, fy - 64, 220, 110);
   });
   // the APAC rider
   if (apac) {
@@ -577,11 +719,13 @@ export function wealthRiverScene(g: SceneCtx): void {
     if (ap > 0) {
       ctx.save();
       ctx.globalAlpha = ap;
-      chip(ctx, W * 0.5, H * 0.70, `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`, { tone: 'gold', size: 30, align: 'center', solid: true });
+      chip(ctx, W * 0.5, H * 0.665, `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`, { tone: 'gold', size: 30, align: 'center', solid: true });
       ctx.restore();
+      registerText('apac-chip', W * 0.30, H * 0.665 - 2, W * 0.40, 62);
     }
   }
-  if (source) sourceTag(ctx, W * 0.08, H * 0.795, source, clamp01((t - 1600) / 500));
+  // (B12) the Cerulli citation docks above the caption band
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1600) / 500), W * 0.08);
 }
 
 // ── passRates — France vs Germany vs Italy ──────────────────────────────────
@@ -621,7 +765,8 @@ export function passRatesScene(g: SceneCtx): void {
     ctx.fill();
     displayNumeral(ctx, `${Math.round(r.range[0] * pop)}\u2013${Math.round(r.range[1] * pop)}%`, trackX + trackW + 26, y + rowH * 0.5, 40, PALETTE.ink, 'left');
   });
-  if (source) sourceTag(ctx, plate.x + 40, plate.y + plate.h - 28, source, clamp01((t - 1000) / 500));
+  // (B12) the citation docks above the caption band, attached to the plate
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1000) / 500), plate.x + 40);
   registerHeroArea(String(g.beat.scene.sceneKey ?? 'passRates'), 'passRates', plate.w, plate.h, W, H);
 }
 
@@ -649,7 +794,9 @@ export function caseTimelineScene(g: SceneCtx): void {
   // the spine
   const spineX = W * 0.16;
   const spineY0 = H * 0.24;
-  const spineY1 = H * 0.78;
+  // (B12) the spine stops above the caption band — the old cut ran it to
+  // 78% of frame height and parked its citation at 92%, all under the pill
+  const spineY1 = H * 0.72;
   const pop = clamp01(t / 600);
   ctx.save();
   ctx.globalAlpha = pop;
@@ -693,7 +840,8 @@ export function caseTimelineScene(g: SceneCtx): void {
     });
     ctx.restore();
   });
-  if (source) sourceTag(ctx, spineX - W * 0.06, H * 0.92, source, clamp01((t - 2000) / 500));
+  // (B12) the citation docks above the caption band
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 2000) / 500), spineX - W * 0.06);
 }
 
 // ── h51Lock — the Hermès H51 holding lock ───────────────────────────────────
@@ -761,7 +909,8 @@ export function h51LockScene(g: SceneCtx): void {
     ctx.restore();
     drawRule(ctx, W * 0.58 + W * 0.14, H * 0.42, W * 0.1, 0.6);
   }
-  if (source) sourceTag(ctx, W * 0.08, H * 0.9, source, clamp01((t - 1500) / 500));
+  // (B12) the citation docks above the caption band
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1500) / 500), W * 0.08);
 }
 
 // ── poolGrid — the eleven pools ─────────────────────────────────────────────
@@ -863,7 +1012,9 @@ export function threeCircleScene(g: SceneCtx): void {
     chip(ctx, nx, ny, nt.text, { tone: 'gold', size: 26 });
     ctx.restore();
   });
-  if (source) sourceTag(ctx, W * 0.08, H * 0.80, source, clamp01((t - 1400) / 500));
+  // (B12) the Tagiuri & Davis citation docks above the caption band — the
+  // old cut parked it at 80% of frame height, under the pill
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1400) / 500), W * 0.08);
 }
 
 // ── constitutionDoc — the constitution clauses ──────────────────────────────
@@ -873,10 +1024,12 @@ export function constitutionDocScene(g: SceneCtx): void {
   const clauses = (g.s.clauses as string[]) ?? [];
   const note = (g.s.note as string) ?? '';
   // the document — a tall parchment center-left
+  // (B12) the parchment is lifted so its foot stays above the caption band
+  // (the old geometry ran it to y≈896, into the pill's zone)
   const dw = W * 0.44;
-  const dh = H * 0.64;
+  const dh = H * 0.565;
   const dx = W * 0.075;
-  const dy = H * 0.19;
+  const dy = H * 0.165;
   const pop = clamp01(t / 500);
   ctx.save();
   ctx.globalAlpha = pop;
@@ -908,8 +1061,12 @@ export function constitutionDocScene(g: SceneCtx): void {
     ctx.globalAlpha = cpop;
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
     ctx.fillStyle = PALETTE.ink;
-    const lines = cl.length > 44 ? [cl.slice(0, 42) + '\u2026'] : [cl];
-    ctx.fillText(`${i + 1}.  ${lines[0]}`, dx + 40, cy + rowH * 0.4);
+    // (B13) the clauses wrap on words — the old cut sliced at character 42
+    // mid-word and ellipsized
+    const clLines = wrapWords((t) => ctx.measureText(t).width, cl, dw - 130, 2);
+    clLines.forEach((ln, lj) => {
+      ctx.fillText(`${lj === 0 ? `${i + 1}.  ` : ''}${ln}`, dx + 40, cy + rowH * 0.4 + lj * 26);
+    });
     ctx.strokeStyle = rgba(PALETTE.ink, 0.14);
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -928,12 +1085,15 @@ export function constitutionDocScene(g: SceneCtx): void {
     ctx.fillStyle = PALETTE.ivory;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const lines = note.length > 40 ? [note.slice(0, 40), note.slice(40)] : [note];
+    // (B13) word-wrap, never a mid-word slice — the old cut shipped
+    // "while you own t" cut at the frame edge
+    const lines = wrapWords((t) => ctx.measureText(t).width, note, W * 0.38, 3);
     lines.forEach((ln, i) => {
-      ctx.fillText(ln, W * 0.56, H * 0.34 + i * 46);
+      ctx.fillText(ln, W * 0.56, H * 0.30 + i * 46);
     });
     ctx.restore();
-    drawRule(ctx, W * 0.56 + W * 0.14, H * 0.30, W * 0.12, 0.8);
+    drawRule(ctx, W * 0.56 + W * 0.14, H * 0.26, W * 0.12, 0.8);
+    registerText('constitution-note', W * 0.56, H * 0.26, W * 0.40, lines.length * 46 + 20);
   }
 }
 
@@ -1033,12 +1193,17 @@ export function decisionMatrixScene(g: SceneCtx): void {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(r.decision, colX + 30, y + rowH * 0.5);
-    // the ONE accountable owner — gold chip
-    chip(ctx, colX + colW - 220, y + rowH * 0.24, r.who, { tone: 'gold', size: 24, solid: true });
+    // the ONE accountable owner — the inverted chip (B14): solid gold
+    // fill, navy ink text (~7:1) — the old gold-tint-on-ivory chip sat at
+    // ~1.6:1 and washed the film's most actionable artifact into fog
+    chip(ctx, colX + colW - 220, y + rowH * 0.22, r.who, { tone: 'gold', size: 26, solid: true, inkText: true });
     ctx.restore();
+    registerText(`matrix-row-${i}`, colX, y, colW, rowH);
   });
+  // (B12) the note docks above the caption band — the old cut put it at
+  // y≈829, under the pill's zone
   const inP = clamp01((t - 1200) / 600);
-  if (note && inP > 0) sourceTag(ctx, colX + 30, rowY + rows.length * rowH * 1.18 + 34, note, inP);
+  if (note && inP > 0) sourceDock(ctx, W, H, note, inP, plate.x + 40);
 }
 
 // ── ruleCards — the Lee Kum Kee rule cards ──────────────────────────────────
@@ -1074,7 +1239,7 @@ export function ruleCardsScene(g: SceneCtx): void {
     ctx.fillText(`${i + 1}. ${r.rule}`, cx + 40, cy + ch / 2, cw - 80);
     ctx.restore();
   });
-  // the note + source
+  // the note + source — both lifted into the safe band (B12)
   const inP = clamp01((t - 1300) / 600);
   if (note && inP > 0) {
     ctx.save();
@@ -1082,10 +1247,11 @@ export function ruleCardsScene(g: SceneCtx): void {
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
     ctx.textAlign = 'left';
-    ctx.fillText(note, W * 0.09, H * 0.76);
+    ctx.fillText(note, W * 0.09, H * 0.70);
     ctx.restore();
+    registerText('lkk-note', W * 0.09, H * 0.70 - 24, ctx.measureText(note).width, 32);
   }
-  if (source) sourceTag(ctx, W * 0.09, H * 0.82, source, inP);
+  if (source) sourceDock(ctx, W, H, source, inP, W * 0.09);
 }
 
 // ── purposeSentence — "what is the capital for?" ────────────────────────────
@@ -1094,26 +1260,45 @@ export function purposeSentenceScene(g: SceneCtx): void {
   const sentence = (g.s.sentence as string) ?? 'What is the capital for?';
   const data = (g.s.data as string) ?? '';
   paintBg(ctx, W, H, t, 'endure');
-  // the sentence — engraved, huge, alone
+  // (B20) the statement beat breathes on the cadence clock — the old cut
+  // held 10–20s of two text lines in an empty room
+  cadencePulse(ctx, W, H, t, 41);
+  // the sentence — engraved, huge, left-of-center so the presenter owns
+  // the right third (B17/B19: the figure and one prop)
   const inP = clamp01(t / 700);
   ctx.save();
   ctx.globalAlpha = inP;
-  const size = fitText(ctx, sentence, W * 0.6, FONT_DISPLAY, 110, 600);
+  const textCx = W * 0.42;
+  const size = fitText(ctx, sentence, W * 0.58, FONT_DISPLAY, 110, 600);
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR + 16), 600);
   ctx.fillStyle = PALETTE.ivory;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(sentence.toUpperCase(), W / 2, H * 0.44);
-  drawRule(ctx, W / 2, H * 0.56, W * 0.18, 0.85);
+  ctx.fillText(sentence.toUpperCase(), textCx, H * 0.44);
+  drawRule(ctx, textCx, H * 0.56, W * 0.18, 0.85);
   if (data) {
     const dp = clamp01((t - 900) / 600);
     ctx.globalAlpha = dp;
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
-    ctx.fillText(data, W / 2, H * 0.63);
+    const dataLines = wrapWords((w) => ctx.measureText(w).width, data, W * 0.52, 2);
+    dataLines.forEach((ln, i) => {
+      ctx.fillText(ln, textCx, H * 0.63 + i * 38);
+    });
   }
   ctx.restore();
+  registerText('purpose-block', textCx - W * 0.30, H * 0.44 - size * 0.7, W * 0.60, size * 1.6 + 120);
   goldMotes(ctx, W, H, t, 1.2);
+  // (B17/B19) the figure and one prop — the question is ASKED by someone
+  deskPresenter(g, {
+    side: 'right',
+    x: W * 0.845,
+    groundY: H * 0.87,
+    rig: 2.5,
+    gesture: 'counsel',
+    pointAt: { x: W * 0.12, y: H * 0.30, w: W * 0.55, h: H * 0.36, hand: 'palm' },
+    prop: 'document',
+  });
 }
 
 // ── heirsLadder — the four rungs ────────────────────────────────────────────
@@ -1165,9 +1350,10 @@ export function wiringGapScene(g: SceneCtx): void {
   deskRoom(g, 'heirs');
   const left = g.s.left as { title: string; sub: string; tone: string };
   const right = g.s.right as { title: string; sub: string; tone: string };
+  // (B12) the columns lift so the bridge line clears the caption band
   const colW = W * 0.38;
-  const colH = H * 0.46;
-  const cy = H * 0.27;
+  const colH = H * 0.42;
+  const cy = H * 0.25;
   [ { ...left, x: W * 0.085 }, { ...right, x: W * 0.535 } ].forEach((col, ci) => {
     const pop = clamp01((t - ci * 320) / 650);
     ctx.save();
@@ -1210,8 +1396,9 @@ export function wiringGapScene(g: SceneCtx): void {
     ctx.fillStyle = PALETTE.goldDisplay;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('NEITHER IS WRONG \u2014 MAKE THE DIFFERENCE EXPLICIT', W / 2, cy + colH + 56);
+    ctx.fillText('NEITHER IS WRONG \u2014 MAKE THE DIFFERENCE EXPLICIT', W / 2, cy + colH + 44);
     ctx.restore();
+    registerText('wiring-bridge', W * 0.22, cy + colH + 30, W * 0.56, 34);
   }
 }
 
@@ -1276,14 +1463,21 @@ export function tailChartScene(g: SceneCtx): void {
   ctx.textAlign = 'right';
   ctx.fillText('FORTUNE', gx + gw, gy + 30);
   ctx.restore();
-  // the legend
+  // the legend — (B15) the two chips were drawn at the label-floor size
+  // (32px, chip() enforces it) starting at 58% of the plate width, so the
+  // red chip crossed the plate's right edge and its last word clipped at
+  // the frame border ("...STAYS LIV"). Now: two-word legends, stacked
+  // INSIDE the plate at size 26.
   const lgP = clamp01((t - 1100) / 600);
   if (lgP > 0) {
     ctx.save();
     ctx.globalAlpha = lgP;
-    chip(ctx, plate.x + plate.w * 0.58, plate.y + plate.h * 0.20, 'UNGOVERNED \u00b7 THE LEFT TAIL STAYS LIVE', { tone: 'fail', size: 24, align: 'left' });
-    chip(ctx, plate.x + plate.w * 0.58, plate.y + plate.h * 0.28, 'GOVERNED \u00b7 THE TAIL IS TRUNCATED', { tone: 'endure', size: 24, align: 'left' });
+    const lx = plate.x + plate.w * 0.60;
+    chip(ctx, lx, plate.y + plate.h * 0.17, 'UNGOVERNED TAIL', { tone: 'fail', size: 26, align: 'left', allowSmall: true });
+    chip(ctx, lx, plate.y + plate.h * 0.17 + 52, 'GOVERNED TAIL', { tone: 'endure', size: 26, align: 'left', allowSmall: true });
     ctx.restore();
+    registerText('tail-legend', lx, plate.y + plate.h * 0.17, plate.w * 0.34, 110);
   }
-  if (note) sourceTag(ctx, plate.x + 40, plate.y + plate.h - 26, note, clamp01((t - 1400) / 500));
+  // (B12) the note docks above the caption band, attached to the plate
+  if (note) sourceDock(ctx, W, H, note, clamp01((t - 1400) / 500), plate.x + 40);
 }

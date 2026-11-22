@@ -9,11 +9,46 @@
  * are atmosphere, never content.
  */
 
-import { clamp01, easeOutCubic, easeInOutCubic, easeOutExpo, hash01, lerp, drift } from './easing';
+import { clamp01, easeOutCubic, easeInOutCubic, easeOutExpo, hash01, lerp, drift, cadenceAct, cadencePhase } from './easing';
 import { PALETTE, rgba, glowPool, setFont, FONT_UI } from './theme';
 
 // ── Camera state (the director writes it; the depth-shift readers use it) ───
 export const camState = { dx: 0, dy: 0, scale: 1 };
+
+/**
+ * cadencePulse — the B20 motion-cadence sequencer. The old film built its
+ * scenes in ~2s then held 15–30s with only camera drift: cold audiences
+ * from high-RPM countries scroll at the first static plateau. This pulse
+ * sequences the engine's EXISTING primitives — lampBloom and lightSweep —
+ * into one perceptible state change every ~3.6s, alternating between a
+ * warm lamp bloom at a drifting anchor and a gold light sweep across a
+ * mid band. Pure in t, deterministic, alpha small: atmosphere, never
+ * content. Every data/statement desk beat breathes on this clock.
+ */
+export function cadencePulse(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  t: number,
+  seed = 1
+): void {
+  const act = cadenceAct(t);
+  const phase = cadencePhase(t);
+  // each pulse lives inside the first ~1.1s of its act
+  const pulseAge = phase * 3600;
+  if (pulseAge > 1100) return;
+  const kind = act % 2;
+  if (kind === 0) {
+    // the lamp bloom — a warm pool that swells behind the desk
+    const ax = W * (0.22 + hash01(seed * 13.7 + act) * 0.56);
+    const ay = H * (0.36 + hash01(seed * 7.1 + act * 3.3) * 0.22);
+    lampBloom(ctx, ax, ay, W * 0.24, pulseAge, 1.25);
+  } else {
+    // the light sweep — the signature blade crossing the mid band
+    const sy = H * (0.24 + hash01(seed * 5.3 + act) * 0.30);
+    lightSweep(ctx, 0, sy, W, H * 0.30, pulseAge, 0.8);
+  }
+}
 
 /** Parallax depth shift for background/foreground planes. */
 export function depthShift(depth: number): { dx: number; dy: number; scale: number } {

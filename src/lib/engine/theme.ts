@@ -349,6 +349,11 @@ export function estateCard(
 /**
  * chip — the small label pill (gold hairline, navy glass). Returns its
  * width so callers can compose label rows.
+ *
+ * B14: on an ivory document a tinted chip with gold text lands at
+ * ~1.6:1 — illegible. opts.inkText inverts the chip the way the film's
+ * hardware register works everywhere else: SOLID gold fill, NAVY INK
+ * text (~7:1). Use it for every chip that sits on a document plate.
  */
 export function chip(
   ctx: CanvasRenderingContext2D,
@@ -359,31 +364,47 @@ export function chip(
     tone?: 'gold' | 'ivory' | 'endure' | 'fail' | 'steel';
     size?: number;
     solid?: boolean;
+    /** B14: solid gold fill + navy ink text — for chips on ivory documents */
+    inkText?: boolean;
+    /** B15: legend chips may render below the LABEL_FLOOR clamp */
+    allowSmall?: boolean;
     align?: 'left' | 'center';
     alpha?: number;
   } = {}
 ): number {
-  const { tone = 'gold', size = 30, solid = false, align = 'left', alpha = 1 } = opts;
+  const { tone = 'gold', size = 30, solid = false, inkText = false, allowSmall = false, align = 'left', alpha = 1 } = opts;
   const family = tone === 'gold' ? PALETTE.gold
     : tone === 'endure' ? PALETTE.endure
     : tone === 'fail' ? PALETTE.fail
     : tone === 'steel' ? PALETTE.steel
     : PALETTE.ivory;
-  setFont(ctx, FONT_UI, Math.max(size, LABEL_FLOOR), 700);
+  setFont(ctx, FONT_UI, allowSmall ? size : Math.max(size, LABEL_FLOOR), 700);
   const padX = size * 0.78;
   const w = ctx.measureText(text.toUpperCase()).width + padX * 2;
   const h = size * 1.9;
   const px = align === 'center' ? x - w / 2 : x;
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = solid ? rgba(family, 0.16) : rgba('#0A1424', 0.5);
-  roundRect(ctx, px, y, w, h, h / 2);
-  ctx.fill();
-  ctx.strokeStyle = rgba(family, solid ? 0.85 : 0.55);
-  ctx.lineWidth = 1.6;
-  roundRect(ctx, px + 0.8, y + 0.8, w - 1.6, h - 1.6, h / 2 - 0.8);
-  ctx.stroke();
-  ctx.fillStyle = solid ? PALETTE.ivory : family;
+  if (inkText) {
+    // the inverted chip — solid hardware gold, navy ink text (B14)
+    ctx.fillStyle = family;
+    roundRect(ctx, px, y, w, h, h / 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.goldDeep, 0.9);
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, px + 0.8, y + 0.8, w - 1.6, h - 1.6, h / 2 - 0.8);
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.ink;
+  } else {
+    ctx.fillStyle = solid ? rgba(family, 0.16) : rgba('#0A1424', 0.5);
+    roundRect(ctx, px, y, w, h, h / 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(family, solid ? 0.85 : 0.55);
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, px + 0.8, y + 0.8, w - 1.6, h - 1.6, h / 2 - 0.8);
+    ctx.stroke();
+    ctx.fillStyle = solid ? PALETTE.ivory : family;
+  }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(text.toUpperCase(), px + padX, y + h / 2 + 1);

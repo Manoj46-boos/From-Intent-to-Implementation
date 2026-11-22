@@ -9,8 +9,9 @@
 import { clamp, clamp01, easeOutExpo, easeOutCubic, hash01, stagger as staggerFn, fmtCountUp, lerp, wrapWords } from './easing';
 import {
   PALETTE, rgba, estateCard, cornerTicks, setFont, fitText, FONT_DISPLAY,
-  FONT_UI, roundRect, TYPE_FLOOR, LABEL_FLOOR, wrapText,
+  FONT_UI, roundRect, TYPE_FLOOR, LABEL_FLOOR, CAPTION_ZONE_TOP, wrapText,
 } from './theme';
+import { registerText } from './collision';
 
 // ── the document plate (every chart sits on one) ────────────────────────────
 export interface PlateOpts {
@@ -92,6 +93,50 @@ export function sourceTag(
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(text, x, y);
   ctx.restore();
+}
+
+/**
+ * sourceDock — the fixed citation dock (B12). Scenes were parking source
+ * tags and side notes at 76–92% of frame height — inside the caption
+ * pill's reserved band (CAPTION_ZONE_TOP = 800) — where the karaoke pill
+ * painted over them. Every citation now docks at ONE fixed edge, just
+ * above the band, so the caption can never take it. Registers its rect
+ * with the guard (B22).
+ */
+export function sourceDock(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  text: string,
+  alpha = 1,
+  x?: number
+): void {
+  if (!text || alpha <= 0.01) return;
+  void H;
+  const dockY = CAPTION_ZONE_TOP - 26; // 774 — one clear line above the band
+  const dockX = x ?? W * 0.075;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+  ctx.fillStyle = rgba(PALETTE.inkFaint, 0.9);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  // one hairline tick marks the dock — the citation reads as filed, not floating
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(dockX, dockY - 22);
+  ctx.lineTo(dockX, dockY + 6);
+  ctx.stroke();
+  ctx.fillText(text, dockX + 14, dockY);
+  ctx.restore();
+  registerText(
+    'source-dock',
+    dockX,
+    dockY - 24,
+    Math.min(ctx.measureText(text).width + 24, W - dockX - 20),
+    30
+  );
 }
 
 // ── Line chart ──────────────────────────────────────────────────────────────

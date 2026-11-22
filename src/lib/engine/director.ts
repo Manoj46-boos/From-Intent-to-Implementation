@@ -21,7 +21,7 @@ import {
 import { drawParticles, emitterKindFor } from './particles';
 import { beatAt, chapterAt, type Timeline, type TimelineBeat } from './timeline';
 import { setFrameContext, familyOf, resetOccupancy } from './composition';
-import { collisionGuard, resetGuard, collectViolations } from './collision';
+import { collisionGuard, resetGuard, collectViolations, setGuardCaptions } from './collision';
 import { drawCaptions, drawChapterCard, drawWatermark, drawProgressBar, drawChapterLabel } from './textfx';
 import { SceneCtx } from './scene-context';
 import { SCENE_TABLE } from './scene-registry';
@@ -171,7 +171,12 @@ export function drawFrame(
   ctx.fillStyle = PALETTE.bgTop;
   ctx.fillRect(0, 0, W, H);
 
-  if (collisionGuard.enabled) resetGuard(`t=${Math.round(t)}ms`);
+  if (collisionGuard.enabled) {
+    resetGuard(`t=${Math.round(t)}ms`);
+    // (B22) the guard now knows whether captions are live — the caption-zone
+    // sweep only fires when the pill's band is actually reserved
+    setGuardCaptions(opts.captions !== 'off');
+  }
   resetOccupancy();
 
   const beat = beatAt(tl, t);

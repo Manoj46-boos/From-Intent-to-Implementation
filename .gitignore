@@ -107,3 +107,7 @@ download/before-after/
 .estate-build/
 evidence/
 harness-frames/
+
+# audit render builds
+.estate-build-b2/
+.estate-sweep/
