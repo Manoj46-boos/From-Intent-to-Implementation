@@ -13,10 +13,10 @@
  * Scrub-safe: every pixel is a pure function of (t, pose, scale).
  */
 
-import { clamp, clamp01, lerp, mix, hash01 } from './easing';
+import { clamp, clamp01, lerp, mix, hash01, landPulse, springTo } from './easing';
 import { PALETTE, rgba, hexMix } from './theme';
 import {
-  type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt,
+  type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt, walkPoseAt,
 } from './stickman';
 import { registerFigureArea } from './composition';
 
@@ -34,7 +34,71 @@ const RIG = {
   upperArm: 45, lowerArm: 41,
   handR: 6.4,
   upperLeg: 50, lowerLeg: 46,
-  footLen: 16,
+  footLen: 11,
+};
+
+// ── the casting (B4): three figures, three materials ───────────────────────
+// The Principal is gilded gold; the Skeptic is cut steel with rolled
+// sleeves; the Heir is a softer brass-and-ivory register. The palette IS
+// the casting — the audience must read WHO is talking at thumbnail size.
+export type FigureVariant = 'principal' | 'heir' | 'skeptic';
+
+interface VariantSpec {
+  coat: [string, string, string];       // torso gradient stops
+  coatRim: string;                      // torso rim light tone
+  lapel: string;                        // chest hardware tone
+  gild: { top: string; mid: string; bot: string; rim: string }; // near arm
+  limbRim: string;                      // ink-limb rim tone (far limbs / legs)
+  limbRimAlpha: number;
+  headRim: string;                      // head key-side rim
+  face: {
+    hair: 'swept' | 'flat' | 'full';    // the silhouette hook (B10)
+    hairTone: string;
+    glasses: boolean;                   // the Principal's signature
+    browHeavy: boolean;
+  };
+  farHand: string;                      // darkened far hand (B7)
+  sleeve: 'gold' | 'rolled';            // the Skeptic's rolled sleeves
+  pocket: string;
+}
+
+const VARIANTS: Record<FigureVariant, VariantSpec> = {
+  principal: {
+    coat: ['#141F36', '#22355A', '#1B2A44'],
+    coatRim: rgba(PALETTE.gold, 0.5),
+    lapel: rgba(PALETTE.gold, 0.6),
+    gild: { top: '#D9B25F', mid: '#C39D48', bot: '#8A6A24', rim: '#F2D99A' },
+    limbRim: PALETTE.gold, limbRimAlpha: 0.62,
+    headRim: rgba(PALETTE.gold, 0.8),
+    face: { hair: 'swept', hairTone: '#18233B', glasses: true, browHeavy: false },
+    farHand: '#1B2A44',
+    sleeve: 'gold',
+    pocket: rgba(PALETTE.goldDisplay, 0.9),
+  },
+  skeptic: {
+    coat: ['#1B2540', '#2B3D63', '#223050'],
+    coatRim: rgba(PALETTE.steel, 0.55),
+    lapel: rgba(PALETTE.steel, 0.62),
+    gild: { top: '#9CAECF', mid: '#7187AE', bot: '#48597D', rim: '#C6D4EA' },
+    limbRim: PALETTE.steel, limbRimAlpha: 0.55,
+    headRim: rgba(PALETTE.steel, 0.72),
+    face: { hair: 'flat', hairTone: '#0F1828', glasses: false, browHeavy: true },
+    farHand: '#22304C',
+    sleeve: 'rolled',
+    pocket: rgba(PALETTE.steel, 0.85),
+  },
+  heir: {
+    coat: ['#2C3C5C', '#40567C', '#354868'],
+    coatRim: rgba('#D9C08A', 0.5),
+    lapel: rgba('#D9C08A', 0.55),
+    gild: { top: '#D9C08A', mid: '#BFA468', bot: '#8B7440', rim: '#EBD9AE' },
+    limbRim: '#D9C08A', limbRimAlpha: 0.5,
+    headRim: rgba('#D9C08A', 0.72),
+    face: { hair: 'full', hairTone: '#2A2334', glasses: false, browHeavy: false },
+    farHand: '#2C3A56',
+    sleeve: 'gold',
+    pocket: rgba('#D9C08A', 0.85),
+  },
 };
 
 // ── bbox tracker (registers the drawn envelope per frame) ───────────────────
@@ -61,9 +125,13 @@ function taperStroke(
   ctx: CanvasRenderingContext2D,
   x1: number, y1: number, x2: number, y2: number,
   w1: number, w2: number,
-  opts: { ink?: boolean; rim?: boolean; alpha?: number; tone?: string } = {}
+  opts: {
+    ink?: boolean; rim?: boolean; alpha?: number; tone?: string;
+    gild?: { top: string; mid: string; bot: string; rim: string };
+    rimTone?: string; rimAlpha?: number;
+  } = {}
 ): void {
-  const { ink = false, rim = false, alpha = 1, tone } = opts;
+  const { ink = false, rim = false, alpha = 1, tone, gild, rimTone, rimAlpha } = opts;
   const dx = x2 - x1;
   const dy = y2 - y1;
   const len = Math.max(1, Math.hypot(dx, dy));
@@ -96,8 +164,9 @@ function taperStroke(
     path(1, 0, 0);
     ctx.fill();
     if (rim) {
-      // the lamp-side rim — a 1.4px champagne edge, the gilding
-      ctx.strokeStyle = rgba(PALETTE.gold, 0.62);
+      // the lamp-side rim — a 1.4px champagne edge, the gilding (B6:
+      // the far arm takes the same rim at 0.3 alpha, so no one-armed reads)
+      ctx.strokeStyle = rgba(rimTone ?? PALETTE.gold, rimAlpha ?? 0.62);
       ctx.lineWidth = Math.max(1.4, w1 * 0.24);
       ctx.beginPath();
       ctx.moveTo(x1 + nx * (w1 * 0.82) - 1.8, y1 + ny * (w1 * 0.82) - 1.6);
@@ -105,19 +174,26 @@ function taperStroke(
       ctx.stroke();
     }
   } else {
-    // the gilded limb (arms of the host): champagne gradient over ink
+    // the gilded limb (near arms): the variant's metal over ink.
+    // A plain `tone` paints a flat material (the Skeptic's rolled sleeve).
+    const gildC = gild ?? { top: '#D9B25F', mid: '#C39D48', bot: '#8A6A24', rim: '#F2D99A' };
     ctx.fillStyle = rgba(PALETTE.shadow, 0.5);
     path(1.08, 0, 0, 2.2, 3);
     ctx.fill();
     const g = ctx.createLinearGradient(x1, y1 - 8, x2, y2 + 8);
-    g.addColorStop(0, '#D9B25F');
-    g.addColorStop(0.55, '#C39D48');
-    g.addColorStop(1, '#8A6A24');
+    if (tone) {
+      g.addColorStop(0, tone);
+      g.addColorStop(1, hexMix(tone, '#0E1830', 0.42));
+    } else {
+      g.addColorStop(0, gildC.top);
+      g.addColorStop(0.55, gildC.mid);
+      g.addColorStop(1, gildC.bot);
+    }
     ctx.fillStyle = g;
     path(1, 0, 0);
     ctx.fill();
-    if (rim) {
-      ctx.strokeStyle = rgba('#F2D99A', 0.8);
+    if (rim && !tone) {
+      ctx.strokeStyle = rgba(gildC.rim, 0.8);
       ctx.lineWidth = Math.max(1.2, w1 * 0.22);
       ctx.beginPath();
       ctx.moveTo(x1 + nx * (w1 * 0.8) - 1.6, y1 + ny * (w1 * 0.8) - 1.6);
@@ -149,12 +225,24 @@ function solveIK(
 }
 
 // ── hand glyphs ─────────────────────────────────────────────────────────────
+/**
+ * drawHand (B7) — the two-shape mitt: a palm ellipse plus ONE explicit
+ * finger wedge for point/pinch, so the hand reads as a hand at rig scale,
+ * not a gold lamp. The far hand takes the variant's dark ink tone with a
+ * faint metal rim — it must stop reading as a glowing ball.
+ */
 function drawHand(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, scale: number,
-  glyph: string, angleDeg: number, near: boolean
+  glyph: string, angleDeg: number, near: boolean,
+  variant: FigureVariant = 'principal'
 ): void {
+  const spec = VARIANTS[variant];
   const r = RIG.handR * scale;
+  const far = !near;
+  const palmTop = far ? spec.farHand : spec.gild.top;
+  const palmBot = far ? hexMix(spec.farHand, '#0E1830', 0.5) : spec.gild.bot;
+  const edge = far ? rgba(spec.gild.rim, 0.28) : rgba('#7A5D1E', 0.85);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angleDeg * D2R);
@@ -163,79 +251,96 @@ function drawHand(
   ctx.beginPath();
   ctx.ellipse(1.6, 2.2, r * 1.12, r * 0.94, 0, 0, Math.PI * 2);
   ctx.fill();
-  // the gold mitt
+  // the palm ellipse — shape one of the mitt
   const g = ctx.createLinearGradient(0, -r, 0, r);
-  g.addColorStop(0, '#E3C06A');
-  g.addColorStop(1, '#8A6A24');
+  g.addColorStop(0, palmTop);
+  g.addColorStop(1, palmBot);
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.ellipse(0, 0, r, r * 0.82, 0, 0, Math.PI * 2);
   ctx.fill();
-  // the thumb hint
-  ctx.strokeStyle = rgba('#7A5D1E', 0.85);
-  ctx.lineWidth = r * 0.26;
+  // the palm's knuckle relief — one facet so the mass isn't a flat coin
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = r * 0.22;
   ctx.beginPath();
   ctx.arc(-r * 0.14, -r * 0.18, r * 0.5, Math.PI * (near ? 0.75 : 1.25), Math.PI * (near ? 1.45 : 1.95));
   ctx.stroke();
-  // extended fingers
-  const extend = (count: number): void => {
-    ctx.strokeStyle = '#E3C06A';
-    ctx.lineWidth = r * 0.34;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < count; i++) {
-      const fx = -r * 0.3 + i * r * 0.42;
-      ctx.beginPath();
-      ctx.moveTo(fx, -r * 0.4);
-      ctx.lineTo(fx, -r * 1.35);
-      ctx.stroke();
-    }
+  // the finger wedge — shape two, a tapered triangle, not a noodle stroke
+  const wedge = (bx: number, by: number, tx: number, ty: number, halfW: number): void => {
+    const dx = tx - bx;
+    const dy = ty - by;
+    const l = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / l;
+    const ny = dx / l;
+    ctx.beginPath();
+    ctx.moveTo(bx + nx * halfW, by + ny * halfW);
+    ctx.lineTo(tx, ty);
+    ctx.lineTo(bx - nx * halfW, by - ny * halfW);
+    ctx.closePath();
+    ctx.fillStyle = palmTop;
+    ctx.fill();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = Math.max(0.8, r * 0.1);
+    ctx.stroke();
   };
   if (glyph === 'point') {
-    ctx.strokeStyle = '#E8C672';
-    ctx.lineWidth = r * 0.42;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.5);
-    ctx.lineTo(r * 0.06, -r * 1.9);
-    ctx.stroke();
-  } else if (glyph === 'count1') extend(1);
-  else if (glyph === 'count2') extend(2);
-  else if (glyph === 'count3') extend(3);
-  else if (glyph === 'pinch') {
-    ctx.strokeStyle = '#E8C672';
-    ctx.lineWidth = r * 0.3;
-    ctx.beginPath();
-    ctx.arc(r * 0.1, -r * 0.7, r * 0.44, Math.PI * 0.4, Math.PI * 1.6);
-    ctx.stroke();
+    wedge(-r * 0.05, -r * 0.3, r * 0.08, -r * 1.9, r * 0.30);
+  } else if (glyph === 'pinch') {
+    wedge(-r * 0.16, -r * 0.2, r * 0.22, -r * 1.3, r * 0.20);
+    wedge(r * 0.20, -r * 0.15, r * 0.24, -r * 1.28, r * 0.16);
+  } else if (glyph === 'count1' || glyph === 'count2' || glyph === 'count3') {
+    const n = glyph === 'count1' ? 1 : glyph === 'count2' ? 2 : 3;
+    for (let i = 0; i < n; i++) {
+      const fx = -r * 0.32 + i * r * 0.44;
+      wedge(fx, -r * 0.34, fx + r * 0.02, -r * 1.42, r * 0.17);
+    }
   } else if (glyph === 'fist') {
-    ctx.strokeStyle = rgba('#6E541B', 0.9);
+    ctx.strokeStyle = far ? rgba('#0A1220', 0.9) : rgba('#6E541B', 0.9);
     ctx.lineWidth = r * 0.16;
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.55, Math.PI * 0.15, Math.PI * 0.95);
     ctx.stroke();
   }
-  // the watch — the near wrist only, the estate's gold hardware
-  if (near) {
-    ctx.strokeStyle = '#E3C06A';
-    ctx.lineWidth = r * 0.3;
+  // the far hand's faint rim — enough to read the form in the dark
+  if (far) {
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.22);
+    ctx.lineWidth = Math.max(1, r * 0.16);
     ctx.beginPath();
-    ctx.arc(0, r * 1.35, r * 0.72, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.arc(0, 0, r * 0.86, Math.PI * 1.05, Math.PI * 1.65);
     ctx.stroke();
-    ctx.fillStyle = '#F2D99A';
+  }
+  // the watch — the near wrist only, the estate's hardware
+  if (near) {
+    ctx.strokeStyle = spec.gild.top;
+    ctx.lineWidth = r * 0.34;
     ctx.beginPath();
-    ctx.arc(0, r * 1.12, r * 0.24, 0, Math.PI * 2);
+    ctx.arc(0, r * 1.32, r * 0.74, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.stroke();
+    ctx.fillStyle = spec.gild.rim;
+    ctx.beginPath();
+    ctx.arc(0, r * 1.1, r * 0.26, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 }
 
 // ── the head ────────────────────────────────────────────────────────────────
+/**
+ * drawHead (B4 / B9 / B10) — the face is the film's emotional channel and
+ * the head carries the brand hook: the Principal's swept-back hair and
+ * round glasses read at 320px; the Skeptic's flat block and heavy brow;
+ * the Heir's fuller crest. Almond eyes with a hard lid line keep the
+ * figure awake; the brow travel is doubled so the expression register
+ * survives rig scale 3.1.
+ */
 function drawHead(
   ctx: CanvasRenderingContext2D,
   cx: number, cy: number, scale: number,
   pose: Pose, t: number,
   opts: { talk: number; viseme: string; faceScale: number; variant?: string }
 ): void {
+  const variant = (opts.variant ?? 'principal') as FigureVariant;
+  const spec = VARIANTS[variant];
   const rx = RIG.headRX * scale * opts.faceScale;
   const ry = RIG.headRY * scale * opts.faceScale;
   ctx.save();
@@ -257,8 +362,8 @@ function drawHead(
   ctx.beginPath();
   ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
-  // the gold rim — the key side
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.8);
+  // the key-side rim — the variant's metal
+  ctx.strokeStyle = spec.headRim;
   ctx.lineWidth = Math.max(1.4, rx * 0.1);
   ctx.beginPath();
   ctx.ellipse(0, 0, rx, ry, 0, Math.PI * 0.62, Math.PI * 1.52);
@@ -270,17 +375,66 @@ function drawHead(
   ctx.ellipse(0, 0, rx, ry, 0, Math.PI * 1.62, Math.PI * 2.4);
   ctx.stroke();
 
+  // ── the silhouette hook (B10) — the brand mark that survives 320px ──
+  const hair = spec.face.hair;
+  if (hair === 'swept') {
+    // the Principal: an ink mass swept back off the forehead — one shape + sheen
+    ctx.fillStyle = rgba(spec.face.hairTone, 0.96);
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.98, -ry * 0.06);
+    ctx.quadraticCurveTo(-rx * 1.06, -ry * 0.74, -rx * 0.28, -ry * 1.0);
+    ctx.quadraticCurveTo(rx * 0.58, -ry * 1.14, rx * 0.9, -ry * 0.52);
+    ctx.quadraticCurveTo(rx * 0.94, -ry * 0.3, rx * 0.58, -ry * 0.38);
+    ctx.quadraticCurveTo(rx * 0.02, -ry * 0.62, -rx * 0.5, -ry * 0.52);
+    ctx.quadraticCurveTo(-rx * 0.82, -ry * 0.44, -rx * 0.98, -ry * 0.06);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.3);
+    ctx.lineWidth = Math.max(1, rx * 0.06);
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.72, -ry * 0.42);
+    ctx.quadraticCurveTo(-rx * 0.1, -ry * 0.82, rx * 0.62, -ry * 0.6);
+    ctx.stroke();
+  } else if (hair === 'flat') {
+    // the Skeptic: a flat block with a straight hairline and sideburns
+    ctx.fillStyle = rgba(spec.face.hairTone, 0.96);
+    ctx.beginPath();
+    ctx.moveTo(-rx * 1.0, -ry * 0.34);
+    ctx.lineTo(-rx * 0.96, -ry * 0.98);
+    ctx.lineTo(rx * 0.88, -ry * 0.94);
+    ctx.lineTo(rx * 0.78, -ry * 0.5);
+    ctx.lineTo(rx * 0.3, -ry * 0.56);
+    ctx.lineTo(-rx * 0.2, -ry * 0.5);
+    ctx.lineTo(-rx * 0.66, -ry * 0.56);
+    ctx.lineTo(-rx * 0.94, -ry * 0.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(-rx * 0.99, -ry * 0.36, rx * 0.14, ry * 0.4);
+    ctx.fillRect(rx * 0.85, -ry * 0.34, rx * 0.14, ry * 0.34);
+  } else {
+    // the Heir: a fuller, rounder crest breaking the skull line
+    ctx.fillStyle = rgba(spec.face.hairTone, 0.94);
+    ctx.beginPath();
+    ctx.arc(-rx * 0.42, -ry * 0.62, rx * 0.5, Math.PI * 0.9, Math.PI * 2.1);
+    ctx.arc(rx * 0.24, -ry * 0.68, rx * 0.52, Math.PI * 1.1, Math.PI * 2.35);
+    ctx.arc(rx * 0.72, -ry * 0.4, rx * 0.34, Math.PI * 1.2, Math.PI * 2.4);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, -ry * 0.62, rx * 0.92, ry * 0.5, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+  }
+
   // ── the face (ink on ivory) ──
   const ink = rgba('#101A30', 0.94);
-  const eyeY = -ry * 0.08;
+  const eyeY = -ry * 0.02;
   const eyeGap = rx * 0.42;
   const blink = pose.blinkT ?? blinkAt(t, opts.talk > 0 ? 3 : 0);
   const eyeOpen = 1 - clamp01(blink);
-  // brows
+  // brows (B9: the travel range is doubled — expression must survive scale)
   ctx.strokeStyle = ink;
-  ctx.lineWidth = Math.max(1.6, rx * 0.13);
+  ctx.lineWidth = Math.max(1.6, rx * (spec.face.browHeavy ? 0.17 : 0.13));
   ctx.lineCap = 'round';
-  const browY = eyeY - ry * 0.34 + pose.browRaise * ry * 0.14;
+  const browY = eyeY - ry * 0.34 + pose.browRaise * ry * 0.28;
   const bA = pose.browAngle * D2R;
   ctx.beginPath();
   ctx.moveTo(-eyeGap - rx * 0.22, browY + Math.sin(bA) * rx * 0.2 + ry * 0.05);
@@ -288,33 +442,76 @@ function drawHead(
   ctx.moveTo(eyeGap - rx * 0.2, browY - ry * 0.06 - Math.sin(bA) * rx * 0.1);
   ctx.quadraticCurveTo(eyeGap, browY - ry * 0.09, eyeGap + rx * 0.24, browY + ry * 0.03 - Math.sin(bA) * rx * 0.14);
   ctx.stroke();
-  // eyes — short horizontal strokes that blink to lines
+  // the eyes (B9) — almond shapes with a hard lid line: awake, not asleep
+  const almond = (ex: number, open: number, wScale: number): void => {
+    const ew = rx * 0.20 * wScale;
+    const eh = ry * 0.16 * open;
+    if (eh < ry * 0.012) return;
+    ctx.beginPath();
+    ctx.moveTo(ex - ew, eyeY);
+    ctx.quadraticCurveTo(ex, eyeY - eh * 1.55, ex + ew, eyeY);
+    ctx.quadraticCurveTo(ex, eyeY + eh * 1.3, ex - ew, eyeY);
+    ctx.closePath();
+    ctx.fillStyle = '#F8F1E0';
+    ctx.fill();
+    // the pupil
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.arc(ex + rx * 0.03, eyeY + eh * 0.12, Math.max(1.7, rx * 0.078), 0, Math.PI * 2);
+    ctx.fill();
+    // the hard upper lid
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(1.9, rx * 0.11);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(ex - ew, eyeY);
+    ctx.quadraticCurveTo(ex, eyeY - eh * 1.55, ex + ew, eyeY);
+    ctx.stroke();
+    // the soft lower lid
+    ctx.lineWidth = Math.max(1, rx * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(ex - ew * 0.72, eyeY + eh * 0.92);
+    ctx.quadraticCurveTo(ex, eyeY + eh * 1.3, ex + ew * 0.72, eyeY + eh * 0.92);
+    ctx.stroke();
+  };
   if (eyeOpen > 0.06) {
-    ctx.lineWidth = Math.max(1.8, rx * 0.14);
-    const eh = ry * 0.13 * eyeOpen * (0.9 * pose.eyeL);
-    ctx.beginPath();
-    ctx.moveTo(-eyeGap - rx * 0.16, eyeY);
-    ctx.lineTo(-eyeGap + rx * 0.16, eyeY);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(eyeGap - rx * 0.16, eyeY);
-    ctx.lineTo(eyeGap + rx * 0.18, eyeY);
-    ctx.stroke();
-    // the pupils' low-lid hint
-    ctx.lineWidth = Math.max(1, rx * 0.07);
-    ctx.beginPath();
-    ctx.moveTo(-eyeGap - rx * 0.1, eyeY + eh * 0.7);
-    ctx.lineTo(-eyeGap + rx * 0.1, eyeY + eh * 0.7);
-    ctx.moveTo(eyeGap - rx * 0.1, eyeY + eh * 0.7);
-    ctx.lineTo(eyeGap + rx * 0.12, eyeY + eh * 0.7);
-    ctx.stroke();
+    almond(-eyeGap, eyeOpen * (0.9 * pose.eyeL), 1);
+    almond(eyeGap, eyeOpen * (0.9 * pose.eyeR), 1.08);
   } else {
+    ctx.strokeStyle = ink;
     ctx.lineWidth = Math.max(1.6, rx * 0.12);
     ctx.beginPath();
     ctx.moveTo(-eyeGap - rx * 0.15, eyeY);
     ctx.lineTo(-eyeGap + rx * 0.15, eyeY);
     ctx.moveTo(eyeGap - rx * 0.15, eyeY);
     ctx.lineTo(eyeGap + rx * 0.16, eyeY);
+    ctx.stroke();
+  }
+  // the round glasses — the Principal's thumbnail signature (B10)
+  if (spec.face.glasses) {
+    ctx.strokeStyle = rgba('#101A30', 0.88);
+    ctx.lineWidth = Math.max(1.5, rx * 0.09);
+    ctx.beginPath();
+    ctx.arc(-eyeGap, eyeY, rx * 0.32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(eyeGap, eyeY, rx * 0.32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-eyeGap + rx * 0.32, eyeY - rx * 0.04);
+    ctx.quadraticCurveTo(0, eyeY - rx * 0.14, eyeGap - rx * 0.32, eyeY - rx * 0.04);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-eyeGap - rx * 0.32, eyeY);
+    ctx.lineTo(-rx * 0.94, eyeY - ry * 0.1);
+    ctx.moveTo(eyeGap + rx * 0.32, eyeY);
+    ctx.lineTo(rx * 0.94, eyeY - ry * 0.1);
+    ctx.stroke();
+    // the lens glint — the lamp in the glass
+    ctx.strokeStyle = rgba('#F8F1E0', 0.5);
+    ctx.lineWidth = Math.max(1, rx * 0.05);
+    ctx.beginPath();
+    ctx.arc(-eyeGap, eyeY, rx * 0.24, Math.PI * 1.05, Math.PI * 1.45);
     ctx.stroke();
   }
   // the nose hint
@@ -352,8 +549,8 @@ function drawHead(
   ctx.beginPath();
   ctx.arc(-rx * 0.96, ry * 0.06, rx * 0.16, Math.PI * 0.4, Math.PI * 1.4);
   ctx.stroke();
-  // the lapel — the collar V under the chin (the estate suit)
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.75);
+  // the lapel — the collar V under the chin (the variant's hardware)
+  ctx.strokeStyle = spec.lapel;
   ctx.lineWidth = Math.max(1.6, rx * 0.1);
   ctx.beginPath();
   ctx.moveTo(-rx * 0.34, ry * 1.02);
@@ -365,6 +562,10 @@ function drawHead(
 }
 
 // ── shoes ───────────────────────────────────────────────────────────────────
+/**
+ * drawShoe (B8) — the shorter dress shoe with a heel notch: the foot now
+ * reads as a foot with a heel and a toe, not a 50px ski paddle.
+ */
 function drawShoe(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, scale: number,
@@ -374,23 +575,37 @@ function drawShoe(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(toeDeg * D2R);
-  // the ink body
+  // the sole — a slim base under the foot
+  ctx.fillStyle = '#0A1220';
+  ctx.beginPath();
+  ctx.ellipse(L * 0.3 * dirSign, L * 0.06, L * 0.72, L * 0.18, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // the ink body — toe lobe
   ctx.fillStyle = '#111C32';
   ctx.beginPath();
-  ctx.ellipse(L * 0.38 * dirSign, -L * 0.14, L * 0.62, L * 0.3, 0, 0, Math.PI * 2);
+  ctx.ellipse(L * 0.42 * dirSign, -L * 0.12, L * 0.5, L * 0.28, 0, 0, Math.PI * 2);
   ctx.fill();
+  // the heel lobe — separated by the notch
+  ctx.beginPath();
+  ctx.ellipse(-L * 0.26 * dirSign, -L * 0.1, L * 0.3, L * 0.26, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // the heel notch — the read of a real shoe
+  ctx.strokeStyle = rgba('#060B14', 0.9);
+  ctx.lineWidth = Math.max(1.2, L * 0.1);
+  ctx.beginPath();
+  ctx.moveTo(-L * 0.02 * dirSign, -L * 0.34);
+  ctx.lineTo(-L * 0.02 * dirSign, L * 0.16);
+  ctx.stroke();
+  // the arch shear between heel and toe
+  ctx.beginPath();
+  ctx.moveTo(-L * 0.02 * dirSign, L * 0.14);
+  ctx.lineTo(L * 0.16 * dirSign, -L * 0.02);
+  ctx.stroke();
   // the gold cap
   ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
   ctx.lineWidth = Math.max(1.2, L * 0.09);
   ctx.beginPath();
-  ctx.arc(L * 0.62 * dirSign, -L * 0.16, L * 0.24, -Math.PI * 0.5, Math.PI * 0.6);
-  ctx.stroke();
-  // the heel line
-  ctx.strokeStyle = rgba('#060B14', 0.8);
-  ctx.lineWidth = Math.max(1.4, L * 0.12);
-  ctx.beginPath();
-  ctx.moveTo(-L * 0.05 * dirSign, -L * 0.05);
-  ctx.lineTo(-L * 0.05 * dirSign, L * 0.14);
+  ctx.arc(L * 0.68 * dirSign, -L * 0.14, L * 0.2, -Math.PI * 0.5, Math.PI * 0.6);
   ctx.stroke();
   ctx.restore();
 }
@@ -448,6 +663,8 @@ export interface StickmanV3Opts {
   contact?: { x: number; y: number; hand?: string; bend?: 1 | -1; shadow?: boolean; easeAt?: number };
   pointAt?: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm'; bend?: 1 | -1; strength?: number; enforce?: boolean };
   sit?: boolean;
+  /** ms since the figure landed (walk arrival) — drives the body land-squash (B5) */
+  landAt?: number;
 }
 
 /**
@@ -463,21 +680,53 @@ export function drawStickmanV3(
   o: StickmanV3Opts,
   seed = 0
 ): void {
-  const pose = o.pose;
   const alpha = o.alpha ?? 1;
   if (alpha <= 0.004) return;
   const sceneKey = (o.figureTag ?? 'figure') + '@' + Math.round(cx0);
   bbReset(sceneKey);
-  const variant = o.variant ?? 'principal';
-  const heir = variant !== 'principal';
+  const variant: FigureVariant = o.variant ?? 'principal';
+  const spec = VARIANTS[variant];
+
+  // ── the rig consumes the stride (B2): walkPhase was declared since the
+  // v3 rewrite and never read — the walk slid a frozen pose across the
+  // floor. The stride phase now drives a walk cycle blended over the
+  // scene pose, so the feet plant at the coded 155px stride.
+  const walk = o.walkPhase !== undefined
+    ? walkPoseAt(o.walkPhase, o.flip ? -1 : 1)
+    : null;
+  let pose = walk ? blendPose(o.pose, walk, 0.9) : o.pose;
+
+  // ── the body takes the classic principles (B5): the land-squash —
+  // pelvis drops, knees fold — was applied to panels and props but never
+  // to the figure. landAt is ms-since-landing; landPulse is 0 outside
+  // the 226ms window, so standing figures are untouched.
+  const land = o.landAt !== undefined ? landPulse(o.landAt) : 0;
+  if (land > 0) {
+    pose = {
+      ...pose,
+      lLL: pose.lLL + land * 13,
+      rLL: pose.rLL + land * 13,
+      lLU: pose.lLU + land * 2.5,
+      rLU: pose.rLU + land * 2.5,
+    };
+  }
 
   // ── skeleton solve ──────────────────────────────────────────────────────
   // Convention (matching the pose library): limbs measured from vertical-
   // down at their root; + = forward (+x). Knee/elbow bend adds forward.
   const flipS = o.flip ? -1 : 1;
   const px = cx0;
-  const py = groundY0 + pose.rootY * scale;
-  const pelvisY = py - (RIG.upperLeg + RIG.lowerLeg - 4) * scale;
+  const py = groundY0 + pose.rootY * scale + land * 2.4 * scale;
+  // the pelvis auto-plants: standing height follows the pose's own leg
+  // reach, so the bent resting knees (B8) keep the feet on the floor.
+  const legReach = (lu: number, ll: number): number =>
+    RIG.upperLeg * Math.cos(lu * D2R) + RIG.lowerLeg * Math.cos((lu + ll) * D2R);
+  const reachL = legReach(pose.lLU, pose.lLL) - pose.lLift;
+  const reachR = legReach(pose.rLU, pose.rLL) - pose.rLift;
+  const pelvisAllowance = walk
+    ? RIG.upperLeg + RIG.lowerLeg - 4
+    : clamp(Math.max(reachL, reachR), 78, 96);
+  const pelvisY = py - pelvisAllowance * scale;
   const pelvisX = px;
   const hipLX = pelvisX - RIG.hipX * scale;
   const hipRX = pelvisX + RIG.hipX * scale;
@@ -543,14 +792,16 @@ export function drawStickmanV3(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  // the far arm
+  // the far arm (B6): rim-lit at 0.3 alpha like the far leg — the far
+  // limbs must survive the silhouette, or both figures read one-armed.
   const farArm = armSolve(
     o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY,
     o.flip ? pose.rAU : pose.lAU, o.flip ? pose.rAL : pose.lAL
   );
-  taperStroke(ctx, o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY, farArm.ex, farArm.ey, 5.6 * scale, 4.8 * scale, { ink: true });
-  taperStroke(ctx, farArm.ex, farArm.ey, farArm.hx, farArm.hy, 4.8 * scale, 4.2 * scale, { ink: true });
-  drawHand(ctx, farArm.hx, farArm.hy, scale, o.flip ? pose.rHand : pose.lHand, farArm.handA, false);
+  const farRim = { rim: true, rimTone: spec.limbRim, rimAlpha: 0.3 };
+  taperStroke(ctx, o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY, farArm.ex, farArm.ey, 5.6 * scale, 4.8 * scale, { ink: true, ...farRim });
+  taperStroke(ctx, farArm.ex, farArm.ey, farArm.hx, farArm.hy, 4.8 * scale, 4.2 * scale, { ink: true, ...farRim });
+  drawHand(ctx, farArm.hx, farArm.hy, scale, o.flip ? pose.rHand : pose.lHand, farArm.handA, false, variant);
 
   // the far leg
   const farLeg = o.flip ? legR : legL;
@@ -566,9 +817,9 @@ export function drawStickmanV3(
   const shoulderMidX = midX;
   const shoulderMidY = midY;
   const torsoGrad = ctx.createLinearGradient(pelvisX - 16 * scale, pelvisY, pelvisX + 14 * scale, neckY);
-  torsoGrad.addColorStop(0, '#141F36');
-  torsoGrad.addColorStop(0.55, '#22355A');
-  torsoGrad.addColorStop(1, '#1B2A44');
+  torsoGrad.addColorStop(0, spec.coat[0]);
+  torsoGrad.addColorStop(0.55, spec.coat[1]);
+  torsoGrad.addColorStop(1, spec.coat[2]);
   ctx.fillStyle = torsoGrad;
   ctx.beginPath();
   ctx.moveTo(pelvisX - 12.5 * scale, pelvisY + 4 * scale);
@@ -582,15 +833,15 @@ export function drawStickmanV3(
   ctx.quadraticCurveTo(pelvisX + 15 * scale, torsoMidY, pelvisX + 12.5 * scale, pelvisY + 4 * scale);
   ctx.closePath();
   ctx.fill();
-  // the coat's rim light — the lamp side
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+  // the coat's rim light — the lamp side, in the variant's metal
+  ctx.strokeStyle = spec.coatRim;
   ctx.lineWidth = Math.max(1.6, 2.6 * scale);
   ctx.beginPath();
   ctx.moveTo(pelvisX - 14 * scale, pelvisY + 5 * scale);
   ctx.quadraticCurveTo(pelvisX - 18 * scale, mix(pelvisY, neckY, 0.55), shoulderLX - 3.4 * scale, shoulderLY + 2.4 * scale);
   ctx.stroke();
-  // the lapel V — the estate's gold hairline on the chest
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
+  // the lapel V — the variant's hairline on the chest
+  ctx.strokeStyle = spec.lapel;
   ctx.lineWidth = Math.max(1.2, 1.8 * scale);
   ctx.beginPath();
   ctx.moveTo(shoulderLX + 7 * scale, shoulderLY + 6 * scale);
@@ -598,9 +849,10 @@ export function drawStickmanV3(
   ctx.moveTo(shoulderRX - 7 * scale, shoulderRY + 6 * scale);
   ctx.lineTo(pelvisX + 2 * scale, pelvisY - 10 * scale);
   ctx.stroke();
-  // the pocket square — one small gold mark, the signature detail
-  ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.9);
-  ctx.fillRect(pelvisX - 11 * scale, pelvisY - 14 * scale, 6.5 * scale, 4 * scale);
+  // the pocket square — one small mark, the signature detail (enlarged
+  // for thumbnail legibility, B10)
+  ctx.fillStyle = spec.pocket;
+  ctx.fillRect(pelvisX - 11 * scale, pelvisY - 14 * scale, 8.5 * scale, 5.5 * scale);
   bbTouch(pelvisX - 26 * scale, pelvisY - 6 * scale, 10);
   bbTouch(shoulderMidX + 26 * scale, shoulderMidY + 4 * scale, 10);
 
@@ -612,6 +864,12 @@ export function drawStickmanV3(
   // ── the near arm (gilded) ────────────────────────────────────────────────
   // the accent smear — a translucent ghost of the arm on word strikes
   const acc = accentPulse(t, o.wordTimes ?? []);
+  // the nearest word onset's age — the follow-through spring's clock (B5)
+  let followAge = 1e9;
+  for (const wt of o.wordTimes ?? []) {
+    const dt = t - wt;
+    if (dt >= 0 && dt < followAge) followAge = dt;
+  }
   if (o.smear && acc > 0.2) {
     ctx.save();
     ctx.globalAlpha = alpha * 0.24 * acc;
@@ -621,10 +879,27 @@ export function drawStickmanV3(
   }
   const nsx = nearShoulder;
   const nsy = nearShoulderY;
-  taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 6.4 * scale, 5.2 * scale, { rim: true });
-  taperStroke(ctx, nearArm.ex, nearArm.ey, nearArm.hx, nearArm.hy, 5.2 * scale, 4.4 * scale, { rim: true });
+  // the near arm — the variant's gild; the Skeptic's rolled sleeve puts
+  // the forearm in shirt ivory instead of metal (B4)
+  const sleeveTone = spec.sleeve === 'rolled' ? '#EFE3C8' : undefined;
+  taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 6.4 * scale, 5.2 * scale, { rim: true, gild: spec.gild });
+  taperStroke(ctx, nearArm.ex, nearArm.ey, nearArm.hx, nearArm.hy, 5.2 * scale, 4.4 * scale, { rim: true, gild: spec.gild, tone: sleeveTone });
+
+  // ── the wrist follow-through (B5): the hand is the last joint on the
+  // whip — it lags the forearm, overshoots, and settles. Keyed to the
+  // word-onset accent, pure in t; disabled while the hand is planted on
+  // a contact/pointAt target (a pointing hand does not wobble).
+  const follow = !contactTarget
+    ? springTo(0, acc, Math.max(0, followAge), 170, 12)
+    : 0;
+  const fArmDx = nearArm.hx - nearArm.ex;
+  const fArmDy = nearArm.hy - nearArm.ey;
+  const fArmLen = Math.max(1, Math.hypot(fArmDx, fArmDy));
+  const handX = nearArm.hx + (fArmDx / fArmLen) * follow * 5.5 * scale;
+  const handY = nearArm.hy + (fArmDy / fArmLen) * follow * 5.5 * scale;
+  const handA = nearArm.handA + follow * 9 * flipS;
   const nearHand = o.flip ? pose.lHand : pose.rHand;
-  drawHand(ctx, nearArm.hx, nearArm.hy, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), nearArm.handA, true);
+  drawHand(ctx, handX, handY, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), handA, true, variant);
   if (o.contact?.shadow) {
     ctx.fillStyle = rgba('#01040A', 0.35);
     ctx.beginPath();

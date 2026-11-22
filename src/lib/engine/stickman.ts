@@ -9,7 +9,7 @@
  * all timing is a pure function of t (scrub-safe).
  */
 
-import { clamp, clamp01, lerp, mix, hashStr, hash01, easeOutCubic, easeOutBack, springTo, drift } from './easing';
+import { clamp, clamp01, lerp, mix, hashStr, hash01, easeOutCubic, easeOutBack, easeInOutSine, springTo, drift } from './easing';
 
 const D2R = Math.PI / 180;
 
@@ -50,7 +50,9 @@ export type HandGlyph =
 const POSE = (p: Partial<Pose>): Pose => ({
   rootY: 0, lean: 0, headTilt: 0, headYaw: 0,
   lAU: 10, lAL: 8, rAU: 14, rAL: 6,
-  lLU: 4, lLL: 3, rLU: 9, rLL: 4,
+  // (B8) the resting stance: legs rest at 6-10° from vertical with one
+  // visible knee break per leg — a standing man, not a fence post.
+  lLU: 7, lLL: 9, rLU: 10, rLL: 7,
   browRaise: 0, browAngle: 0, smile: 0,
   eyeL: 1, eyeR: 1, shoulderDrop: 0,
   pelvisTilt: 0, shoulderTilt: 0,
@@ -421,16 +423,44 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   const cycleT = (t % cycle) / cycle;
   const blend = clamp01((cycleT - 0.72) / 0.28) * (drift01 > 0.45 ? 1 : 0.7);
   let pose = blendPose(base, target, blend);
-  // the accent spring on content-word onsets
+  // ── the anticipation (B5): 120ms of counter-motion BEFORE every
+  // gesture change — the body dips and counter-leans opposite the coming
+  // move, then springs into it. The classic principle the old body had
+  // none of. Pure in t; deterministic per sentence clock.
+  const preWin = 120 / cycle;
+  if (cycleT > 0.72 - preWin && cycleT < 0.72) {
+    const preP = easeInOutSine(clamp01((cycleT - (0.72 - preWin)) / preWin));
+    const dLean = target.lean - base.lean;
+    pose = {
+      ...pose,
+      lean: pose.lean - dLean * 0.26 * preP,
+      rootY: pose.rootY + 1.8 * preP,
+      shoulderDrop: pose.shoulderDrop - 2.2 * preP,
+      headTilt: pose.headTilt - 1.6 * preP * Math.sign(dLean || 1),
+    };
+  }
+  // ── the follow-through settle (B5): as the gesture lands, the body
+  // overshoots the target slightly and eases back — motion carries.
+  if (blend > 0.72 && blend < 1) {
+    const over = Math.sin(((blend - 0.72) / 0.28) * Math.PI) * 0.22;
+    const dLean = target.lean - base.lean;
+    pose = {
+      ...pose,
+      lean: pose.lean + dLean * over,
+      headYaw: pose.headYaw + (target.headYaw - base.headYaw) * over,
+    };
+  }
+  // the accent spring on content-word onsets (B5: the old 2.5° lean was
+  // invisible at rig scale 3.1 — the strike now reads on the body)
   const acc = accentPulse(t, o.wordTimes ?? []);
   if (acc > 0.01) {
-    const leanBoost = pose.lean + 2.5 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
+    const leanBoost = pose.lean + 4.8 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
     pose = {
       ...pose,
       lean: leanBoost,
-      headYaw: pose.headYaw + 1.6 * acc,
+      headYaw: pose.headYaw + 2.6 * acc,
       browRaise: Math.min(1, pose.browRaise + 0.16 * acc),
-      rootY: pose.rootY - 1.4 * acc,
+      rootY: pose.rootY - 2.4 * acc,
     };
   }
   // the living idle: breath, blink, the slow weight shift

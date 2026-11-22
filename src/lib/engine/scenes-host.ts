@@ -12,7 +12,7 @@
  * commentPrompt / endScreen — the engagement plates.
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, hashStr, lerp, drift } from './easing';
+import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drift } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
   paintBg, scenePlate, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
@@ -25,6 +25,8 @@ import { drawStickmanV3 } from './stickman-v3';
 
 // the blocking set — three stage blocks the host walks between
 const BLOCKS = [0.235, 0.30, 0.365];
+/** the block-to-block move: walk (or tween) the gap in this window (B3) */
+const BLOCK_MOVE_MS = 620;
 
 function hostGroundY(H: number): number {
   return H * 0.845;
@@ -36,7 +38,11 @@ const HOST_RIG = 3.1;
 function drawHost(
   g: SceneCtx,
   cx: number,
-  opts: { pose: Pose; faceScale?: number; prop?: 'document' | 'pen'; talking?: boolean }
+  opts: {
+    pose: Pose; faceScale?: number; prop?: 'document' | 'pen'; talking?: boolean;
+    walkPhase?: number; landAt?: number;
+    pointAt?: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' };
+  }
 ): void {
   const { ctx, W, H, t } = g;
   const groundY = hostGroundY(H);
@@ -51,6 +57,9 @@ function drawHost(
     subject: true,
     figureTag: 'host',
     shadow: 0.5,
+    walkPhase: opts.walkPhase,
+    landAt: opts.landAt,
+    pointAt: opts.pointAt,
   });
   void W;
 }
@@ -85,18 +94,49 @@ export function hostScene(g: SceneCtx): void {
   });
   ctx.restore();
 
-  // ── the host — blocking walks between the sentence blocks ──
+  // ── the host — blocking between the sentence blocks (B3) ──
+  // The old cut teleported: a new sentence hashed to a new block and
+  // hx snapped 80-250px in one frame, mid-scene, on screen. Now the
+  // change is staged: the host WALKS the gap (stride phase consumed by
+  // the rig, B2) or tweens a short step with easeInOutCubic, and lands
+  // with the body's squash (B5).
   const entry = (s.entrance as string) ?? undefined;
   const blockIdx = g.sentenceId
     ? Math.floor(hashStr(g.sentenceId) * BLOCKS.length) % BLOCKS.length
     : 1;
+  const prevIdx = g.prevSentenceId
+    ? Math.floor(hashStr(g.prevSentenceId) * BLOCKS.length) % BLOCKS.length
+    : blockIdx;
   const targetX = W * BLOCKS[blockIdx];
+  const prevX = W * BLOCKS[prevIdx];
   let hx = targetX;
   let walkPhase: number | undefined;
-  if (entry === 'walk' && t < 1500) {
-    const w = walkIn(W * 0.08, targetX, t, 1500);
-    hx = w.x;
-    walkPhase = w.phase;
+  let landAt: number | undefined;
+  if (entry === 'walk') {
+    if (t < 1500) {
+      const w = walkIn(W * 0.08, targetX, t, 1500);
+      hx = w.x;
+      walkPhase = w.phase;
+    } else if (t < 1500 + 240) {
+      // the entrance lands: body squash + knee fold (B5)
+      landAt = t - 1500;
+    }
+  } else if (blockIdx !== prevIdx) {
+    const sT = g.sentenceT ?? BLOCK_MOVE_MS + 1;
+    const gap = Math.abs(targetX - prevX);
+    if (sT < BLOCK_MOVE_MS) {
+      if (gap > 60) {
+        // walk the gap — the stride, not the slide
+        const w = walkIn(prevX, targetX, sT, BLOCK_MOVE_MS);
+        hx = w.x;
+        walkPhase = w.phase;
+      } else {
+        hx = lerp(prevX, targetX, easeInOutCubic(clamp01(sT / BLOCK_MOVE_MS)));
+      }
+    } else if (sT < BLOCK_MOVE_MS + 240) {
+      // arrived: the land-squash window (B5)
+      landAt = sT - BLOCK_MOVE_MS;
+    }
   }
   const pose = poseAt(t + 200, {
     gesture: walkPhase !== undefined ? 'walkPose' : gesture,
@@ -108,7 +148,19 @@ export function hostScene(g: SceneCtx): void {
     pointBias: 'right',
   });
   const facePop = clamp01((t - (g.d - 900)) / 900) * 0;
-  drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking });
+  // ── the host ENGAGES the headline (B1): when the gesture is
+  // presentational the near hand takes the block — point at the
+  // headline, present the copy. The API existed; nothing called it.
+  const heroRect = { x: W * 0.475, y: H * 0.24, w: W * 0.44, h: H * 0.42 };
+  const presentational = pose.rHand === 'point' || pose.rHand === 'palm'
+    || pose.lHand === 'point' || pose.lHand === 'palm';
+  const pointAt = presentational && walkPhase === undefined
+    ? {
+        ...heroRect,
+        hand: (pose.rHand === 'point' || pose.lHand === 'point' ? 'point' : 'palm') as 'point' | 'palm',
+      }
+    : undefined;
+  drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking, walkPhase, landAt, pointAt });
 
   // ── the type block — the right two-thirds ──
   const tx = W * 0.475;
@@ -187,17 +239,31 @@ export function duoCounselScene(g: SceneCtx): void {
   let bWalk: { x: number; phase?: number } | null = null;
   const heirRig = 2.75;
   const heirX = W * 0.68;
+  // the casting (B4): the scene's second figure is a CHARACTER, not a
+  // clone — the Heir in the softer brass register, the Skeptic cut steel
+  // with rolled sleeves. One man talking to his mirror is a placeholder.
+  let secondVariant: 'heir' | 'skeptic' = 'skeptic';
+  let secondPoint: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
   if (mode === 'defer') {
     poseB = POSES.leanIn;
+    secondVariant = 'heir';
+    // the Heir leans in and POINTS AT THE DOCUMENT the founder holds (B1)
+    secondPoint = { x: W * 0.26, y: H * 0.34, w: W * 0.16, h: H * 0.2, hand: 'point' };
   } else if (mode === 'roles') {
     poseB = poseAt(t + 1000, { gesture: 'presentL', speaking: false });
+    secondVariant = 'skeptic';
+    // the Skeptic jabs at the founder while making the owner/manager case
+    secondPoint = { x: W * 0.235, y: H * 0.3, w: W * 0.1, h: H * 0.42, hand: 'point' };
   } else if (mode === 'speed') {
     poseB = POSES.weigh;
+    secondVariant = 'skeptic';
   } else if (mode === 'definition') {
     poseB = POSES.shrug;
+    secondVariant = 'heir';
   } else if (mode === 'leave') {
     const w = walkIn(W * 0.66, W * 1.12, t, 4200);
     bWalk = w;
+    secondVariant = 'heir';
   }
 
   // the host — near, key-lit
@@ -213,16 +279,17 @@ export function duoCounselScene(g: SceneCtx): void {
     subjectGroup: 'duo',
     prop: mode === 'defer' ? 'document' : undefined,
   });
-  // the second figure — the heir / skeptic, cooler register
+  // the second figure — the Heir / the Skeptic, in THEIR material
   const heirPoseFinal = bWalk ? POSES.walkPose : poseB;
   drawStickmanV3(ctx, bWalk ? bWalk.x : heirX, groundY, heirRig, t + 600, {
     pose: heirPoseFinal,
     walkPhase: bWalk?.phase,
-    variant: 'skeptic',
+    variant: secondVariant,
     subject: true,
     figureTag: 'second',
     subjectGroup: 'duo',
     shadow: 0.38,
+    pointAt: bWalk ? undefined : secondPoint,
   });
 
   // the caption plate
@@ -272,7 +339,7 @@ export function reckoningScene(g: SceneCtx): void {
     ctx.fillText(c.text, cx, cy + ch / 2);
     ctx.restore();
   });
-  // the host between them
+  // the host between them — the near hand PRESENTS the synthesis claim
   subjectHalo(ctx, W * 0.5, H * 0.5, W * 0.17, 1.1);
   const pose = poseAt(t, { gesture: 'openArms', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
   drawStickmanV3(ctx, W * 0.5, H * 0.855, HOST_RIG, t, {
@@ -283,6 +350,7 @@ export function reckoningScene(g: SceneCtx): void {
     beatT: t,
     subject: true,
     figureTag: 'host',
+    pointAt: { x: W * 0.65, y: H * 0.3, w: W * 0.3, h: H * 0.2, hand: 'palm' },
   });
 }
 

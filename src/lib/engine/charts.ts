@@ -6,7 +6,7 @@
  * float naked on the navy — the paper IS the chart.
  */
 
-import { clamp, clamp01, easeOutExpo, easeOutCubic, hash01, stagger as staggerFn, fmtCountUp, lerp } from './easing';
+import { clamp, clamp01, easeOutExpo, easeOutCubic, hash01, stagger as staggerFn, fmtCountUp, lerp, wrapWords } from './easing';
 import {
   PALETTE, rgba, estateCard, cornerTicks, setFont, fitText, FONT_DISPLAY,
   FONT_UI, roundRect, TYPE_FLOOR, LABEL_FLOOR, wrapText,
@@ -245,16 +245,39 @@ export function barRow(
   const idx = opts.idx ?? 0;
   const grow = staggerFn(entry, idx, 170, 760);
   ctx.save();
-  // the label
+  // ── the label (B11) — measured, wrapped to two lines inside its own
+  // reserved column. The old cut drew the label at a fixed 250px column
+  // with no wrap and no clip, so the bar track painted over its own
+  // label tail — the film's thesis chart presented as unfinished.
   setFont(ctx, FONT_UI, opts.big ? Math.max(28, LABEL_FLOOR) : Math.max(24, LABEL_FLOOR - 4), 700);
   ctx.fillStyle = PALETTE.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
+  const labelSize = opts.big ? Math.max(28, LABEL_FLOOR) : Math.max(24, LABEL_FLOOR - 4);
   const lw = opts.labelW ?? 250;
-  ctx.fillText(label, x, y + h / 2);
-  // the track
-  const bx = x + lw;
-  const bw = w - lw;
+  const fullW = ctx.measureText(label).width;
+  let labelLines: string[];
+  if (fullW <= lw) {
+    labelLines = [label];
+  } else {
+    labelLines = wrapWords((s) => ctx.measureText(s).width, label, lw, 2);
+    // a single unbreakable token longer than the column: clamp with an ellipsis
+    if (labelLines.length === 1 && ctx.measureText(labelLines[0]).width > lw) {
+      let clamped = labelLines[0];
+      while (clamped.length > 1 && ctx.measureText(clamped + '\u2026').width > lw) clamped = clamped.slice(0, -1);
+      labelLines = [clamped + '\u2026'];
+    }
+  }
+  labelLines.forEach((ln, i) => {
+    const ly = labelLines.length === 1
+      ? y + h / 2
+      : y + h / 2 + (i - (labelLines.length - 1) / 2) * labelSize * 0.72;
+    ctx.fillText(ln, x, ly);
+  });
+  // the track — reserved at the label column plus the 24px gutter, so
+  // the bar can never paint its own label again
+  const bx = x + lw + 24;
+  const bw = Math.max(40, w - lw - 24);
   if (opts.track !== false) {
     ctx.fillStyle = rgba(PALETTE.ink, 0.07);
     roundRect(ctx, bx, y + h * 0.18, bw, h * 0.64, h * 0.32);
@@ -275,7 +298,7 @@ export function barRow(
   ctx.textAlign = 'left';
   const vt = opts.valueText ?? `${Math.round(value)}${opts.suffix ?? ''}`;
   const shown = grow > 0.05 ? fmtCountUp(parseFloat(vt.replace(/[^0-9.]/g, '')) || 0, grow, { suffix: opts.suffix ?? '' }) : vt;
-  ctx.fillText(shown, bx + bwc + 16, y + h / 2);
+  ctx.fillText(shown, Math.min(bx + bwc + 16, x + w - 10), y + h / 2);
   ctx.restore();
 }
 

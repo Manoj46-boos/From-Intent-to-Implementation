@@ -359,6 +359,9 @@ export function failureBarsScene(g: SceneCtx): void {
       tone: TONE(r.tone).main,
       entry: t,
       idx: i,
+      // (B11) the label column is widened so every failure label wraps
+      // to two full lines — no tail dropped, no bar overpaint
+      labelW: Math.min(300, bw * 0.32),
       valueText: `${Math.round(r.value * staggerFn(t, i, 170, 760))}%`,
     });
   });

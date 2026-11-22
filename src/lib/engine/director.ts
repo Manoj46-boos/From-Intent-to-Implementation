@@ -224,7 +224,22 @@ export function drawFrame(
     else break;
   }
   const act = sIdx >= 0 ? beat.sentences[sIdx] : null;
-  const prevAct = sIdx >= 1 ? beat.sentences[sIdx - 1] : null;
+  // the previous sentence — film-wide, not beat-local (B3): the host's
+  // blocking needs to know where he came from across beat boundaries,
+  // or the first sentence of every beat teleports him to a new block.
+  let prevActLineId: string | undefined = undefined;
+  if (sIdx >= 1) {
+    prevActLineId = beat.sentences[sIdx - 1].lineId;
+  } else {
+    const thisBeatIdx = tl.beats.indexOf(beat);
+    for (let bi = thisBeatIdx - 1; bi >= 0; bi--) {
+      const pb = tl.beats[bi];
+      if (pb.sentences.length > 0) {
+        prevActLineId = pb.sentences[pb.sentences.length - 1].lineId;
+        break;
+      }
+    }
+  }
 
   // the merged scene props (group's first beat under this beat's)
   const gFirstBeat = tl.beats[group.beatIdxs[0]];
@@ -271,7 +286,7 @@ export function drawFrame(
     wordTexts,
     gWordTimes: wordTimes.map((wt) => wt + (beat.startMs - group.startMs)),
     sentenceId: act?.lineId,
-    prevSentenceId: prevAct?.lineId,
+    prevSentenceId: prevActLineId,
     sentenceT: act ? t - act.startMs : undefined,
     sentenceDurMs: act ? act.audioDurMs : undefined,
     channelName: opts.channelName ?? 'The Estate Ledger',
