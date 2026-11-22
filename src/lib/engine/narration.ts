@@ -74,6 +74,22 @@ export function rowFocusP(g: SceneCtx, row: number, periodMs = 4600): number {
   return 1;
 }
 
+// ── (U20) the reveal-focus registry ────────────────────────────────────────
+// The centroid of the element the current sentence just revealed. Scenes
+// write it as a side effect of drawing; the camera reads it for the
+// per-sentence 18px drift. One frame of lag at 30fps (~33ms) —
+// imperceptible against a 1.2s drift envelope. Film-time keyed: stale
+// entries decay to zero weight.
+export const revealFocus = { x: 960, y: 540, ms: -1e9 };
+export function setRevealFocus(x: number, y: number, filmT: number): void {
+  revealFocus.x = x;
+  revealFocus.y = y;
+  revealFocus.ms = filmT;
+}
+export function revealFocusAt(filmT: number): { x: number; y: number; age: number } {
+  return { x: revealFocus.x, y: revealFocus.y, age: filmT - revealFocus.ms };
+}
+
 /**
  * speakerIsSecond — (C5) the duo speaker cue: WHICH figure owns the
  * line. The founder opens the conversation; after that the floor

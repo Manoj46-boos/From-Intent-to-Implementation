@@ -801,39 +801,88 @@ export function drawRoomRail(
 /**
  * drawChapterRoom — the estate study's own furniture, screen-space, one
  * designed room per chapter family. Drawn after the rail, before captions.
+ *
+ * (U8) THE LEDGER DESK — the single biggest identity upgrade: one warm
+ * walnut plane the camera looks over, at 0.66H→0.80H, with the gold
+ * hairline edge every data object lands on (bottoms at 0.64–0.66H) and
+ * the presenter rests his hands on, a soft contact shadow where objects
+ * meet the surface, a lamp sheen across the grain, and the front edge at
+ * 0.80H. Drawn AFTER every scene: the presenter stands BEHIND his desk —
+ * "banker presenting documents at his desk", not a mascot beside
+ * floating boxes.
  */
 export function drawChapterRoom(
   ctx: CanvasRenderingContext2D,
   W: number,
   H: number,
-  family: ChapterFamily
+  family: ChapterFamily,
+  t = 0
 ): void {
   if (!family) return;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // the desk surface — a wide perspective plane at the frame's foot
-  const hy = H * 0.66;
-  const fy = H * 0.80;
-  const g = ctx.createLinearGradient(0, hy, 0, fy);
-  g.addColorStop(0, rgba(PALETTE.ivory, 0.07));
-  g.addColorStop(1, rgba(PALETTE.ivory, 0.13));
+  // the desk's geometry — the camera looks over it
+  const deskTop = H * 0.66;   // the far edge: objects land here, hands rest here
+  const deskFoot = H * 0.80;  // the front edge (the shared stage ground line)
+  // the front face — the desk continues below its front edge to the foot
+  // of the frame, grounding the composition under the caption band
+  const fg = ctx.createLinearGradient(0, deskFoot, 0, H);
+  fg.addColorStop(0, rgba('#191320', 0.40));
+  fg.addColorStop(0.5, rgba('#150F1B', 0.28));
+  fg.addColorStop(1, rgba('#110C16', 0.20));
+  ctx.fillStyle = fg;
+  ctx.fillRect(0, deskFoot, W, H - deskFoot);
+  // the top surface — warm walnut, flaring toward the camera in
+  // perspective, opaque enough that what stands behind it (the
+  // presenter's legs) reads as BEHIND the desk. The lamp catches the
+  // surface: warm bronze-brown, lightest at the far edge where the key
+  // light strikes, deepening toward the camera.
+  const g = ctx.createLinearGradient(0, deskTop, 0, deskFoot);
+  g.addColorStop(0, rgba('#4A3524', 0.90));
+  g.addColorStop(0.4, rgba('#3B2A1D', 0.88));
+  g.addColorStop(1, rgba('#241A13', 0.90));
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.moveTo(W * 0.02, fy);
-  ctx.lineTo(W * 0.10, hy);
-  ctx.lineTo(W * 0.90, hy);
-  ctx.lineTo(W * 0.98, fy);
+  ctx.moveTo(0, deskFoot);
+  ctx.lineTo(W * 0.055, deskTop);
+  ctx.lineTo(W * 0.945, deskTop);
+  ctx.lineTo(W, deskFoot);
   ctx.closePath();
   ctx.fill();
+  // the lamp sheen — two warm pools across the grain, breathing with t
+  const sheenT = 0.5 + 0.5 * Math.sin(t / 9000);
+  glowPool(ctx, W * 0.26, deskTop + (deskFoot - deskTop) * 0.38, W * 0.26, PALETTE.key, 0.20 + 0.06 * sheenT);
+  glowPool(ctx, W * 0.72, deskTop + (deskFoot - deskTop) * 0.52, W * 0.19, PALETTE.key, 0.13 + 0.04 * (1 - sheenT));
+  // the contact shadow band — where objects and hands meet the surface
+  const cs = ctx.createLinearGradient(0, deskTop, 0, deskTop + 34);
+  cs.addColorStop(0, rgba('#05030A', 0.34));
+  cs.addColorStop(1, rgba('#05030A', 0));
+  ctx.fillStyle = cs;
+  ctx.fillRect(W * 0.04, deskTop, W * 0.92, 34);
+  // the gold hairline edge — THE desk edge: data objects land on it,
+  // the presenter's hands rest on it
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.055, deskTop);
+  ctx.lineTo(W * 0.945, deskTop);
+  ctx.stroke();
+  // the edge's lamp glint — brighter on the key side
+  ctx.strokeStyle = rgba('#F2D99A', 0.65);
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.055, deskTop);
+  ctx.lineTo(W * 0.40, deskTop);
+  ctx.stroke();
   // the desk's front edge — one gold hairline with a soft end glow
   ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(W * 0.02, fy);
-  ctx.lineTo(W * 0.98, fy);
+  ctx.moveTo(W * 0.02, deskFoot);
+  ctx.lineTo(W * 0.98, deskFoot);
   ctx.stroke();
-  glowPool(ctx, W * 0.5, fy, W * 0.24, PALETTE.key, 0.14);
+  glowPool(ctx, W * 0.5, deskFoot, W * 0.24, PALETTE.key, 0.14);
   ctx.restore();
 }
 

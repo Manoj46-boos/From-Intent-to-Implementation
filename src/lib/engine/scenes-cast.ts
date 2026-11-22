@@ -16,11 +16,11 @@
 
 import { SceneCtx } from './scene-context';
 import { declareHostContact } from './collision';
-import { POSES, poseAt } from './stickman';
-import { drawStickmanV3 } from './stickman-v3';
+import { POSES, poseAt, walkIn } from './stickman';
+import { drawStickmanV3, RIG } from './stickman-v3';
 import { subjectHalo } from './effects';
 import { PALETTE, rgba, drawSeal } from './theme';
-import { clamp01 } from './easing';
+import { clamp01, clamp, easeOutCubic } from './easing';
 
 export interface PresenterOpts {
   /** which side of the frame the presenter stands on */
@@ -69,6 +69,51 @@ export function presenterStage(
     rig: 2.7,
   };
 }
+/**
+ * reachRoute (U10) — THE REACH LAW: walk, don't skewer. If the engage
+ * target sits beyond 1.15× the arm's reach, the presenter ROUTES through
+ * a walkIn to a stand point 60–90px from the object and only then
+ * points or touches. The walk system, the contact system and the
+ * clearance logic all exist — this helper re-orders them, so
+ * straight-arm pointing into empty space disappears from the film.
+ * Deterministic in t: before arrival the figure walks (walkPose, no
+ * engage); after arrival the pointAt goes through.
+ */
+function reachRoute(
+  t: number,
+  cx: number,
+  groundY: number,
+  rig: number,
+  facesLeft: boolean,
+  target: { x: number; y: number; w: number; h: number },
+  W: number
+): { x: number; walkPhase?: number; engaged: boolean; standX: number; dur: number } {
+  const reachPx = (RIG.upperArm + RIG.lowerArm) * 1.15 * rig;
+  // the shoulder the near arm swings from
+  const shX = cx + (facesLeft ? -RIG.shoulderX : RIG.shoulderX) * rig;
+  const shY = groundY - (90 + RIG.spineLen) * rig;
+  // the nearest point of the target rect to that shoulder
+  const tx = clamp(shX, target.x, target.x + target.w);
+  const ty = clamp(shY, target.y, target.y + target.h);
+  const dist = Math.hypot(tx - shX, ty - shY);
+  if (dist <= reachPx) {
+    // inside the reach envelope — stand and engage, no reroute
+    return { x: cx, engaged: true, standX: cx, dur: 0 };
+  }
+  // the stand point: 75px off the target's near edge (the 60–90px band),
+  // clamped so the walked stance stays fully inside the frame
+  const standoff = 75;
+  const halfEst = (RIG.upperArm + RIG.lowerArm + 64) * rig;
+  const rawStand = facesLeft ? target.x + target.w + standoff : target.x - standoff;
+  const standX = clamp(rawStand, 22 + halfEst, W - 22 - halfEst);
+  const dur = clamp(Math.abs(standX - cx) / 0.62, 480, 1500);
+  if (t >= dur) {
+    return { x: standX, engaged: true, standX, dur };
+  }
+  // the walk — the stride law runs at 620px/s (walkIn's coded stride)
+  const w = walkIn(cx, standX, t, dur);
+  return { x: w.x, walkPhase: w.phase, engaged: false, standX, dur };
+}
 
 /**
  * deskPresenter — stage the host inside a data/statement beat. Deterministic
@@ -79,16 +124,32 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
   const { ctx, W, H, t } = g;
   const side = o.side ?? 'left';
   const stage = presenterStage(W, H, side);
-  const cx = o.x ?? stage.x;
+  const cx0 = o.x ?? stage.x;
   const groundY = o.groundY ?? stage.groundY;
-  const rig = Math.max(o.rig ?? stage.rig, 2.4);
+  // (U9) the FIGURE SCALE LAW: the data-scene presenter floor is rig 2.6
+  // (≥11% of frame area at the gesture envelope) — at 2.6 the face and
+  // hand details are legible again and the presenter stops being a stamp
+  const rig = Math.max(o.rig ?? stage.rig, 2.6);
   const tag = o.figureTag ?? 'presenter';
+  const facesLeft = o.flip ?? side === 'right';
 
-  // the presenter's stage light
-  subjectHalo(ctx, cx, groundY - STAND_H * rig * 0.42, W * 0.16, o.halo ?? 1);
+  // (U10) the reach law — beyond 1.15× arm reach the presenter walks to
+  // the object first; the pointAt only fires once he is standing in range
+  let cx = cx0;
+  let walkPhase: number | undefined;
+  let pointAt = o.pointAt;
+  if (pointAt) {
+    const route = reachRoute(t, cx0, groundY, rig, facesLeft, pointAt, W);
+    cx = route.x;
+    walkPhase = route.walkPhase;
+    if (!route.engaged) pointAt = undefined;
+  }
+
+  // the presenter's stage light — rides the (possibly walked) stance
+  subjectHalo(ctx, cx, groundY - 234 * rig * 0.42, W * 0.16, o.halo ?? 1);
 
   const pose = poseAt(t + 200, {
-    gesture: o.gesture ?? (side === 'left' ? 'presentR' : 'presentL'),
+    gesture: walkPhase !== undefined ? 'walkPose' : (o.gesture ?? (side === 'left' ? 'presentR' : 'presentL')),
     speaking: g.speaking,
     sentenceId: g.sentenceId,
     prevSentenceId: g.prevSentenceId,
@@ -96,6 +157,22 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
     wordTimes: g.gWordTimes,
     pointBias: side === 'left' ? 'right' : 'left',
   });
+
+  // (U8) the desk rest — when the beat gives him nothing to engage, his
+  // hand RESTS ON the ledger desk edge (contact target ON the desk line,
+  // 0.66H): the banker at his desk, not a figure floating at the frame's
+  // side. When the beat stages a pointAt, the hand goes to the content;
+  // open-arm poses keep both hands free.
+  const gesture = o.gesture ?? (side === 'left' ? 'presentR' : 'presentL');
+  const restable = ['presentR', 'presentL', 'counsel', 'neutral', 'weigh'].includes(gesture);
+  const deskRest = !pointAt && !walkPhase && restable
+    ? {
+        x: cx + (facesLeft ? -1 : 1) * 30 * rig,
+        y: H * 0.66,
+        hand: 'palm' as const,
+        bend: (facesLeft ? -1 : 1) as 1 | -1,
+      }
+    : undefined;
 
   drawStickmanV3(ctx, cx, groundY, rig, t, {
     pose,
@@ -108,12 +185,14 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
     shadow: 0.4,
     prop: o.prop,
     flip: o.flip ?? (side === 'right'),
-    pointAt: o.pointAt,
+    walkPhase,
+    pointAt,
+    contact: deskRest,
   });
 
   // the standing zone — declared to the guard so the sweep knows the
-  // figure's furniture contact (B22)
-  declareHostContact(tag, cx - 55 * rig, groundY - STAND_H * rig, 110 * rig, STAND_H * rig);
+  // figure's furniture contact (B22) — at the walked stance
+  declareHostContact(tag, cx - 55 * rig, groundY - 234 * rig, 110 * rig, 234 * rig);
 }
 
 /**

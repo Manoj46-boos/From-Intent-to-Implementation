@@ -25,6 +25,7 @@ import { collisionGuard, resetGuard, collectViolations, setGuardCaptions } from 
 import { drawCaptions, drawChapterCard, drawWatermark, drawProgressBar, drawChapterLabel } from './textfx';
 import { SceneCtx } from './scene-context';
 import { SCENE_TABLE } from './scene-registry';
+import { revealFocusAt } from './narration';
 
 export interface RenderOptions {
   captions?: 'karaoke' | 'plain' | 'off';
@@ -114,13 +115,14 @@ function revealPush(gt: number, onset: number): number {
 
 /**
  * cameraFor — the estate's camera language. No spring zooms, no pumps:
- * SLOW DOLLIES — and (D5) the camera now EDITS: every sentence onset in
- * the group fires a cut-in (a 4.2% rise with a fast attack and a slow
- * settle), so reveals and new evidence get a shot change instead of a
- * static slide. Host beats breathe (±14px drift + a 1.4% breath + a
- * 1.6% push on onsets), data beats carry a real 6% dolly spread plus
- * the onset pushes, statement beats push 2.6% on onsets. The last
- * group of the film pulls out.
+ * SLOW DOLLIES — and (U20) the camera EDITS the data beats: the big
+ * group dolly is REPLACED by 0.6% pushes per sentence onset plus an 18px
+ * drift toward the just-revealed element's centroid (the reveal-focus
+ * registry the narrated scenes write). The 1.5% cut punch stays. The
+ * camera now announces every reveal instead of drifting through it.
+ * Host beats breathe (±14px drift + a 1.4% breath + a 1.6% push on
+ * onsets), statement beats push 2.6% on onsets. The last group pulls
+ * out.
  */
 function cameraFor(
   ctx: CanvasRenderingContext2D,
@@ -130,7 +132,8 @@ function cameraFor(
   chapter: number,
   groupIdx: number,
   isLast: boolean,
-  onsets: number[] = []
+  onsets: number[] = [],
+  filmT = 0
 ): void {
   const p = clamp01(gt / Math.max(1, groupDur));
   const h = hash01(groupIdx * 17.3 + chapter);
@@ -164,11 +167,20 @@ function cameraFor(
     ctx.translate(-960, -540);
     ctx.translate(Math.sin((gt / 9000) * Math.PI * 2 + h * 6) * 15, Math.cos((gt / 11000) * Math.PI * 2) * 11);
   } else {
-    // the data push — (D5) a real 6% dolly spread across the group (the
-    // old 2.2% was measured imperceptible) + the onset cut-ins
-    const s = 1 + 0.06 * easeOutCubic(p) + push * 0.042;
-    const dx = Math.sin((gt / 10000) * Math.PI * 2 + h * 9) * 9;
-    ctx.translate(960 + dx, 540);
+    // (U20) the data push — the group dolly is GONE: 0.6% per sentence
+    // onset plus the 18px drift toward the just-revealed centroid
+    const s = 1 + push * 0.006;
+    const foc = revealFocusAt(filmT);
+    const fw = foc.age >= 0 && foc.age < 1200
+      ? 1 - easeOutCubic(clamp01(foc.age / 1200))
+      : 0;
+    const fdx = foc.x - 960;
+    const fdy = foc.y - 540;
+    const flen = Math.max(1, Math.hypot(fdx, fdy));
+    const ox = -(fdx / flen) * 18 * fw;
+    const oy = -(fdy / flen) * 12 * fw;
+    const dxs = Math.sin((gt / 10000) * Math.PI * 2 + h * 9) * 7;
+    ctx.translate(960 + dxs + ox, 540 + oy);
     ctx.scale(s, s);
     ctx.translate(-960, -540);
   }
@@ -293,7 +305,7 @@ export function drawFrame(
       for (const gs of gb.sentences) groupOnsets.push(gs.startMs - group.startMs);
     }
   }
-  cameraFor(ctx, gt, groupDur, sceneType, chapterIdx, groups.indexOf(group), isLastGroup, groupOnsets);
+  cameraFor(ctx, gt, groupDur, sceneType, chapterIdx, groups.indexOf(group), isLastGroup, groupOnsets, t);
 
   // the cut punch — 1.5% strike right after each hard cut (statements 3%)
   const punchAmp = sceneType === 'bigText' || sceneType === 'stampCard' ? 0.032 : 0.015;
@@ -349,7 +361,7 @@ export function drawFrame(
   const roomFamily = getChapterFamily();
   if (roomFamily && !['endScreen'].includes(sceneType)) {
     drawRoomRail(ctx, W, H, roomFamily);
-    drawChapterRoom(ctx, W, H, roomFamily);
+    drawChapterRoom(ctx, W, H, roomFamily, t);
   }
 
   // ── the grade ───────────────────────────────────────────────────────────

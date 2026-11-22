@@ -9,12 +9,14 @@ import { clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01, hashS
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
+  chip, chipWidth,
 } from './theme';
 import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing } from './effects';
 import { SceneCtx } from './scene-context';
-import { registerHeroArea } from './composition';
+import { registerHeroArea, frameContext } from './composition';
 import { registerText } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
+import { setRevealFocus } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 import { subjectHalo } from './effects';
@@ -89,7 +91,7 @@ export function bigTextScene(g: SceneCtx): void {
   // ~580px away it cannot touch.
   const seal = statementSeal(g, W * 0.80, H * 0.30, 74);
   {
-    const rig = 2.5;
+    const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
     const standX = W * 0.85;
     let fx = standX;
@@ -323,6 +325,8 @@ export function auditCardScene(g: SceneCtx): void {
     if (pop <= 0) return;
     const isActive = mode !== 'intro' && i === actQ;
     const ry = py + 136 + i * rowH - (isActive ? 4 : 0);
+    // (U20) the camera drifts to the question the VO is on
+    if (isActive) setRevealFocus(px + cardW * 0.5, ry + rowH * 0.45, frameContext().t);
     ctx.save();
     ctx.globalAlpha = inP * pop;
     if (isActive) {
@@ -357,6 +361,31 @@ export function auditCardScene(g: SceneCtx): void {
   });
   ctx.restore();
   registerText('audit-card', px, py, cardW, cardH);
+  // (U18) the completed save artifact — when the VO has inked every
+  // question, the card announces it: a gold foot rule and a completion
+  // chip dock on the card. This is the frame viewers screenshot and
+  // share — the finished audit, left on screen at the end.
+  if (mode !== 'intro' && questions.length > 0) {
+    let inked = 0;
+    for (let i = 0; i < questions.length; i++) {
+      if (narratedReveal(g, i, questions.length) > 0.95) inked++;
+    }
+    if (inked === questions.length) {
+      const completeP = clamp01((t - 400) / 600);
+      ctx.save();
+      ctx.globalAlpha = completeP;
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.8);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(px + 40, py + cardH - 62);
+      ctx.lineTo(px + cardW - 40, py + cardH - 62);
+      ctx.stroke();
+      const completeText = 'AUDIT COMPLETE \u00b7 RUN IT AT THE NEXT FAMILY MEETING';
+      chip(ctx, px + cardW - 44 - chipWidth(ctx, completeText, 26), py + cardH - 62, completeText, { tone: 'gold', size: 26, solid: true, allowSmall: true });
+      ctx.restore();
+      registerText('audit-complete', px + cardW - 560, py + cardH - 62, 520, 44);
+    }
+  }
   // the verdict banner — INSIDE the safe band (B12): a solid fail strip
   // pinned above the caption zone, unmissable, unpaintable
   if (verdict) {
@@ -393,7 +422,7 @@ export function auditCardScene(g: SceneCtx): void {
   // questions on count1-3 glyphs as the rows pop in sync with the VO's
   // enumeration, then on the save beat HANDS the artifact toward camera.
   {
-    const rig = 2.5;
+    const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1) above the caption band
     const standX = px + cardW + 96;
     let fx = standX;

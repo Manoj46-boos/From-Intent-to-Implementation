@@ -32,7 +32,10 @@ export function documentPlate(
   const x = o.x ?? W * 0.115;
   const y = o.y ?? H * 0.155;
   const w = o.w ?? W * 0.77;
-  const h = o.h ?? H * 0.66;
+  // (U8) the document plate STANDS ON the ledger desk — its foot at
+  // 0.655H (the old 0.66 height ran the plate to 0.815H, floating through
+  // the desk band and into the caption zone)
+  const h = o.h ?? H * 0.50;
   const entry = o.entry ?? 9999;
   const slide = (1 - easeOutExpo(clamp01(entry / 700))) * 34;
   const alpha = clamp01(entry / 300);
@@ -117,8 +120,10 @@ export function sourceDock(
   x?: number
 ): void {
   if (!text || alpha <= 0.01) return;
-  void H;
-  const dockY = CAPTION_ZONE_TOP - 26; // 774 — one clear line above the band
+  // (U8) the citation rests ON the ledger desk edge — one fixed line the
+  // whole film files its sources on, clear of the desk surface below and
+  // the caption band under it
+  const dockY = H * 0.645;
   const dockX = x ?? W * 0.075;
   ctx.save();
   ctx.globalAlpha = alpha;

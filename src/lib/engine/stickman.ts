@@ -423,6 +423,14 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   const cycleT = (t % cycle) / cycle;
   const blend = clamp01((cycleT - 0.72) / 0.28) * (drift01 > 0.45 ? 1 : 0.7);
   let pose = blendPose(base, target, blend);
+  // (U16) the head-lag: the head follows the torso a beat late — the
+  // gesture blend for the head runs on t−70ms, so during every blend the
+  // tilt and yaw trail the shoulders, then catch up. Weight at the neck.
+  const blendLag = clamp01((((t - 70) % cycle) / cycle - 0.72) / 0.28) * (drift01 > 0.45 ? 1 : 0.7);
+  if (Math.abs(blendLag - blend) > 0.005) {
+    const headPose = blendPose(base, target, blendLag);
+    pose = { ...pose, headTilt: headPose.headTilt, headYaw: headPose.headYaw };
+  }
   // ── the anticipation (B5): 120ms of counter-motion BEFORE every
   // gesture change — the body dips and counter-leans opposite the coming
   // move, then springs into it. The classic principle the old body had
@@ -452,16 +460,26 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   }
   // the accent spring on content-word onsets (B5: the old 2.5° lean was
   // invisible at rig scale 3.1 — the strike now reads on the body)
+  // (U21) above the perception floor at the data rigs: accent lean boost
+  // 4.8° → 7°, brow raise 0.16 → 0.28 — the narrator visibly REACTS to
+  // his own sentence instead of idling through it
   const acc = accentPulse(t, o.wordTimes ?? []);
   if (acc > 0.01) {
-    const leanBoost = pose.lean + 4.8 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
+    const leanBoost = pose.lean + 7 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
     pose = {
       ...pose,
       lean: leanBoost,
       headYaw: pose.headYaw + 2.6 * acc,
-      browRaise: Math.min(1, pose.browRaise + 0.16 * acc),
+      browRaise: Math.min(1, pose.browRaise + 0.28 * acc),
       rootY: pose.rootY - 2.4 * acc,
     };
+  }
+  // (U21) the sentence-boundary re-point: the gesture target fires ON
+  // each sentence onset over the first 700ms — the cane/hand re-stages
+  // with his own sentence, every boundary, not on the slow idle cycle
+  if (o.sentenceId && o.sentenceT !== undefined && o.sentenceT >= 0 && o.sentenceT < 700) {
+    const onsetBlend = easeOutCubic(clamp01(o.sentenceT / 700)) * 0.85;
+    pose = blendPose(pose, target, onsetBlend);
   }
   // the living idle: breath, blink, the slow weight shift.
   // (D4) the old amplitudes — 1.7px breath, ±0.8° shift — were measured

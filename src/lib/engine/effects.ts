@@ -46,8 +46,20 @@ export function cadencePulse(
   } else {
     // the light sweep — the signature blade crossing the mid band
     const sy = H * (0.24 + hash01(seed * 5.3 + act) * 0.30);
-    lightSweep(ctx, 0, sy, W, H * 0.30, pulseAge, 0.8);
+    // (U19) the band rises to 0.34H — the sweep's travel is FELT at
+    // mobile bitrate, not theoretical
+    lightSweep(ctx, 0, sy, W, H * 0.34, pulseAge, 0.8);
   }
+}
+
+/**
+ * (U19) cadenceWeightShift — the 1.5% figure weight shift on the SAME
+ * clock as the room's ambience: the lamp pool swells, the light blade
+ * crosses, and the figure shifts his weight with the room. One clock,
+ * one felt breath. Returns ±1.5 (percent of the body's height).
+ */
+export function cadenceWeightShift(t: number): number {
+  return Math.sin(cadencePhase(t) * Math.PI * 2) * 3.5;   // 1.5% of the 234-unit stand height
 }
 
 /** Parallax depth shift for background/foreground planes. */
@@ -184,8 +196,9 @@ export function subjectHalo(
   strength = 1
 ): void {
   // (C3) the presenter's stage light rises into the perceptible band
-  glowPool(ctx, cx, cy, r, PALETTE.key, 0.17 * strength);
-  glowPool(ctx, cx, cy - r * 0.34, r * 0.5, '#FFEFC9', 0.10 * strength);
+  // (U15) and now 0.20/0.13 — the figure VISIBLY catches the lamp
+  glowPool(ctx, cx, cy, r, PALETTE.key, 0.20 * strength);
+  glowPool(ctx, cx, cy - r * 0.34, r * 0.5, '#FFEFC9', 0.13 * strength);
 }
 
 // ── The estate seal ring ────────────────────────────────────────────────────

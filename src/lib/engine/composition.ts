@@ -21,10 +21,11 @@ export const AREA_FLOORS = {
    *  the tighter drawn-ink bbox, so the enforceable ink floor is 8.5. */
   hostFigurePct: 8.5,
   dataHeroPct: 18,
-  /** (A1) the data-beat presenter floor — the retention asset must own
-   *  real frame area on the beats it stages, not stamp the corner. The
-   *  old cut measured 1.7–2.4%; the audit stage measures 6–14%. */
-  dataFigurePct: 6,
+  /** (A1 + U9) the data-beat presenter floor — the retention asset must
+   *  own real frame area on the beats it stages, not stamp the corner.
+   *  The scale law sets the data-scene presenter at rig 2.6 minimum,
+   *  which at the gesture envelope owns ≥11% of frame area. */
+  dataFigurePct: 11,
 };
 
 /** Scene types that always stage the presenter (the host family). */
