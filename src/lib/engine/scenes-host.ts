@@ -24,8 +24,12 @@ import { registerText } from './collision';
 import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 
-// the blocking set — three stage blocks the host walks between
-const BLOCKS = [0.235, 0.30, 0.365];
+// the blocking set — three stage blocks the host walks between. (A8)
+// The blocks sit close enough to the headline column that the host's
+// near hand REACHES the copy — the far block's shoulder sits ~300px from
+// the hero rect, inside the reach+lean envelope, so "engage the
+// headline" lands ON the type instead of hovering short of it.
+const BLOCKS = [0.285, 0.345, 0.405];
 /** the block-to-block move: walk (or tween) the gap in this window (B3) */
 const BLOCK_MOVE_MS = 620;
 
@@ -235,11 +239,23 @@ export function duoCounselScene(g: SceneCtx): void {
   paintBg(ctx, W, H, t, g.chapterTone);
   scenePlate(ctx, W, H, g.chapterTone, 1, 'heirs');
 
-  const poseHost = poseAt(t + 400, { gesture: 'counsel', speaking: talking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
+  const poseHost = poseAt(t + 400, {
+    // (A2) once the document has crossed the table, the founder's hands
+    // come back to HIMSELF — the weigh beat — instead of an arm reaching
+    // into the space between the two figures for a target it cannot
+    // touch. Before the hand-off, counsel drives the conversation.
+    gesture: mode === 'defer' && t >= 3400 ? 'weigh' : 'counsel',
+    speaking: talking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes,
+  });
   let poseB: Pose = POSES.neutral;
   let bWalk: { x: number; phase?: number } | null = null;
+  // (A2) the second figure steps CLOSE to the table plane: at 0.62W the
+  // near shoulder sits ~285px from the founder's hand-off lane and ~285px
+  // from the jab target — inside the reach+lean envelope, so the heir's
+  // point and the skeptic's jab LAND instead of parking short of a
+  // target they cannot touch.
   const heirRig = 2.75;
-  const heirX = W * 0.68;
+  const heirX = W * 0.62;
   // the casting (B4): the scene's second figure is a CHARACTER, not a
   // clone — the Heir in the softer brass register, the Skeptic cut steel
   // with rolled sleeves. One man talking to his mirror is a placeholder.
@@ -249,12 +265,12 @@ export function duoCounselScene(g: SceneCtx): void {
     poseB = POSES.leanIn;
     secondVariant = 'heir';
     // the Heir leans in and POINTS AT THE DOCUMENT the founder holds (B1)
-    secondPoint = { x: W * 0.26, y: H * 0.34, w: W * 0.16, h: H * 0.2, hand: 'point' };
+    secondPoint = { x: W * 0.30, y: H * 0.34, w: W * 0.12, h: H * 0.2, hand: 'point' };
   } else if (mode === 'roles') {
     poseB = poseAt(t + 1000, { gesture: 'presentL', speaking: false });
     secondVariant = 'skeptic';
     // the Skeptic jabs at the founder while making the owner/manager case
-    secondPoint = { x: W * 0.235, y: H * 0.3, w: W * 0.1, h: H * 0.42, hand: 'point' };
+    secondPoint = { x: W * 0.40, y: H * 0.30, w: W * 0.055, h: H * 0.42, hand: 'point' };
   } else if (mode === 'speed') {
     poseB = POSES.weigh;
     secondVariant = 'skeptic';
@@ -270,7 +286,7 @@ export function duoCounselScene(g: SceneCtx): void {
   // (3.1) the hand-across timing — the document travels across the table
   // plane from the founder's reach to the heir's, at their hand height
   const handoffP = easeInOutCubic(clamp01((t - 2400) / 1000));
-  const handoffDocX = lerp(W * 0.285 + 150, W * 0.68 - 150, handoffP);
+  const handoffDocX = lerp(W * 0.285 + 150, W * 0.62 - 150, handoffP);
   const handoffDocY = groundY - H * 0.30 - Math.sin(Math.PI * handoffP) * 18;
 
   // the host — near, key-lit
@@ -342,22 +358,25 @@ export function duoCounselScene(g: SceneCtx): void {
     registerText('handoff-doc', handoffDocX - dw / 2, handoffDocY - dh / 2, dw, dh);
   }
 
-  // the caption plate — (B13) TWO-LINE capacity with word-wrap: the old
-  // plate drew one unwrapped line that clipped at the frame edge in the
-  // roles and leave beats
+  // the caption plate — (B13) TWO-LINE capacity with word-wrap. (A6) the
+  // plate moved to the TOP band and shrunk: the old geometry (y 162–367)
+  // parked the ivory card ON the host's head for the whole beat — a
+  // dialogue scene where you cannot see who speaks. The card now sits
+  // fully above both figures' heads with clear air.
   if (caption) {
     ctx.save();
     const inP = clamp01((t - 350) / 600);
     ctx.globalAlpha = inP;
-    const cw = W * 0.52;
-    const ch = H * 0.19;
+    const cw = W * 0.46;
+    const ch = H * 0.128;
     const cx = W / 2;
-    const cy = H * 0.15;
+    const cy = H * 0.052;
     estateCard(ctx, cx - cw / 2, cy, cw, ch, { tone: 'gold', shadow: 0.35 });
-    setFont(ctx, FONT_UI, 32, 600);
+    // the wrap MUST measure with the caption's own font — set it first
+    setFont(ctx, FONT_UI, 28, 600);
     const capLines = wrapWords((w) => ctx.measureText(w).width, caption, cw - 90, 2);
-    const capSize = capLines.length > 1 ? 30 : 32;
-    setFont(ctx, FONT_UI, Math.max(capSize, TYPE_FLOOR - 8), 600);
+    const capSize = capLines.length > 1 ? 27 : 29;
+    setFont(ctx, FONT_UI, Math.max(capSize, TYPE_FLOOR - 12), 600);
     ctx.fillStyle = PALETTE.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -417,14 +436,17 @@ export function reckoningScene(g: SceneCtx): void {
     figureTag: 'host',
     pointAt: { x: W * 0.65, y: H * 0.3, w: W * 0.3, h: H * 0.2, hand: 'palm' },
   });
-  // the seal stamps the synthesis — mid-frame, inside the safe band
+  // the seal stamps the synthesis — (A7) moved to the TOP title band:
+  // the old seat (H·0.665) printed the film's key paradox chip ON the
+  // presenter's thighs and beheaded the figure mid-frame. The stamp now
+  // lands in the clear band above the host's head, between the claims.
   const stampAt = Math.max(2200, g.d * 0.42);
   const age = t - stampAt;
   if (age > 0) {
-    sealRing(ctx, W * 0.5, H * 0.665, W * 0.09, age);
+    sealRing(ctx, W * 0.5, H * 0.155, W * 0.09, age);
     ctx.save();
     ctx.globalAlpha = clamp01(age / 400) * 0.97;
-    ctx.translate(W * 0.5, H * 0.665);
+    ctx.translate(W * 0.5, H * 0.155);
     ctx.rotate(-0.02);
     setFont(ctx, FONT_UI, 46, 800);
     ctx.strokeStyle = rgba(PALETTE.gold, 0.9);
@@ -442,7 +464,7 @@ export function reckoningScene(g: SceneCtx): void {
     ctx.fillText(synthesis, 0, 0);
     ctx.letterSpacing = '0px';
     ctx.restore();
-    registerText('reckoning-synthesis', W * 0.5 - tw / 2 - 44, H * 0.665 - 52, tw + 88, 104);
+    registerText('reckoning-synthesis', W * 0.5 - tw / 2 - 44, H * 0.155 - 52, tw + 88, 104);
   }
 }
 

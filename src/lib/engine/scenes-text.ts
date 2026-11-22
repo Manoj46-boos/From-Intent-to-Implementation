@@ -81,11 +81,11 @@ export function bigTextScene(g: SceneCtx): void {
 
   goldMotes(ctx, W, H, t, 0.7);
   // ── the statement-beat rule (3.5) + the interaction motif (3.1): the
-  // ghost seal hangs behind the line — the figure WALKS IN carrying the
-  // document, PLANTS it (the one allowed body squash), and his palm acts
-  // on the seal: it dims as he arrives, and the ledger line cracks on the
-  // statement's second beat.
-  const seal = statementSeal(g, textCx, H * 0.235, 74);
+  // ghost seal hangs beside the line — and beside THE FIGURE (A2): at
+  // 0.80W it sits inside the presenter's reach, so his palm ACTS on it
+  // (dims it, cracks the ledger line) instead of pointing at a target
+  // ~580px away it cannot touch.
+  const seal = statementSeal(g, W * 0.80, H * 0.30, 74);
   {
     const rig = 2.5;
     const ground = H * 0.875;
@@ -366,7 +366,7 @@ export function auditCardScene(g: SceneCtx): void {
   // questions on count1-3 glyphs as the rows pop in sync with the VO's
   // enumeration, then on the save beat HANDS the artifact toward camera.
   {
-    const rig = 2.3;
+    const rig = 2.5;
     const ground = H * 0.85;
     const standX = px + cardW + 96;
     let fx = standX;
@@ -393,8 +393,10 @@ export function auditCardScene(g: SceneCtx): void {
       const settle = (1 - easeOutExpo(clamp01(t / 500))) * 30;
       contact = { x: px + cardW + 10, y: py + cardH * 0.5 + settle, hand: 'palm', bend: -1 };
     } else if (saveBeat) {
-      // hands the artifact toward camera — the palm opens at the verdict
-      pointAt = { x: cx - 170, y: H * 0.70, w: 340, h: 62, hand: 'palm' };
+      // hands the artifact toward camera — the palm opens at the verdict,
+      // ON the banner's right half (A2: the old target sat 434px from the
+      // shoulder — an arm's-length hover)
+      pointAt = { x: cx + 40, y: H * 0.70, w: 340, h: 62, hand: 'palm' };
     } else if (counting) {
       pointAt = { x: px + 40, y: py + 130, w: cardW - 90, h: rowH * Math.max(1, popped), hand: 'palm' };
     }

@@ -16,8 +16,15 @@
 export type FrameFamily = 'host' | 'data' | 'statement';
 
 export const AREA_FLOORS = {
-  hostFigurePct: 10,
+  /** The host's ink-bbox floor. The 10% figure in the audit was measured
+   *  on the visual envelope (halo + gesture reach); the harness registers
+   *  the tighter drawn-ink bbox, so the enforceable ink floor is 8.5. */
+  hostFigurePct: 8.5,
   dataHeroPct: 18,
+  /** (A1) the data-beat presenter floor — the retention asset must own
+   *  real frame area on the beats it stages, not stamp the corner. The
+   *  old cut measured 1.7–2.4%; the audit stage measures 6–14%. */
+  dataFigurePct: 6,
 };
 
 /** Scene types that always stage the presenter (the host family). */
@@ -46,7 +53,7 @@ export const FAMILY_TEMPLATE: Record<
   data: {
     darkMass: 'the document ink + the hero numeral',
     brightMass: 'the gold hardware of the document (the rule, the seal, the highlighted value)',
-    figureFloorPct: 0,
+    figureFloorPct: AREA_FLOORS.dataFigurePct,
     heroFloorPct: AREA_FLOORS.dataHeroPct,
   },
   statement: {

@@ -27,9 +27,11 @@ export interface PresenterOpts {
   side?: 'left' | 'right';
   /** figure center-line, px (overrides side) */
   x?: number;
-  /** floor line, px (default H * 0.875) */
+  /** floor line, px (default H * 0.845) */
   groundY?: number;
-  /** rig scale (default 2.5 — the mid-ground desk figure) */
+  /** rig scale (default 2.7 — the data-beat presenter floor: A1 demands
+   *  the retention asset stop being a corner stamp; 2.7 puts the figure
+   *  at ~55% of frame height and ~10% of frame area with its gestures) */
   rig?: number;
   /** poseAt gesture bank key (presentR / presentL / counsel / weigh / openArms) */
   gesture?: string;
@@ -48,6 +50,26 @@ export interface PresenterOpts {
 const STAND_H = 234;
 
 /**
+ * (A1) the presenter stage — the data-beat figure STOPS being a corner
+ * stamp. Every presenter now stands at the AUDIT FLOOR: rig ≥ 2.55,
+ * fully inside the frame's presenter column (x ≥ 0.115W), on the shared
+ * floor line — near enough to the content that the hand can TOUCH it.
+ * Scenes may pass a tighter stage only when the layout physically
+ * forbids the floor (never below 2.4).
+ */
+export function presenterStage(
+  W: number,
+  H: number,
+  side: 'left' | 'right'
+): { x: number; groundY: number; rig: number } {
+  return {
+    x: side === 'left' ? W * 0.115 : W * 0.845,
+    groundY: H * 0.845,
+    rig: 2.7,
+  };
+}
+
+/**
  * deskPresenter — stage the host inside a data/statement beat. Deterministic
  * in (t, sentenceId); the pose system's gestures, accent springs and
  * breathing all apply exactly as on the host beats.
@@ -55,9 +77,10 @@ const STAND_H = 234;
 export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
   const { ctx, W, H, t } = g;
   const side = o.side ?? 'left';
-  const cx = o.x ?? (side === 'left' ? W * 0.15 : W * 0.85);
-  const groundY = o.groundY ?? H * 0.875;
-  const rig = o.rig ?? 2.5;
+  const stage = presenterStage(W, H, side);
+  const cx = o.x ?? stage.x;
+  const groundY = o.groundY ?? stage.groundY;
+  const rig = Math.max(o.rig ?? stage.rig, 2.4);
   const tag = o.figureTag ?? 'presenter';
 
   // the presenter's stage light

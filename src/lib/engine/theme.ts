@@ -613,13 +613,37 @@ export function scenePlate(
   ctx.lineWidth = 3;
   const cx = wx + ww / 2, cy = wy + wh / 2;
   if (family === 'estate') {
-    // the portrait — a bust silhouette
+    // the portrait — an ENGRAVED ghost bust (A4): the old stroked arc +
+    // shoulder line was the universal "image not loaded" glyph. A filled
+    // silhouette with a hair mass and a collar line reads as a plate
+    // etching in the estate's own language.
+    const g2 = ctx.createLinearGradient(cx, cy - ww * 0.16, cx, cy + wh * 0.26);
+    g2.addColorStop(0, rgba(PALETTE.ivory, 0.30));
+    g2.addColorStop(1, rgba(PALETTE.ivory, 0.14));
+    ctx.fillStyle = g2;
     ctx.beginPath();
-    ctx.arc(cx, cy - wh * 0.10, ww * 0.16, Math.PI * 0.9, Math.PI * 2.1);
-    ctx.stroke();
+    ctx.arc(cx, cy - wh * 0.055, ww * 0.15, 0, Math.PI * 2);
+    ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(cx - ww * 0.24, cy + wh * 0.24);
-    ctx.quadraticCurveTo(cx, cy + wh * 0.02, cx + ww * 0.24, cy + wh * 0.24);
+    ctx.moveTo(cx - ww * 0.24, cy + wh * 0.245);
+    ctx.quadraticCurveTo(cx - ww * 0.2, cy + wh * 0.03, cx, cy + wh * 0.025);
+    ctx.quadraticCurveTo(cx + ww * 0.2, cy + wh * 0.03, cx + ww * 0.24, cy + wh * 0.245);
+    ctx.closePath();
+    ctx.fill();
+    // the hair mass — the silhouette hook
+    ctx.fillStyle = rgba(PALETTE.ivory, 0.20);
+    ctx.beginPath();
+    ctx.arc(cx, cy - wh * 0.115, ww * 0.145, Math.PI * 1.02, Math.PI * 2.05);
+    ctx.quadraticCurveTo(cx + ww * 0.1, cy - wh * 0.09, cx - ww * 0.1, cy - wh * 0.075);
+    ctx.closePath();
+    ctx.fill();
+    // the collar notch
+    ctx.strokeStyle = rgba(PALETTE.bgMid, 0.65);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - ww * 0.055, cy + wh * 0.045);
+    ctx.lineTo(cx, cy + wh * 0.105);
+    ctx.lineTo(cx + ww * 0.055, cy + wh * 0.045);
     ctx.stroke();
   } else if (family === 'ledger' || family === 'court') {
     // the ruled ledger
