@@ -337,7 +337,8 @@ function drawHead(
   ctx: CanvasRenderingContext2D,
   cx: number, cy: number, scale: number,
   pose: Pose, t: number,
-  opts: { talk: number; viseme: string; faceScale: number; variant?: string }
+  opts: { talk: number; viseme: string; faceScale: number; variant?: string;
+          lookDeg?: number; lookDX?: number; lookDY?: number; faceDir?: number }
 ): void {
   const variant = (opts.variant ?? 'principal') as FigureVariant;
   const spec = VARIANTS[variant];
@@ -345,7 +346,13 @@ function drawHead(
   const ry = RIG.headRY * scale * opts.faceScale;
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(pose.headTilt * D2R * 0.6);
+  // the face mirrors toward whoever the figure is engaging (3.1: real
+  // blocking — two figures in one frame must FACE each other)
+  if ((opts.faceDir ?? 1) < 0) ctx.scale(-1, 1);
+  // ── the spine-and-head chain (3.6): the head LOOKS AT whatever the
+  // hand's IK target is — one clamped angle + one pupil shift. This is
+  // the change that makes every interaction motif feel alive.
+  ctx.rotate((pose.headTilt * 0.6 + (opts.lookDeg ?? 0)) * D2R);
 
   // the neck — a short ink column
   ctx.fillStyle = rgba('#1B2A44', 0.9);
@@ -454,10 +461,10 @@ function drawHead(
     ctx.closePath();
     ctx.fillStyle = '#F8F1E0';
     ctx.fill();
-    // the pupil
+    // the pupil — shifted toward the look-at target (the eye leads the head)
     ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.arc(ex + rx * 0.03, eyeY + eh * 0.12, Math.max(1.7, rx * 0.078), 0, Math.PI * 2);
+    ctx.arc(ex + rx * 0.03 + (opts.lookDX ?? 0) * rx * 0.12, eyeY + eh * 0.12 + (opts.lookDY ?? 0) * ry * 0.10, Math.max(1.7, rx * 0.078), 0, Math.PI * 2);
     ctx.fill();
     // the hard upper lid
     ctx.strokeStyle = ink;
@@ -667,6 +674,14 @@ export interface StickmanV3Opts {
   landAt?: number;
 }
 
+// ── the interaction ledger (gate 2, 3.7): counts pointAt/contact fires
+// per frame — the sweep asserts every data beat puts the hand on the object
+export const interactionLedger = { pointAt: 0, contact: 0 };
+export function resetInteractionLedger(): void {
+  interactionLedger.pointAt = 0;
+  interactionLedger.contact = 0;
+}
+
 /**
  * drawStickmanV3 — the Principal in full. cx is the figure's center line
  * at the ground; groundY is the floor line.
@@ -730,8 +745,12 @@ export function drawStickmanV3(
   const pelvisX = px;
   const hipLX = pelvisX - RIG.hipX * scale;
   const hipRX = pelvisX + RIG.hipX * scale;
-  const hipLY = pelvisY + pose.pelvisTilt * 0.12 * scale;
-  const hipRY = pelvisY - pose.pelvisTilt * 0.12 * scale;
+  // (3.3) weight and ground contact: the pelvis TILTS WITH the spine —
+  // tilt follows every lean change (tilt = lean × 0.4) instead of being a
+  // static pose constant
+  const pelvisTiltUsed = pose.pelvisTilt + pose.lean * 0.4;
+  const hipLY = pelvisY + pelvisTiltUsed * 0.12 * scale;
+  const hipRY = pelvisY - pelvisTiltUsed * 0.12 * scale;
   const legSolve = (hx: number, hy: number, upperDeg: number, kneeDeg: number, liftPx: number) => {
     const a = upperDeg * D2R;
     const kx = hx + Math.sin(a) * RIG.upperLeg * scale * flipS;
@@ -780,6 +799,8 @@ export function drawStickmanV3(
   );
   const contactTarget = o.contact ?? (o.pointAt && !o.pointAt.enforce ? clearancePoint(o.pointAt, nearArm) : null);
   if (contactTarget) {
+    interactionLedger.contact += o.contact ? 1 : 0;
+    interactionLedger.pointAt += o.contact ? 0 : 1;
     const j = solveIK(nearShoulder, nearShoulderY, contactTarget.x, contactTarget.y, RIG.upperArm * scale, RIG.lowerArm * scale, (o.contact?.bend ?? o.pointAt?.bend ?? 1) * flipS);
     nearArm = {
       ex: j.jx, ey: j.jy,
@@ -879,11 +900,21 @@ export function drawStickmanV3(
   }
   const nsx = nearShoulder;
   const nsy = nearShoulderY;
+  // ── the strike stretch (3.3): on a word-onset strike the striking limb
+  // extends 1.06 along its own axis for 90ms — squash and stretch ON the
+  // body, not just on panels. Pure in (t, followAge).
+  const strikeP = !contactTarget && acc > 0.25 && followAge < 90
+    ? 1 - followAge / 90 : 0;
+  const fDx0 = nearArm.hx - nearArm.ex;
+  const fDy0 = nearArm.hy - nearArm.ey;
+  const fLen0 = Math.max(1, Math.hypot(fDx0, fDy0));
+  const strikeEndX = nearArm.hx + (fDx0 / fLen0) * fLen0 * 0.06 * strikeP;
+  const strikeEndY = nearArm.hy + (fDy0 / fLen0) * fLen0 * 0.06 * strikeP;
   // the near arm — the variant's gild; the Skeptic's rolled sleeve puts
   // the forearm in shirt ivory instead of metal (B4)
   const sleeveTone = spec.sleeve === 'rolled' ? '#EFE3C8' : undefined;
   taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 6.4 * scale, 5.2 * scale, { rim: true, gild: spec.gild });
-  taperStroke(ctx, nearArm.ex, nearArm.ey, nearArm.hx, nearArm.hy, 5.2 * scale, 4.4 * scale, { rim: true, gild: spec.gild, tone: sleeveTone });
+  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 5.2 * scale, 4.4 * scale * (1 + 0.06 * strikeP), { rim: true, gild: spec.gild, tone: sleeveTone });
 
   // ── the wrist follow-through (B5): the hand is the last joint on the
   // whip — it lags the forearm, overshoots, and settles. Keyed to the
@@ -941,16 +972,37 @@ export function drawStickmanV3(
     ctx.restore();
   }
 
-  // ── the head ─────────────────────────────────────────────────────────────
+  // ── the head — with the spine-and-head look-at chain (3.6) ────────────
   const talkEnv = o.talk ?? 0;
   const viseme = o.beatT !== undefined && o.wordTexts && o.wordTimes
     ? visemeAt(o.beatT, o.wordTimes, o.wordTexts)
     : 'X';
+  const lookTarget = contactTarget
+    ? { x: contactTarget.x, y: contactTarget.y }
+    : o.pointAt
+      ? { x: o.pointAt.x + o.pointAt.w / 2, y: o.pointAt.y + o.pointAt.h / 2 }
+      : null;
+  let lookDeg = 0;
+  let lookDX = 0;
+  let lookDY = 0;
+  let faceDir = o.flip ? -1 : 1;
+  if (lookTarget) {
+    const ddx = lookTarget.x - headX;
+    const ddy = lookTarget.y - headY;
+    faceDir = Math.sign(ddx) || faceDir;
+    // relative to the face's own direction, clamped ±20° — the head
+    // turns toward the hand's target without ever breaking the neck
+    lookDeg = clamp(Math.atan2(ddy, ddx * faceDir) * 180 / Math.PI, -20, 20);
+    const dLen = Math.max(1, Math.hypot(ddx, ddy));
+    lookDX = (ddx / dLen) * faceDir;
+    lookDY = ddy / dLen;
+  }
   drawHead(ctx, headX, headY, scale, pose, t, {
     talk: talkEnv,
     viseme,
     faceScale: o.faceScale ?? 1,
     variant,
+    lookDeg, lookDX, lookDY, faceDir,
   });
   bbTouch(headX - RIG.headRX * scale, headY - RIG.headRY * scale, 8);
   bbTouch(headX + RIG.headRX * scale, headY + RIG.headRY * scale, 8);

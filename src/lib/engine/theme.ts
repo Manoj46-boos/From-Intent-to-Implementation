@@ -114,6 +114,43 @@ export const LABEL_FLOOR = 32;
 /** The caption zone: captions live above y=800 (the safe lower band). */
 export const CAPTION_ZONE_TOP = 800;
 
+// ── the contrast gate (gate 4, 3.7) ──────────────────────────────────────────
+/**
+ * WC-ish relative-luminance contrast ratio. The harness asserts every
+ * registered text pair on a panel clears 4.5:1 — gold-on-ivory fails by
+ * default, which is exactly the bug class B14 shipped for years.
+ */
+export function contrastRatio(fg: string, bg: string): number {
+  const lum = (hex: string): number => {
+    const h = hex.replace('#', '');
+    const c = [0, 2, 4].map((i) => {
+      const v = parseInt(h.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const l1 = lum(fg);
+  const l2 = lum(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/**
+ * PANEL_INK — the ink-safe hardware tones for text ON the ivory document.
+ * The gold hardware register (D9B25F / A9822C) is for RULES and SEALS, not
+ * for reading text: on the panel it lands ~2.9:1. These are the same hues
+ * pulled dark enough to clear 4.5:1 on F2EBDB — the gate-4 palette.
+ */
+export const PANEL_INK = {
+  /** the bronze that replaces goldDeep for kickers on documents */
+  bronze: '#7A5C16',
+  /** the fail tone that survives on ivory */
+  failInk: '#9C3E30',
+  /** the endure tone that survives on ivory */
+  endureInk: '#2C6E54',
+  /** the steel tone that survives on ivory */
+  steelInk: '#3D4C68',
+} as const;
+
 export function typeFloorWarn(site: string, size: number): void {
   if (process.env.NODE_ENV !== 'production' && typeof console !== 'undefined') {
     console.warn(`[theme] TYPE_FLOOR clamp at ${site}: text wanted <${size}px>`);

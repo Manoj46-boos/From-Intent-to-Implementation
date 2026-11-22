@@ -10,11 +10,14 @@ import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
 } from './theme';
-import { drawRule, letterbox, sealRing, goldMotes, cadencePulse } from './effects';
+import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea } from './composition';
 import { registerText } from './collision';
-import { deskPresenter } from './scenes-cast';
+import { deskPresenter, statementSeal } from './scenes-cast';
+import { walkIn, poseAt, POSES, blendPose } from './stickman';
+import { drawStickmanV3 } from './stickman-v3';
+import { subjectHalo } from './effects';
 
 // ── bigText — the display statement ─────────────────────────────────────────
 // (B17/B19) the old cut held 10–20s on two lines of text in an empty room
@@ -77,16 +80,52 @@ export function bigTextScene(g: SceneCtx): void {
   registerText('bigtext-block', textCx - W * 0.31, cy - lines.length * size * 0.72, W * 0.62, lines.length * size * 1.44 + 80);
 
   goldMotes(ctx, W, H, t, 0.7);
-  // (B17/B19) the figure and one prop — the line is SAID by someone
-  deskPresenter(g, {
-    side: 'right',
-    x: W * 0.85,
-    groundY: H * 0.875,
-    rig: 2.5,
-    gesture: 'counsel',
-    pointAt: { x: W * 0.12, y: H * 0.28, w: W * 0.56, h: H * 0.38, hand: 'palm' },
-    prop: 'document',
-  });
+  // ── the statement-beat rule (3.5) + the interaction motif (3.1): the
+  // ghost seal hangs behind the line — the figure WALKS IN carrying the
+  // document, PLANTS it (the one allowed body squash), and his palm acts
+  // on the seal: it dims as he arrives, and the ledger line cracks on the
+  // statement's second beat.
+  const seal = statementSeal(g, textCx, H * 0.235, 74);
+  {
+    const rig = 2.5;
+    const ground = H * 0.875;
+    const standX = W * 0.85;
+    let fx = standX;
+    let walkPhase: number | undefined;
+    let landAt: number | undefined;
+    if (t < 900) {
+      const w = walkIn(W * 1.04, standX, t, 900);
+      fx = w.x;
+      walkPhase = w.phase;
+    } else if (t < 900 + 226) {
+      landAt = t - 900;
+    }
+    const pose = poseAt(t + 200, {
+      gesture: walkPhase !== undefined ? 'walkPose' : 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, H * 0.44, W * 0.16, 1);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.4,
+      prop: 'document',
+      flip: true,
+      walkPhase,
+      landAt,
+      pointAt: t > 1150 ? { ...seal, hand: 'palm' as const } : undefined,
+    });
+  }
 }
 
 // ── quoteCard — the engraved quotation plate ────────────────────────────────
@@ -97,6 +136,8 @@ export function quoteCardScene(g: SceneCtx): void {
   const attribution = (s.attribution as string) ?? '';
 
   paintBg(ctx, W, H, t, g.chapterTone);
+  // (gate 8) the quotation hold breathes on the cadence clock
+  cadencePulse(ctx, W, H, t, 23);
   const plateW = W * 0.58;
   const plateH = H * 0.44;
   const px = W * 0.21;
@@ -109,15 +150,17 @@ export function quoteCardScene(g: SceneCtx): void {
   ctx.fillStyle = rgba('#0A1322', 0.9);
   roundRect(ctx, px, py, plateW, plateH, 18);
   ctx.fill();
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
-  ctx.lineWidth = 1.8;
+  // (gate 7) the gold frame is the plate's value mass — full hardware weight
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.9);
+  ctx.lineWidth = 2.6;
   roundRect(ctx, px + 1, py + 1, plateW - 2, plateH - 2, 18);
   ctx.stroke();
   cornerTicks(ctx, px + 14, py + 14, plateW - 28, plateH - 28, 24, 0.8);
   // the quote mark — the engraved serif
   ctx.save();
   ctx.font = `700 ${plateH * 0.42}px ${FONT_DISPLAY}`;
-  ctx.fillStyle = rgba(PALETTE.gold, 0.22);
+  // (gate 7) the quote mark is the plate's gold mass — bright enough to read
+  ctx.fillStyle = rgba(PALETTE.gold, 0.34);
   ctx.fillText('\u201C', px + 26, py + plateH * 0.36);
   ctx.restore();
   // the quote
@@ -140,6 +183,8 @@ export function quoteCardScene(g: SceneCtx): void {
   ctx.letterSpacing = '3px';
   ctx.fillText(attribution.toUpperCase(), px + 90, py + plateH * 0.82);
   ctx.letterSpacing = '0px';
+  // the gold kicker rule under the attribution — the frame's value accent
+  drawRule(ctx, px + 90 + 130, py + plateH * 0.86, 110, 0.8);
   ctx.restore();
   goldMotes(ctx, W, H, t, 0.5);
 }
@@ -152,12 +197,17 @@ export function stampCardScene(g: SceneCtx): void {
   const sub = (s.sub as string) ?? '';
 
   paintBg(ctx, W, H, t, g.chapterTone);
+  // (gate 8) the verdict hold breathes on the cadence clock
+  cadencePulse(ctx, W, H, t, 31);
   const stampAt = 350;
   const age = t - stampAt;
   const inP = clamp01(t / 400);
   // the dark moment — the frame holds its breath
   ctx.fillStyle = rgba('#04070E', 0.25 * inP);
   ctx.fillRect(0, 0, W, H);
+  // (gate 7) the gold kicker rule — the frame's value accent survives the
+  // dark beat (the composition law: one gold mass in every frame)
+  drawRule(ctx, W / 2, H * 0.175, W * 0.16, 0.75);
   if (age > 0) {
     sealRing(ctx, W / 2, H * 0.46, W * 0.13, age);
     const pop = easeOutExpo(clamp01(age / 340));
@@ -216,6 +266,8 @@ export function auditCardScene(g: SceneCtx): void {
   const px = cx - cardW / 2;
   const py = cy - cardH / 2;
   const inP = clamp01(t / 500);
+  // (gate 8) the audit walk breathes on the cadence clock — a 60s hold
+  cadencePulse(ctx, W, H, t, 13);
   ctx.save();
   ctx.globalAlpha = inP;
   ctx.translate(0, (1 - easeOutExpo(inP)) * 30);
@@ -307,5 +359,77 @@ export function auditCardScene(g: SceneCtx): void {
     registerText('audit-verdict', cx - bw / 2, bannerCy - bannerH / 2, bw, bannerH);
     // geometry contract: banner bottom = 0.71H + 31 ≈ 798 — inside the
     // safe band, and the guard sweep (B22) holds the line
+  }
+  goldMotes(ctx, W, H, t, 0.55);
+  // ── the interaction motif (3.1): he APPROACHES the document carrying
+  // it, PLANTS it (the one allowed body squash — landAt), COUNTS the five
+  // questions on count1-3 glyphs as the rows pop in sync with the VO's
+  // enumeration, then on the save beat HANDS the artifact toward camera.
+  {
+    const rig = 2.3;
+    const ground = H * 0.85;
+    const standX = px + cardW + 96;
+    let fx = standX;
+    let walkPhase: number | undefined;
+    let landAt: number | undefined;
+    if (t < 900) {
+      const w = walkIn(W * 1.04, standX, t, 900);
+      fx = w.x;
+      walkPhase = w.phase;
+    } else if (t < 900 + 226) {
+      landAt = t - 900;
+    }
+    // how many questions have popped — the count glyph tracks the VO
+    let popped = 0;
+    for (let i = 0; i < questions.length; i++) {
+      if (t > 300 + i * 420 + 260) popped++;
+    }
+    const counting = mode !== 'intro' && popped > 0;
+    const saveBeat = verdict && t > 1900;
+    let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
+    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
+    if (t >= 980 && t < 1450) {
+      // the plant — his palm rides the card's settle onto the desk
+      const settle = (1 - easeOutExpo(clamp01(t / 500))) * 30;
+      contact = { x: px + cardW + 10, y: py + cardH * 0.5 + settle, hand: 'palm', bend: -1 };
+    } else if (saveBeat) {
+      // hands the artifact toward camera — the palm opens at the verdict
+      pointAt = { x: cx - 170, y: H * 0.70, w: 340, h: 62, hand: 'palm' };
+    } else if (counting) {
+      pointAt = { x: px + 40, y: py + 130, w: cardW - 90, h: rowH * Math.max(1, popped), hand: 'palm' };
+    }
+    const gesture = walkPhase !== undefined
+      ? 'walkPose'
+      : saveBeat ? 'openArms' : counting ? `count${Math.min(popped, 4)}` : 'counsel';
+    let pose = poseAt(t + 200, {
+      gesture,
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    if (t >= 900 && t < 1126) {
+      // the plant squash is THE allowed body squash — landAt below drives it
+      void pose;
+    }
+    subjectHalo(ctx, standX, H * 0.42, W * 0.15, 0.9);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.4,
+      flip: true,
+      walkPhase,
+      landAt,
+      prop: t < 1050 ? 'document' : undefined,
+      contact,
+      pointAt,
+    });
   }
 }

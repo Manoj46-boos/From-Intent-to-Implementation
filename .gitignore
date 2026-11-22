@@ -111,3 +111,4 @@ harness-frames/
 # audit render builds
 .estate-build-b2/
 .estate-sweep/
+.estate-build-m/

@@ -205,6 +205,13 @@ export const PRESENCE_FLOOR_PCT = 40;
 export const FIGURE_STAGED_TYPES = new Set([
   'host', 'duoCounsel', 'reckoning',
   'portraitWall', 'bigText', 'purposeSentence', 'gapBars', 'statCards',
+  // the 3.1 interaction pass — every data register now carries the
+  // presenter (hand on the object, gate 2)
+  'proverbRow', 'citeCollapse', 'treeCollapse', 'failureBars',
+  'contrastColumns', 'readinessSplit', 'wealthRiver', 'passRates',
+  'caseTimeline', 'h51Lock', 'poolGrid', 'threeCircle', 'constitutionDoc',
+  'orgBodies', 'decisionMatrix', 'ruleCards', 'heirsLadder', 'wiringGap',
+  'tailChart', 'auditCard',
 ]);
 
 export interface PresenceReport {

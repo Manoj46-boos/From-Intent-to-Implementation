@@ -6,20 +6,20 @@
  * object. Each drawer is compact and pure in (t, W, H).
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, easeOutBack, stagger as staggerFn, hash01, hashStr, lerp, seamArrival, fmtCountUp, wrapWords } from './easing';
+import { clamp, clamp01, easeOutExpo, easeOutCubic, easeOutBack, easeInOutCubic, stagger as staggerFn, hash01, hashStr, lerp, seamArrival, fmtCountUp, wrapWords } from './easing';
 import {
   PALETTE, rgba, hexMix, setFont, fitText, roundRect, drawSeal, cornerTicks,
   estateCard, chip, chipWidth, paintBg, scenePlate, drawChapterRoom,
-  FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, TONE, CAPTION_ZONE_TOP,
+  FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, TONE, CAPTION_ZONE_TOP, PANEL_INK,
 } from './theme';
 import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve, cadencePulse, lampBloom, subjectHalo } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea, registerFigureArea } from './composition';
 import { documentPlate, sourceTag, sourceDock, lineChart, barRow, dotGrid, pieChart, gauge, statCard } from './charts';
 import { drawStamp } from './textfx';
-import { registerText } from './collision';
-import { deskPresenter } from './scenes-cast';
-import { walkIn, poseAt, POSES } from './stickman';
+import { registerText, registerTextPair } from './collision';
+import { deskPresenter, statementSeal } from './scenes-cast';
+import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -172,11 +172,13 @@ export function portraitWallScene(g: SceneCtx): void {
     shadow: 0.5,
     walkPhase,
     landAt,
-    // on the dim beat his raised hand is ON the wall — the portraits
-    // dim from where he touches them
-    pointAt: phase === 'gather'
-      ? undefined
-      : { x: W * 0.22, y: H * 0.19, w: W * 0.36, h: H * 0.30, hand: 'palm' as const },
+    // mid-story: even mid-walk his hand engages the wall he is about to
+    // dim — the open has a body AND a gesture from the first second
+    pointAt: t > 600 && phase === 'gather'
+      ? { x: W * 0.10, y: H * 0.20, w: W * 0.40, h: H * 0.30, hand: 'palm' as const }
+      : phase === 'gather'
+        ? undefined
+        : { x: W * 0.22, y: H * 0.19, w: W * 0.36, h: H * 0.30, hand: 'palm' as const },
   });
 
   goldMotes(ctx, W, H, t, 1.1);
@@ -230,6 +232,12 @@ export function proverbRowScene(g: SceneCtx): void {
     registerText(`proverb-${i}`, cx - cw / 2 + 20, cy2 + 20, cw - 40, ch - 40);
     ctx.restore();
   });
+  // (gate 2) the hand on the object — the presenter engages the card row
+  deskPresenter(g, {
+    x: W * 0.065, groundY: H * 0.80, rig: 1.7,
+    gesture: 'presentR',
+    pointAt: { x: W * 0.0925, y: H * 0.22, w: W * 0.815, h: H * 0.36, hand: 'palm' },
+  });
 }
 
 // ── statCards — the big claim cards ──────────────────────────────────────────
@@ -278,20 +286,72 @@ export function statCardsScene(g: SceneCtx): void {
     ctx.restore();
     registerText(`stat-card-${i}`, cx, cy2, gw, ch);
   });
-  // (B12) the citation docks above the caption band — the old cut parked
-  // it at 82% of frame height, under the karaoke pill
-  if (source) sourceDock(ctx, W, H, source, clamp01((t - 800) / 500), x0);
-  // (B17/B19) the beat gets the figure and one prop — the old layout left
-  // ~70% of the frame width empty around two narrow cards and read as a
-  // draft; the presenter stands into that emptiness and presents the cards
-  deskPresenter(g, {
-    side: 'left',
-    x: W * 0.115,
-    rig: 2.4,
-    gesture: 'presentR',
-    pointAt: { x: x0, y: cy, w: totalW, h: ch, hand: 'palm' },
-    prop: 'document',
-  });
+  // (B12) the citation docks at the frame's left edge, above the caption
+  // band — clear of the card row's shadow and the presenter
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 800) / 500), W * 0.075);
+  // ── the interaction motif (3.1): the figure WALKS IN, PUSHES the last
+  // card into place with an open palm (contact riding the card's settle),
+  // LEANS his hand on it while it counts up, then POINTS at the hero
+  // numeral. He walks the row from behind — drawn before the cards — and
+  // enters from screen right so the approach reads in one move.
+  {
+    const lastCard = { x: x0 + (n - 1) * (gw + gap), y: cy, w: gw, h: ch };
+    const standX = lastCard.x + lastCard.w + 66;
+    const walkDur = 1200;
+    const rig = 2.15;
+    const ground = H * 0.855;
+    let fx = standX;
+    let walkPhase: number | undefined;
+    let landAt: number | undefined;
+    if (t < walkDur) {
+      const w = walkIn(W * 1.04, standX, t, walkDur);
+      fx = w.x;
+      walkPhase = w.phase;
+    } else if (t < walkDur + 226) {
+      landAt = t - walkDur;
+    }
+    const settle = (1 - staggerFn(t, n - 1, 200, 720)) * 26;
+    const pushT0 = walkDur + 40;
+    const pushT1 = pushT0 + 560;
+    const leanT1 = pushT1 + 1200;
+    let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
+    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
+    if (t >= pushT0 && t < pushT1) {
+      // the palm pushes the card home — riding its settle offset
+      contact = { x: lastCard.x + lastCard.w + 10, y: lastCard.y + settle + lastCard.h * 0.5, hand: 'palm', bend: -1 };
+    } else if (t >= pushT1 && t < leanT1) {
+      // the hand rests on the card's top corner while it counts up
+      contact = { x: lastCard.x + lastCard.w + 2, y: lastCard.y + 8, hand: 'palm', bend: 1 };
+    } else if (t >= leanT1) {
+      // the point — the hero numeral is the last card's claim
+      pointAt = { x: lastCard.x, y: lastCard.y, w: lastCard.w, h: lastCard.h, hand: 'point' };
+    }
+    const pose = poseAt(t + 200, {
+      gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'presentR' : 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, H * 0.42, W * 0.15, 0.9);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.42,
+      flip: true,
+      walkPhase,
+      landAt,
+      contact: contact as any,
+      pointAt,
+    });
+  }
 }
 
 // ── citeCollapse — the citation chain collapsing to 1987 ────────────────────
@@ -360,9 +420,18 @@ export function citeCollapseScene(g: SceneCtx): void {
     ctx.fillText('30% survived \u2192 100 \u2212 30 = 70', W * 0.74, H * 0.42);
     ctx.restore();
   }
+  // (gate 2) the hand on the object — the presenter presents the chain
+  deskPresenter(g, {
+    x: W * 0.885, groundY: H * 0.80, rig: 1.7,
+    gesture: 'presentL',
+    pointAt: { x: W * 0.11, y: H * 0.22, w: W * 0.50, h: H * 0.55, hand: 'palm' },
+  });
 }
 
 // ── treeCollapse — the 1→3→9 dilution ───────────────────────────────────────
+// (3.1) the figure SPLITS THE DOTS HIMSELF: one swipe divides 1 into 3,
+// a second swipe divides 3 into 9 — each strike winded up first, the dots
+// popping in order as his fist carves through the cluster.
 export function treeCollapseScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
   deskRoom(g, 'ledger');
@@ -370,13 +439,40 @@ export function treeCollapseScene(g: SceneCtx): void {
   const note = (g.s.note as string) ?? '';
   const y0 = H * 0.24;
   const rowH = H * 0.17;
+  // the swipe choreography — strike windows and walking path
+  const swipe1 = { t0: 1380, t1: 1680 };
+  const stride1 = { t0: swipe1.t1, t1: 2350 };
+  const swipe2 = { t0: 2350, t1: 3060 };
+  const rowW = W * 0.56;
+  const cx0 = W * 0.12;
+  const dotR = W * 0.013;
+  const clusterX = (i: number): number => cx0 + rowW * clamp01(i / Math.max(1, gens.length - 1));
+  const dotX = (i: number, k: number, count: number): number =>
+    clusterX(i) - (count - 1) * dotR * 1.8 + k * dotR * 3.6;
+  // the hand's sweep position during a swipe (deterministic)
+  const sweepX = (i: number, tt: number): number => {
+    const count = gens[i]?.count ?? 1;
+    const from = dotX(i, 0, count) - 44;
+    const to = dotX(i, count - 1, count) + 44;
+    const w = i <= 1 ? swipe1 : swipe2;
+    const p = easeInOutCubic(clamp01((tt - w.t0) / (w.t1 - w.t0)));
+    return from + (to - from) * p;
+  };
+  // when does dot (i,k) pop? — when the sweeping fist passes it
+  const dotPop = (i: number, k: number): number => {
+    if (i === 0) return staggerFn(t, 0, 200, 500); // the founder's dot arrives on its own
+    const count = gens[i]?.count ?? 1;
+    const w = i <= 1 ? swipe1 : swipe2;
+    if (t < w.t0) return 0;
+    const hx = sweepX(i, t);
+    const dx = dotX(i, k, count);
+    return clamp01((hx - (dx - 14)) / 26);
+  };
   gens.forEach((gen, i) => {
-    const pop = staggerFn(t, i, 550, 700);
-    const rowW = W * 0.56;
-    const cx0 = W * 0.12;
-    const dotR = W * 0.013;
-    const cx1 = cx0 + rowW * clamp01(i / Math.max(1, gens.length - 1));
-    // the connecting lineage — one gold curve
+    const rowP = i === 0 ? 1 : clamp01((t - (i === 1 ? swipe1.t0 - 300 : swipe2.t0 - 300)) / 240);
+    const pop = i === 0 ? staggerFn(t, i, 550, 700) : rowP;
+    const cx1 = clusterX(i);
+    // the connecting lineage — one gold curve, drawn as the row is struck
     if (i > 0) {
       ctx.save();
       ctx.globalAlpha = pop;
@@ -391,9 +487,10 @@ export function treeCollapseScene(g: SceneCtx): void {
     const { tone } = gen;
     const toneHex = tone === 'gold' ? PALETTE.gold : tone === 'fail' ? PALETTE.fail : PALETTE.steel;
     for (let k = 0; k < gen.count; k++) {
-      const dp = staggerFn(t, i * 10 + k, 40, 420);
-      const dx = cx1 - (gen.count - 1) * dotR * 1.8 + k * dotR * 3.6;
+      const dp = i === 0 ? staggerFn(t, i * 10 + k, 40, 420) : dotPop(i, k);
+      const dx = dotX(i, k, gen.count);
       const dy = y0 + i * rowH + rowH * 0.2;
+      if (dp <= 0.01) continue;
       ctx.save();
       ctx.globalAlpha = dp;
       const g2 = ctx.createRadialGradient(dx, dy, dotR * 0.2, dx, dy, dotR);
@@ -409,10 +506,14 @@ export function treeCollapseScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.ivory, 0.92);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    ctx.globalAlpha = i === 0 ? 1 : clamp01((pop - 0.4) / 0.6);
     ctx.fillText(gen.label.toUpperCase(), cx1 + dotR * gen.count * 3.6 + 22, y0 + i * rowH + rowH * 0.2);
+    ctx.globalAlpha = 1;
   });
+  // (gate 2) the hand on the object — the swipe choreography above IS the
+  // interaction; the ledger fires through its contact windows
   // the dilution note
-  const inP = clamp01((t - 1500) / 600);
+  const inP = clamp01((t - 3200) / 600);
   if (note && inP > 0) {
     ctx.save();
     ctx.globalAlpha = inP;
@@ -424,6 +525,78 @@ export function treeCollapseScene(g: SceneCtx): void {
     ctx.fillText(note, W * 0.12, H * 0.72);
     ctx.restore();
     registerText('tree-note', W * 0.12, H * 0.72 - 26, ctx.measureText(note).width, 34);
+  }
+  // ── the figure: walks the row, winds up, and carves each cluster ──
+  {
+    const rig = 2.15;
+    const ground = H * 0.86;
+    let fx: number;
+    let walkPhase: number | undefined;
+    if (t < swipe1.t0) {
+      const w = walkIn(-W * 0.04, W * 0.30, t, swipe1.t0);
+      fx = w.x;
+      walkPhase = w.phase;
+    } else if (t < stride1.t0) {
+      fx = W * 0.30;
+    } else if (t < swipe2.t0) {
+      const w = walkIn(W * 0.30, W * 0.40, t - stride1.t0, stride1.t1 - stride1.t0);
+      fx = w.x;
+      walkPhase = w.phase;
+    } else {
+      // the swipe-stride: the fist carves the 9-dot cluster as he advances
+      const w = walkIn(W * 0.40, W * 0.76, t - swipe2.t0, swipe2.t1 - swipe2.t0);
+      fx = w.x;
+      walkPhase = w.phase;
+    }
+    const inSwipe1 = t >= swipe1.t0 && t <= swipe1.t1;
+    const inSwipe2 = t >= swipe2.t0 && t <= swipe2.t1;
+    const wind1 = t >= swipe1.t0 - 280 && t < swipe1.t0;
+    const wind2 = t >= swipe2.t0 - 280 && t < swipe2.t0;
+    // the wind-up — the body leans AWAY and the hand cocks back before
+    // each strike (the classic anticipation the panel asked for)
+    let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
+    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
+    if (inSwipe1) {
+      contact = { x: sweepX(1, t), y: y0 + rowH + rowH * 0.2, hand: 'fist', bend: 1 };
+    } else if (inSwipe2) {
+      // the fist leads the stride at arm's length across the wide cluster
+      const hx = clamp(sweepX(2, t), fx - 20, fx + 178);
+      contact = { x: hx, y: y0 + 2 * rowH + rowH * 0.2, hand: 'fist', bend: 1 };
+    } else if (wind1) {
+      pointAt = { x: clusterX(1) - 150, y: y0 + rowH - 120, w: 120, h: 110, hand: 'palm' };
+    } else if (wind2) {
+      pointAt = { x: clusterX(2) - 150, y: y0 + 2 * rowH - 120, w: 120, h: 110, hand: 'palm' };
+    } else if (t > swipe2.t1) {
+      pointAt = { x: clusterX(2), y: y0 + 2 * rowH - 60, w: 200, h: 130, hand: 'palm' };
+    }
+    const baseGesture = walkPhase !== undefined ? 'walkPose' : 'counsel';
+    let pose = poseAt(t + 200, {
+      gesture: baseGesture,
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'right',
+    });
+    if (wind1 || wind2) {
+      // the counter-pose: lean back, hand to chin — the wind-up read
+      pose = blendPose(pose, POSES.weigh, 0.62);
+    }
+    subjectHalo(ctx, fx, H * 0.40, W * 0.15, 0.85);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.4,
+      walkPhase,
+      contact,
+      pointAt,
+    });
   }
 }
 
@@ -446,6 +619,7 @@ export function failureBarsScene(g: SceneCtx): void {
   // above the caption band (the old geometry ran it to y≈802)
   const by = plate.y + plate.h * 0.27;
   const rowH = plate.h * 0.13;
+  const labelW = Math.min(300, bw * 0.32);
   rows.forEach((r, i) => {
     barRow(ctx, bx, by + i * rowH * 1.18, bw, rowH, r.label, r.value, max, {
       tone: TONE(r.tone).main,
@@ -453,13 +627,73 @@ export function failureBarsScene(g: SceneCtx): void {
       idx: i,
       // (B11) the label column is widened so every failure label wraps
       // to two full lines — no tail dropped, no bar overpaint
-      labelW: Math.min(300, bw * 0.32),
+      labelW,
       valueText: `${Math.round(r.value * staggerFn(t, i, 170, 760))}%`,
     });
   });
   // (B12) the source tag docks above the caption band, attached to the plate
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 1000) / 500), plate.x + 40);
   registerHeroArea(String(g.beat.scene.sceneKey ?? 'failureBars'), 'failureBars', plate.w, plate.h, W, H);
+  // ── the interaction motif (3.1): he stands ON the plate's corner and
+  // GRABS the end of each bar, riding it to length as it grows; on
+  // fail-tone rows his palm PUSHES the bar back down after it lands.
+  {
+    const trackX = bx + labelW + 24;
+    const trackW = bw - labelW - 24;
+    const rig = 1.9;
+    const ground = plate.y + plate.h - 10;   // feet ON the plate's corner
+    const standX = trackX + trackW + 96;     // inside the plate, at the bars' end
+    let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
+    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
+    for (let i = 0; i < rows.length; i++) {
+      const g0 = 260 + i * 430;
+      const g1 = g0 + 400;
+      const rowY = by + i * rowH * 1.18 + rowH * 0.5;
+      const tipX = trackX + trackW * clamp01(rows[i].value / Math.max(1, max)) * staggerFn(t, i, 170, 760);
+      if (t >= g0 && t < g1) {
+        // the grab — the fist rides the growing tip
+        contact = { x: tipX + 12, y: rowY, hand: 'fist', bend: -1 };
+        break;
+      }
+      if (t >= g1 && t < g1 + 220 && rows[i].tone === 'fail') {
+        // the push-down — the palm presses the fail bar back down
+        const pressP = Math.sin(Math.PI * clamp01((t - g1) / 220));
+        contact = { x: tipX + 12, y: rowY + 14 * pressP, hand: 'palm', bend: -1 };
+        break;
+      }
+    }
+    if (!contact && t > 1900) {
+      // between grabs: the hand points at the last row he worked
+      const li = Math.min(rows.length - 1, Math.max(0, Math.floor((t - 260) / 430)));
+      pointAt = {
+        x: bx + labelW, y: by + li * rowH * 1.18, w: trackW + 60, h: rowH * 1.1,
+        hand: 'point',
+      };
+    }
+    const pose = poseAt(t + 200, {
+      gesture: 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, plate.y + plate.h * 0.45, W * 0.13, 0.85);
+    drawStickmanV3(ctx, standX, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.34,
+      flip: true,
+      contact,
+      pointAt,
+    });
+  }
 }
 
 // ── gapBars — the two-number gap (Citi, Sun Life) ───────────────────────────
@@ -493,11 +727,15 @@ export function gapBarsScene(g: SceneCtx): void {
   pair(left, c1x, PALETTE.fail, 0, leftLabel);
   pair(right, c2x, PALETTE.steel, 1, rightLabel);
   // the gap bridge — BELOW the numerals, with the delta seated ON the line
+  // (3.1): the chip SLIDES into its seat and the figure's palm pushes it
+  // there — the delta is an object, not a label
   const inP = clamp01((t - 1100) / 600);
+  const chipSlide = (1 - inP) * 70;
   if (inP > 0) {
     const bridgeY = H * 0.585;
     const chipText = `THE GAP: ${Math.max(0, left - right)} POINTS`;
     const chipW = chipWidth(ctx, chipText, 28) + 44;
+    const chipX = W / 2 - chipW / 2 + 22 + chipSlide;
     ctx.save();
     ctx.globalAlpha = inP;
     ctx.strokeStyle = rgba(PALETTE.fail, 0.85);
@@ -505,15 +743,69 @@ export function gapBarsScene(g: SceneCtx): void {
     ctx.setLineDash([10, 8]);
     ctx.beginPath();
     ctx.moveTo(c1x - W * 0.02, bridgeY);
-    ctx.lineTo(W / 2 - chipW / 2, bridgeY);
-    ctx.moveTo(W / 2 + chipW / 2, bridgeY);
+    ctx.lineTo(W / 2 - chipW / 2 + chipSlide, bridgeY);
+    ctx.moveTo(W / 2 + chipW / 2 + chipSlide, bridgeY);
     ctx.lineTo(c2x + W * 0.02, bridgeY);
     ctx.stroke();
     ctx.setLineDash([]);
     // the delta — a solid chip on the line, legible at thumbnail scale
-    chip(ctx, W / 2 - chipW / 2 + 22, bridgeY - 26, chipText, { tone: 'fail', size: 28, solid: true, align: 'left' });
+    chip(ctx, chipX, bridgeY - 26, chipText, { tone: 'fail', size: 28, solid: true, align: 'left' });
     ctx.restore();
-    registerText('gap-chip', W / 2 - chipW / 2, bridgeY - 26, chipW, 52);
+    registerText('gap-chip', chipX - 22, bridgeY - 26, chipW, 52);
+    // (3.1) the push choreography — walks in from screen right, palm
+    // pushes the chip into its seat, leans on the bridge, points at the
+    // numeral on his side. The figure stands clear of the right numeral.
+    const standX = W / 2 + chipW / 2 + 118;
+    const walkDur = 1050;
+    const rig = 1.95;
+    const ground = H * 0.795;
+    let fx = standX;
+    let walkPhase: number | undefined;
+    let landAt: number | undefined;
+    if (t < walkDur) {
+      const w = walkIn(W * 1.04, standX, t, walkDur);
+      fx = w.x;
+      walkPhase = w.phase;
+    } else if (t < walkDur + 226) {
+      landAt = t - walkDur;
+    }
+    const pushT0 = Math.max(walkDur, 1100);
+    const pushT1 = 1700;
+    const leanT1 = 2450;
+    let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
+    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
+    if (t >= pushT0 && t < pushT1) {
+      contact = { x: chipX + chipW - 22 + 10, y: bridgeY + 2, hand: 'palm', bend: -1 };
+    } else if (t >= pushT1 && t < leanT1) {
+      contact = { x: chipX + chipW - 22 + 8, y: bridgeY - 22, hand: 'palm', bend: 1 };
+    } else if (t >= leanT1) {
+      pointAt = { x: c2x - 110, y: H * 0.30, w: 220, h: H * 0.20, hand: 'point' };
+    }
+    const pose = poseAt(t + 200, {
+      gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'pointR' : 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, H * 0.40, W * 0.14, 0.9);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.4,
+      flip: true,
+      walkPhase,
+      landAt,
+      contact,
+      pointAt,
+    });
   }
   if (kicker) {
     ctx.save();
@@ -526,17 +818,6 @@ export function gapBarsScene(g: SceneCtx): void {
     ctx.letterSpacing = '0px';
     ctx.restore();
   }
-  // (B17/B19) the figure and one prop — the old cut played this beat to
-  // an empty room; the presenter walks the eye from the left numeral
-  // across the gap
-  deskPresenter(g, {
-    side: 'left',
-    x: W * 0.115,
-    rig: 2.4,
-    gesture: 'pointR',
-    pointAt: { x: W * 0.26, y: H * 0.30, w: W * 0.55, h: H * 0.34, hand: 'point' },
-    prop: 'document',
-  });
 }
 
 // ── contrastColumns — investment ops vs governance ──────────────────────────
@@ -599,6 +880,61 @@ export function contrastColumnsScene(g: SceneCtx): void {
   // the verdict line between the columns — docked above the band (B12)
   const inP = clamp01((t - 1500) / 600);
   if (inP > 0 && source) sourceDock(ctx, W, H, source, inP);
+  // ── the interaction motif (3.1): he stands ON the fail column's plate
+  // corner and GRABS each of its bars to length as it grows, pushing each
+  // one back down — the governance column is the film's point, and his
+  // hand makes it physical.
+  {
+    const rc = cols[1];
+    const trackW = colW - 90;
+    const rig = 1.7;
+    const ground = cy + colH - 10;          // feet ON the plate corner
+    const standX = rc.x + colW - 64;
+    let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
+    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
+    const rowHc = (colH - 110) / Math.max(1, rc.rows.length);
+    for (let ri = 0; ri < rc.rows.length; ri++) {
+      const g0 = 950 + ri * 460;
+      const g1 = g0 + 420;
+      const rowY = cy + 100 + ri * rowHc + rowHc * 0.52 + 9;
+      const tipX = rc.x + 36 + trackW * clamp01((rc.rows[ri][1] as number) / 100) * staggerFn(t, 3 + ri, 200, 800);
+      if (t >= g0 && t < g1) {
+        contact = { x: tipX + 10, y: rowY, hand: 'fist', bend: -1 };
+        break;
+      }
+      if (t >= g1 && t < g1 + 220) {
+        const pressP = Math.sin(Math.PI * clamp01((t - g1) / 220));
+        contact = { x: tipX + 10, y: rowY + 12 * pressP, hand: 'palm', bend: -1 };
+        break;
+      }
+    }
+    if (!contact && t > 2300) {
+      pointAt = { x: rc.x, y: cy, w: colW, h: colH, hand: 'point' };
+    }
+    const pose = poseAt(t + 200, {
+      gesture: 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, cy + colH * 0.42, W * 0.12, 0.85);
+    drawStickmanV3(ctx, standX, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.32,
+      flip: true,
+      contact,
+      pointAt,
+    });
+  }
 }
 
 // ── readinessSplit — the 9/14/45/25/7 stacked bar ───────────────────────────
@@ -650,6 +986,12 @@ export function readinessSplitScene(g: SceneCtx): void {
   // (B12) the UBS citation docks above the caption band — the old cut
   // parked it at 78% of frame height, inside the pill's zone
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 1400) / 500), barX);
+  // (gate 2) the hand on the object — the presenter opens the stacked bar
+  deskPresenter(g, {
+    x: W * 0.05, groundY: H * 0.80, rig: 1.7,
+    gesture: 'presentR',
+    pointAt: { x: W * 0.10, y: H * 0.40, w: W * 0.80, h: H * 0.28, hand: 'palm' },
+  });
 }
 
 // ── wealthRiver — the $124T transfer ────────────────────────────────────────
@@ -686,16 +1028,21 @@ export function wealthRiverScene(g: SceneCtx): void {
   lightSweep(ctx, W * 0.5 - heroW * 0.62, heroBaseline - heroSize * 0.86, heroW * 1.24, heroSize * 1.0, t - 950, 1.2);
   registerHeroArea(String(g.beat.scene.sceneKey ?? 'wealthRiver'), 'hero-numeral', heroW, heroSize * 0.74, W, H);
   registerText('hero-numeral', W * 0.5 - heroW / 2, heroBaseline - heroSize * 0.78, heroW, heroSize * 0.9);
+  // the label rides ABOVE the hero numeral (a kicker) — the zone below
+  // stays clear for the junction figure (3.1)
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 700);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
   ctx.textAlign = 'center';
-  ctx.fillText('THE GREAT WEALTH TRANSFER \u00b7 US \u00b7 THROUGH 2048', W * 0.5, H * 0.475);
-  registerText('hero-label', W * 0.24, H * 0.475 - 22, W * 0.52, 34);
-  // the two flows — the river dividing under the hero
+  ctx.fillText('THE GREAT WEALTH TRANSFER \u00b7 US \u00b7 THROUGH 2048', W * 0.5, H * 0.165);
+  registerText('hero-label', W * 0.24, H * 0.165 - 22, W * 0.52, 34);
+  // the two flows — the river dividing under the hero. The heirs ribbon
+  // PULLS toward its lane when the figure pinches it (3.1).
+  const pullP = clamp01((t - 1500) / 700);
   flows.forEach((f, i) => {
     const fpop = staggerFn(t, i + 1, 300, 800);
     const fx = W * (i === 0 ? 0.32 : 0.68);
     const fy = H * 0.62;
+    const pull = i === 0 ? pullP * 22 : 0;
     // the flow ribbon
     ctx.save();
     ctx.globalAlpha = fpop * 0.9;
@@ -704,7 +1051,7 @@ export function wealthRiverScene(g: SceneCtx): void {
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(W * 0.5, H * 0.50);
-    ctx.quadraticCurveTo(fx, H * 0.55, fx, fy - H * 0.02);
+    ctx.quadraticCurveTo(fx + pull, H * 0.55, fx, fy - H * 0.02);
     ctx.stroke();
     ctx.restore();
     displayNumeral(ctx, `$${Math.round(f.value * fpop)}T`, fx, fy, 74, TONE(f.tone).main, 'center');
@@ -713,15 +1060,58 @@ export function wealthRiverScene(g: SceneCtx): void {
     ctx.fillText(f.label.toUpperCase(), fx, fy + 38);
     registerText(`flow-${i}`, fx - 110, fy - 64, 220, 110);
   });
+  // ── the interaction motif (3.1): he BALANCES at the ribbon junction —
+  // a small figure in the fork of the river — and on the payoff line he
+  // PINCHES the heirs ribbon and pulls it toward the heirs lane.
+  {
+    const rig = 1.3;
+    const ground = H * 0.66;
+    const figX = W * 0.44;
+    // the heirs ribbon's pinch point (u = 0.30 along the curve, with the pull)
+    const u = 0.30;
+    const p0x = W * 0.5, p0y = H * 0.50;
+    const pcx = W * 0.32 + pullP * 22, pcy = H * 0.55;
+    const p1x = W * 0.32, p1y = H * 0.60;
+    const pinchX = (1 - u) * (1 - u) * p0x + 2 * u * (1 - u) * pcx + u * u * p1x;
+    const pinchY = (1 - u) * (1 - u) * p0y + 2 * u * (1 - u) * pcy + u * u * p1y;
+    const pinchOn = t >= 1150 && t <= 2150;
+    const pose = poseAt(t + 200, {
+      gesture: pinchOn ? 'pointR' : 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, figX, H * 0.50, W * 0.11, 0.8);
+    drawStickmanV3(ctx, figX, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.3,
+      flip: true,
+      contact: pinchOn
+        ? { x: pinchX, y: pinchY, hand: 'pinch', bend: -1 }
+        : undefined,
+      pointAt: pinchOn
+        ? undefined
+        : { x: W * 0.32, y: H * 0.52, w: W * 0.18, h: H * 0.10, hand: 'palm' },
+    });
+  }
   // the APAC rider
   if (apac) {
     const ap = clamp01((t - 1500) / 600);
     if (ap > 0) {
       ctx.save();
       ctx.globalAlpha = ap;
-      chip(ctx, W * 0.5, H * 0.665, `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`, { tone: 'gold', size: 30, align: 'center', solid: true });
+      chip(ctx, W * 0.5, H * 0.685, `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`, { tone: 'gold', size: 30, align: 'center', solid: true });
       ctx.restore();
-      registerText('apac-chip', W * 0.30, H * 0.665 - 2, W * 0.40, 62);
+      registerText('apac-chip', W * 0.30, H * 0.685 - 2, W * 0.40, 58);
     }
   }
   // (B12) the Cerulli citation docks above the caption band
@@ -768,6 +1158,61 @@ export function passRatesScene(g: SceneCtx): void {
   // (B12) the citation docks above the caption band, attached to the plate
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 1000) / 500), plate.x + 40);
   registerHeroArea(String(g.beat.scene.sceneKey ?? 'passRates'), 'passRates', plate.w, plate.h, W, H);
+  // ── the interaction motif (3.1): on the plate's corner, he GRABS the
+  // end of each range bar and pulls it to length; the fail row (France)
+  // gets pushed back down after it lands.
+  {
+    const trackX = bx + 200;
+    const trackW = bw - 260;
+    const rig = 1.9;
+    const ground = plate.y + plate.h - 10;
+    const standX = trackX + trackW + 96;
+    let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
+    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
+    for (let i = 0; i < rows.length; i++) {
+      const g0 = 300 + i * 480;
+      const g1 = g0 + 430;
+      const y = by + i * rowH * 1.2;
+      const rowY = y + rowH * 0.36 + rowH * 0.14;
+      const tipX = trackX + trackW * clamp01(rows[i].range[1] / Math.max(1, max)) * staggerFn(t, i, 220, 700);
+      if (t >= g0 && t < g1) {
+        contact = { x: tipX + 12, y: rowY, hand: 'fist', bend: -1 };
+        break;
+      }
+      if (t >= g1 && t < g1 + 220 && rows[i].tone === 'fail') {
+        const pressP = Math.sin(Math.PI * clamp01((t - g1) / 220));
+        contact = { x: tipX + 12, y: rowY + 14 * pressP, hand: 'palm', bend: -1 };
+        break;
+      }
+    }
+    if (!contact && t > 1900) {
+      const li = Math.min(rows.length - 1, Math.max(0, Math.floor((t - 300) / 480)));
+      pointAt = { x: trackX, y: by + li * rowH * 1.2, w: trackW + 40, h: rowH * 1.05, hand: 'point' };
+    }
+    const pose = poseAt(t + 200, {
+      gesture: 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, plate.y + plate.h * 0.45, W * 0.13, 0.85);
+    drawStickmanV3(ctx, standX, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.34,
+      flip: true,
+      contact,
+      pointAt,
+    });
+  }
 }
 
 // ── caseTimeline — the case-file events ─────────────────────────────────────
@@ -830,8 +1275,14 @@ export function caseTimelineScene(g: SceneCtx): void {
     const cy = ey - chh / 2;
     estateCard(ctx, cx, cy, cw, chh, { tone: ev.tone as any ?? 'steel', shadow: 0.35 * epop, tick: 0 });
     setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
-    ctx.fillStyle = toneHex === PALETTE.steel ? PALETTE.goldDeep : toneHex === PALETTE.gold ? PALETTE.goldDeep : toneHex;
+    // (gate 4) the year is text ON the document — panel-ink tones only
+    const yearInk = toneHex === PALETTE.steel ? PANEL_INK.steelInk
+      : toneHex === PALETTE.gold ? PANEL_INK.bronze
+      : toneHex === PALETTE.fail ? PANEL_INK.failInk
+      : PANEL_INK.endureInk;
+    ctx.fillStyle = yearInk;
     ctx.fillText(ev.year, cx + 34, ey);
+    registerTextPair(`case-year-${i}`, yearInk, PALETTE.panel);
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = PALETTE.ink;
     const lines = wrapWords((t) => ctx.measureText(t).width, ev.text, cw - 190, 2);
@@ -842,6 +1293,12 @@ export function caseTimelineScene(g: SceneCtx): void {
   });
   // (B12) the citation docks above the caption band
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 2000) / 500), spineX - W * 0.06);
+  // (gate 2) the hand on the object — the presenter walks the case spine
+  deskPresenter(g, {
+    x: W * 0.905, groundY: H * 0.80, rig: 1.7,
+    gesture: 'pointL',
+    pointAt: { x: W * 0.16, y: H * 0.24, w: W * 0.66, h: H * 0.50, hand: 'point' },
+  });
 }
 
 // ── h51Lock — the Hermès H51 holding lock ───────────────────────────────────
@@ -852,22 +1309,26 @@ export function h51LockScene(g: SceneCtx): void {
   const years = (g.s.years as number) ?? 20;
   const heirs = (g.s.heirs as string) ?? '';
   const source = (g.s.source as string) ?? '';
-  // the vault ring — the lock, drawn as a seal
+  // the vault ring — the lock, drawn as a seal. (3.1) the arc is BOUND
+  // to the figure's wrist turn: walks in [0..1100], inserts the key
+  // [1150..1400], turns [1400..2650] — the ring completes ONLY as the
+  // wrist turns.
   const cx = W * 0.36;
   const cy = H * 0.44;
   const r = H * 0.19;
-  const pop = clamp01(t / 800);
+  const turnP = clamp01((t - 1400) / 1250);
+  const ringP = turnP * clamp01(pct / 100);
   ctx.save();
-  ctx.globalAlpha = pop;
+  ctx.globalAlpha = clamp01(t / 400);
   ctx.strokeStyle = PALETTE.gold;
   ctx.lineWidth = Math.max(6, r * 0.07);
   ctx.beginPath();
-  ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp01(pct / 100) * pop);
+  ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ringP);
   ctx.stroke();
   ctx.strokeStyle = rgba(PALETTE.steel, 0.5);
   ctx.lineWidth = Math.max(4, r * 0.05);
   ctx.beginPath();
-  ctx.arc(cx, cy, r, -Math.PI / 2 + Math.PI * 2 * clamp01(pct / 100) * pop, Math.PI * 1.5);
+  ctx.arc(cx, cy, r, -Math.PI / 2 + Math.PI * 2 * ringP, Math.PI * 1.5);
   ctx.stroke();
   ctx.restore();
   // the center numeral
@@ -911,6 +1372,93 @@ export function h51LockScene(g: SceneCtx): void {
   }
   // (B12) the citation docks above the caption band
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 1500) / 500), W * 0.08);
+  // ── the figure, the key, and the wrist (3.1): walks to the vault ring,
+  // inserts a key (contact), turns the wrist on the lock line — and the
+  // ring completes its arc only as the wrist turns.
+  {
+    const rig = 2.0;
+    const ground = H * 0.775;
+    const standX = W * 0.47;
+    let fx = standX;
+    let walkPhase: number | undefined;
+    let landAt: number | undefined;
+    if (t < 1050) {
+      const w = walkIn(W * 1.04, standX, t, 1050);
+      fx = w.x;
+      walkPhase = w.phase;
+    } else if (t < 1050 + 226) {
+      landAt = t - 1050;
+    }
+    // the key seat on the ring's upper-right rim
+    const keyA = -Math.PI * 0.19;
+    const kx = cx + Math.cos(keyA) * r;
+    const ky = cy + Math.sin(keyA) * r;
+    const insertP = clamp01((t - 1150) / 250);
+    const turnA = keyA + turnP * (Math.PI * 0.42);
+    const handR = 26;
+    const handX = t >= 1150
+      ? kx + Math.cos(turnA) * handR * insertP
+      : kx + Math.cos(keyA) * (handR + 40);
+    const handY = t >= 1150
+      ? ky + Math.sin(turnA) * handR * insertP
+      : ky + Math.sin(keyA) * (handR + 40);
+    const contact = t >= 1150
+      ? { x: handX, y: handY, hand: 'grip', bend: 1 as 1 | -1 }
+      : undefined;
+    const pointAt = t < 1150 && t > 700
+      ? { x: kx - 60, y: ky - 60, w: 120, h: 120, hand: 'palm' as const }
+      : undefined;
+    const pose = poseAt(t + 200, {
+      gesture: walkPhase !== undefined ? 'walkPose' : 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, H * 0.38, W * 0.14, 0.85);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.36,
+      flip: true,
+      walkPhase,
+      landAt,
+      contact,
+      pointAt,
+    });
+    // the key — gold, seated as the hand arrives, turning with the wrist
+    if (insertP > 0) {
+      ctx.save();
+      ctx.translate(kx, ky);
+      ctx.rotate(turnA + Math.PI / 2);
+      ctx.globalAlpha = insertP;
+      ctx.strokeStyle = PALETTE.goldDisplay;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, -34, 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -22);
+      ctx.lineTo(0, 24);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, 10);
+      ctx.lineTo(11, 10);
+      ctx.moveTo(0, 20);
+      ctx.lineTo(9, 20);
+      ctx.stroke();
+      ctx.restore();
+      void handX;
+      void handY;
+    }
+  }
 }
 
 // ── poolGrid — the eleven pools ─────────────────────────────────────────────
@@ -965,6 +1513,12 @@ export function poolGridScene(g: SceneCtx): void {
     ctx.restore();
     drawRule(ctx, W * 0.55 + W * 0.11, H * 0.37, W * 0.1, 0.7);
   }
+  // (gate 2) the hand on the object — the presenter opens the coin grid
+  deskPresenter(g, {
+    x: W * 0.06, groundY: H * 0.80, rig: 1.7,
+    gesture: 'presentR',
+    pointAt: { x: W * 0.19, y: H * 0.30, w: W * 0.22, h: H * 0.25, hand: 'palm' },
+  });
 }
 
 // ── threeCircle — Tagiuri & Davis ───────────────────────────────────────────
@@ -1015,6 +1569,12 @@ export function threeCircleScene(g: SceneCtx): void {
   // (B12) the Tagiuri & Davis citation docks above the caption band — the
   // old cut parked it at 80% of frame height, under the pill
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 1400) / 500), W * 0.08);
+  // (gate 2) the hand on the object — the presenter frames the three circles
+  deskPresenter(g, {
+    x: W * 0.065, groundY: H * 0.80, rig: 1.7,
+    gesture: 'presentR',
+    pointAt: { x: W * 0.28, y: H * 0.24, w: W * 0.36, h: H * 0.36, hand: 'palm' },
+  });
 }
 
 // ── constitutionDoc — the constitution clauses ──────────────────────────────
@@ -1095,6 +1655,12 @@ export function constitutionDocScene(g: SceneCtx): void {
     drawRule(ctx, W * 0.56 + W * 0.14, H * 0.26, W * 0.12, 0.8);
     registerText('constitution-note', W * 0.56, H * 0.26, W * 0.40, lines.length * 46 + 20);
   }
+  // (gate 2) the hand on the object — the presenter presents the clauses
+  deskPresenter(g, {
+    x: W * 0.885, groundY: H * 0.80, rig: 1.7,
+    gesture: 'presentL',
+    pointAt: { x: W * 0.075, y: H * 0.165, w: W * 0.44, h: H * 0.565, hand: 'palm' },
+  });
 }
 
 // ── orgBodies — assembly / council / board ──────────────────────────────────
@@ -1164,6 +1730,12 @@ export function orgBodiesScene(g: SceneCtx): void {
     ctx.fillText(`\u2014${test.split('\u2014')[1] ?? ''}`, W / 2, H * 0.73);
     ctx.restore();
   }
+  // (gate 2) the hand on the object — the presenter walks the three bodies
+  deskPresenter(g, {
+    x: W * 0.045, groundY: H * 0.80, rig: 1.7,
+    gesture: 'presentR',
+    pointAt: { x: W * 0.10, y: H * 0.24, w: W * 0.80, h: H * 0.30, hand: 'palm' },
+  });
 }
 
 // ── decisionMatrix — the decision-rights matrix ─────────────────────────────
@@ -1204,6 +1776,13 @@ export function decisionMatrixScene(g: SceneCtx): void {
   // y≈829, under the pill's zone
   const inP = clamp01((t - 1200) / 600);
   if (note && inP > 0) sourceDock(ctx, W, H, note, inP, plate.x + 40);
+  // (gate 2) the hand on the object — he stands ON the plate's corner and
+  // presents the matrix rows
+  deskPresenter(g, {
+    x: plate.x + plate.w - 56, groundY: plate.y + plate.h - 10, rig: 1.9,
+    gesture: 'presentL',
+    pointAt: { x: colX, y: rowY, w: colW - 90, h: rows.length * rowH * 1.18 + rowH, hand: 'palm' },
+  });
 }
 
 // ── ruleCards — the Lee Kum Kee rule cards ──────────────────────────────────
@@ -1252,6 +1831,12 @@ export function ruleCardsScene(g: SceneCtx): void {
     registerText('lkk-note', W * 0.09, H * 0.70 - 24, ctx.measureText(note).width, 32);
   }
   if (source) sourceDock(ctx, W, H, source, inP, W * 0.09);
+  // (gate 2) the hand on the object — the presenter presents the rulebook
+  deskPresenter(g, {
+    x: W * 0.05, groundY: H * 0.78, rig: 1.7,
+    gesture: 'presentR',
+    pointAt: { x: W * 0.10, y: H * 0.26, w: W * 0.84, h: H * 0.44, hand: 'palm' },
+  });
 }
 
 // ── purposeSentence — "what is the capital for?" ────────────────────────────
@@ -1289,14 +1874,18 @@ export function purposeSentenceScene(g: SceneCtx): void {
   ctx.restore();
   registerText('purpose-block', textCx - W * 0.30, H * 0.44 - size * 0.7, W * 0.60, size * 1.6 + 120);
   goldMotes(ctx, W, H, t, 1.2);
-  // (B17/B19) the figure and one prop — the question is ASKED by someone
+  // ── the statement-beat rule (3.5) + the interaction motif (3.1): the
+  // seal metaphor hangs beside the question — the figure walks in, plants
+  // the document, and his palm acts on the seal (it dims; the ledger line
+  // cracks as the question lands).
+  const seal = statementSeal(g, textCx - W * 0.16, H * 0.235, 74);
   deskPresenter(g, {
     side: 'right',
     x: W * 0.845,
     groundY: H * 0.87,
     rig: 2.5,
     gesture: 'counsel',
-    pointAt: { x: W * 0.12, y: H * 0.30, w: W * 0.55, h: H * 0.36, hand: 'palm' },
+    pointAt: t > 1150 ? { ...seal, hand: 'palm' as const } : undefined,
     prop: 'document',
   });
 }
@@ -1341,6 +1930,12 @@ export function heirsLadderScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
     ctx.fillText(r.sub, lx + 36, ly + lh * 0.66);
     ctx.restore();
+  });
+  // (gate 2) the hand on the object — the presenter presents the ladder
+  deskPresenter(g, {
+    x: W * 0.87, groundY: H * 0.80, rig: 1.7,
+    gesture: 'presentL',
+    pointAt: { x: W * 0.30, y: H * 0.20, w: W * 0.44, h: H * 0.56, hand: 'palm' },
   });
 }
 
@@ -1400,6 +1995,13 @@ export function wiringGapScene(g: SceneCtx): void {
     ctx.restore();
     registerText('wiring-bridge', W * 0.22, cy + colH + 30, W * 0.56, 34);
   }
+  // (gate 2) the hand on the object — he stands IN the gap between the
+  // two wirings and opens his palms at it
+  deskPresenter(g, {
+    x: W * 0.5, groundY: H * 0.80, rig: 1.7,
+    gesture: 'openArms',
+    pointAt: { x: W * 0.465, y: H * 0.25, w: W * 0.07, h: H * 0.42, hand: 'palm' },
+  });
 }
 
 // ── tailChart — governance as insurance (the truncated left tail) ───────────
@@ -1480,4 +2082,11 @@ export function tailChartScene(g: SceneCtx): void {
   }
   // (B12) the note docks above the caption band, attached to the plate
   if (note) sourceDock(ctx, W, H, note, clamp01((t - 1400) / 500), plate.x + 40);
+  // (gate 2) the hand on the object — he stands ON the plate corner and
+  // traces the return distribution
+  deskPresenter(g, {
+    x: plate.x + plate.w - 56, groundY: plate.y + plate.h - 10, rig: 1.9,
+    gesture: 'presentL',
+    pointAt: { x: gx, y: gy - gh, w: gw, h: gh + 40, hand: 'palm' },
+  });
 }

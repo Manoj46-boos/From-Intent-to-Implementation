@@ -17,7 +17,7 @@ import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
   paintBg, scenePlate, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
 } from './theme';
-import { goldMotes, subjectHalo, drawRule, impactRing, sealRing } from './effects';
+import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerFigureArea, scaleForFigureArea } from './composition';
 import { registerText } from './collision';
@@ -267,6 +267,12 @@ export function duoCounselScene(g: SceneCtx): void {
     secondVariant = 'heir';
   }
 
+  // (3.1) the hand-across timing — the document travels across the table
+  // plane from the founder's reach to the heir's, at their hand height
+  const handoffP = easeInOutCubic(clamp01((t - 2400) / 1000));
+  const handoffDocX = lerp(W * 0.285 + 150, W * 0.68 - 150, handoffP);
+  const handoffDocY = groundY - H * 0.30 - Math.sin(Math.PI * handoffP) * 18;
+
   // the host — near, key-lit
   subjectHalo(ctx, W * 0.30, H * 0.44, W * 0.2, 1);
   drawStickmanV3(ctx, W * 0.285, groundY, HOST_RIG, t, {
@@ -278,9 +284,17 @@ export function duoCounselScene(g: SceneCtx): void {
     subject: true,
     figureTag: 'host',
     subjectGroup: 'duo',
-    prop: mode === 'defer' ? 'document' : undefined,
+    prop: mode === 'defer' && t < 2400 ? 'document' : undefined,
+    // (3.1) real blocking — in defer, the founder's hand CARRIES the
+    // document across the table toward the heir
+    contact: mode === 'defer' && t >= 2400 && handoffP < 0.55
+      ? { x: handoffDocX - 44, y: handoffDocY, hand: 'palm', bend: 1 }
+      : undefined,
   });
-  // the second figure — the Heir / the Skeptic, in THEIR material
+  // the second figure — the Heir / the Skeptic, in THEIR material.
+  // (3.1) the two figures FACE EACH OTHER: flip mirrors the second
+  // figure's blocking toward the host (except the leave walk-out), and
+  // the head's look-at chain turns the face toward its own target.
   const heirPoseFinal = bWalk ? POSES.walkPose : poseB;
   drawStickmanV3(ctx, bWalk ? bWalk.x : heirX, groundY, heirRig, t + 600, {
     pose: heirPoseFinal,
@@ -290,8 +304,43 @@ export function duoCounselScene(g: SceneCtx): void {
     figureTag: 'second',
     subjectGroup: 'duo',
     shadow: 0.38,
-    pointAt: bWalk ? undefined : secondPoint,
+    flip: mode !== 'leave' || bWalk === null,
+    // (3.1) the hand-across: the heir RECEIVES the document as it arrives
+    contact: mode === 'defer' && t >= 2400 && handoffP >= 0.45
+      ? { x: handoffDocX + 44, y: handoffDocY, hand: 'palm', bend: -1 }
+      : undefined,
+    pointAt: bWalk
+      ? undefined
+      : mode === 'defer' && t >= 2400
+        ? { x: handoffDocX - 30, y: handoffDocY - 50, w: 60, h: 100, hand: 'point' }
+        : secondPoint,
   });
+  // (3.1) the hand-across document — slides from the founder's reach to
+  // the heir's between the two figures, an arc on the table plane
+  if (mode === 'defer' && t >= 2400) {
+    const dw = 120;
+    const dh = 84;
+    ctx.save();
+    ctx.translate(handoffDocX, handoffDocY);
+    ctx.rotate(-0.05 + Math.sin(Math.PI * handoffP) * -0.10);
+    ctx.fillStyle = '#F2EBDB';
+    roundRect(ctx, -dw / 2, -dh / 2, dw, dh, 6);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.7);
+    ctx.lineWidth = 2;
+    roundRect(ctx, -dw / 2, -dh / 2, dw, dh, 6);
+    ctx.stroke();
+    ctx.strokeStyle = rgba('#3D4C68', 0.5);
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-dw * 0.3, -dh * 0.2 + i * dh * 0.24);
+      ctx.lineTo(dw * 0.3, -dh * 0.2 + i * dh * 0.24);
+      ctx.stroke();
+    }
+    ctx.restore();
+    registerText('handoff-doc', handoffDocX - dw / 2, handoffDocY - dh / 2, dw, dh);
+  }
 
   // the caption plate — (B13) TWO-LINE capacity with word-wrap: the old
   // plate drew one unwrapped line that clipped at the frame edge in the
@@ -406,6 +455,8 @@ export function commentPromptScene(g: SceneCtx): void {
   const prompt = (s.prompt as string) ?? 'Which family succeeded?';
 
   paintBg(ctx, W, H, t, g.chapterTone);
+  // (gate 8) the debate plate breathes on the cadence clock
+  cadencePulse(ctx, W, H, t, 43);
   // the plate
   const inP = clamp01(t / 500);
   ctx.save();
@@ -417,13 +468,14 @@ export function commentPromptScene(g: SceneCtx): void {
   ctx.fillStyle = rgba('#0A1322', 0.9);
   roundRect(ctx, px, py, pw, ph, 20);
   ctx.fill();
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
-  ctx.lineWidth = 1.8;
+  // (gate 7) the gold frame carries the plate's value mass
+  ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.95);
+  ctx.lineWidth = 3.4;
   roundRect(ctx, px + 1, py + 1, pw - 2, ph - 2, 20);
   ctx.stroke();
-  drawSeal(ctx, px + 76, py + ph * 0.28, 34, 1);
+  drawSeal(ctx, px + 76, py + ph * 0.28, 40, 1);
   setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 800);
-  ctx.fillStyle = rgba(PALETTE.gold, 0.95);
+  ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.98);
   ctx.letterSpacing = '4px';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -439,6 +491,13 @@ export function commentPromptScene(g: SceneCtx): void {
   lines.forEach((ln, i) => {
     ctx.fillText(ln, px + 70, py + ph * (0.5 + (i - (lines.length - 1) / 2) * 0.24));
   });
+  // the gold kicker rule — the plate's value accent (gate 7)
+  ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.95);
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(px + 70, py + ph * 0.80);
+  ctx.lineTo(px + 70 + 190, py + ph * 0.80);
+  ctx.stroke();
   ctx.restore();
   registerText('comment-plate', px, py, pw, ph);
   goldMotes(ctx, W, H, t, 0.6);
@@ -453,6 +512,8 @@ export function endScreenScene(g: SceneCtx): void {
   const nextTitle = (s.nextTitle as string) ?? g.nextVideoTitle;
 
   paintBg(ctx, W, H, t, 'gold');
+  // (gate 8) even the close plate breathes on the cadence clock
+  cadencePulse(ctx, W, H, t, 7);
   const inP = clamp01(t / 700);
   ctx.save();
   ctx.globalAlpha = inP;

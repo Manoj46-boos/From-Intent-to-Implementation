@@ -43,47 +43,61 @@ export function drawCaptions(
   const alpha = Math.min(enter, exit);
   const words = active.words;
   const maxW = W * CAPTION_MAX_W;
-  // (B22/B12) the pill must live INSIDE its own reserved band: the old
-  // pill grew upward without limit — a 4-row caption started at y≈769,
-  // ABOVE the CAPTION_ZONE_TOP line the whole engine treats as law, and
-  // the band contract broke. The size ladder steps the caption down until
-  // the pill's top edge clears the band (baseY ≥ 796).
-  let size = 40;
-  let rows: CaptionWord[][] = [];
-  let rowH = 0;
-  let pillH = 0;
-  let baseY = 0;
-  let spaceW = 0;
-  for (const s of [40, 36, 32, 30, 28]) {
-    setFont(ctx, FONT_UI, s, 700);
-    const spW = ctx.measureText(' ').width;
-    const cand: CaptionWord[][] = [];
+  const SIZE = 40;
+  setFont(ctx, FONT_UI, SIZE, 700);
+  const spaceW = ctx.measureText(' ').width;
+  const rowH = SIZE * 1.42;
+  // ── the caption contract (3.5): TWO LINES MAXIMUM per pill. A sentence
+  // that wraps wider splits into sequential pill segments, each ≤2 rows,
+  // timed to its own words' windows — the karaoke runs across the
+  // handoff. The pill is layout, not overlay: ≤2 rows at 40px keeps its
+  // top edge ≈882, always inside the reserved band.
+  const segs: { rows: CaptionWord[][]; t0: number; t1: number }[] = [];
+  {
     let cur: CaptionWord[] = [];
     let curW = 0;
+    let rowCount = 1;
+    const flush = (): void => {
+      if (!cur.length) return;
+      const entry = { rows: [] as CaptionWord[][], t0: cur[0].t, t1: cur[cur.length - 1].t + cur[cur.length - 1].d };
+      let row: CaptionWord[] = [];
+      let rw = 0;
+      for (const w of cur) {
+        const ww = ctx.measureText(w.w).width;
+        if (rw + ww + spaceW > maxW && row.length) {
+          entry.rows.push(row);
+          row = [];
+          rw = 0;
+        }
+        row.push(w);
+        rw += ww + spaceW;
+      }
+      if (row.length) entry.rows.push(row);
+      segs.push(entry);
+      cur = [];
+      curW = 0;
+    };
     for (const w of words) {
       const ww = ctx.measureText(w.w).width;
-      if (curW + ww + spW > maxW && cur.length) {
-        cand.push(cur);
-        cur = [];
-        curW = 0;
+      if (curW + ww + spaceW > maxW && cur.length) {
+        rowCount += 1;
+        if (rowCount > 2) {
+          flush();
+          rowCount = 1;
+        }
       }
       cur.push(w);
-      curW += ww + spW;
+      curW += ww + spaceW;
     }
-    if (cur.length) cand.push(cur);
-    const cRowH = s * 1.42;
-    const cPillH = cRowH * cand.length + 40;
-    const cBaseY = Math.min(H - cPillH - 44, H - 120 - cPillH * 0.5);
-    size = s;
-    rows = cand;
-    rowH = cRowH;
-    pillH = cPillH;
-    baseY = cBaseY;
-    spaceW = spW;
-    if (cand.length <= 5 && cBaseY >= 796) break;
+    flush();
   }
+  const seg = segs.find((s) => tMs >= s.t0 && tMs <= s.t1 + 240) ?? segs[segs.length - 1];
+  if (!seg || !seg.rows.length) return;
+  const rows = seg.rows;
   const pillW = Math.min(maxW, Math.max(...rows.map((r) => r.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (r.length - 1)))) + 72;
+  const pillH = rowH * rows.length + 40;
   const cx = W / 2;
+  const baseY = Math.min(H - pillH - 44, H - 120 - pillH * 0.5);
   const py = baseY + (1 - easeOutCubic(enter)) * 14;
   const px = cx - pillW / 2;
   ctx.save();
@@ -99,7 +113,7 @@ export function drawCaptions(
   ctx.moveTo(px + 26, py + 1);
   ctx.lineTo(px + pillW - 26, py + 1);
   ctx.stroke();
-  // the words
+  // the words — karaoke word-lift, only the live segment's words on screen
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   const sc = scale;

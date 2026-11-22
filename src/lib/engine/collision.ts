@@ -59,6 +59,21 @@ export function guardRects(): GuardRect[] {
   return REG.slice();
 }
 
+// ── the contrast ledger (gate 4, 3.7) ────────────────────────────────────────
+// Drawers declare the (fg, bg) pairs of the text they paint; the sweep
+// asserts every pair clears 4.5:1. Gold-on-ivory fails by default — the
+// exact bug class B14 shipped for years — so the gate makes it unshippable.
+let PAIRS: { id: string; fg: string; bg: string }[] = [];
+export function resetContrastPairs(): void {
+  PAIRS = [];
+}
+export function registerTextPair(id: string, fg: string, bg: string): void {
+  PAIRS.push({ id, fg, bg });
+}
+export function contrastPairs(): { id: string; fg: string; bg: string }[] {
+  return PAIRS.slice();
+}
+
 export function registerText(id: string, x: number, y: number, w: number, h: number): void {
   registerRect({ id, kind: 'content', x, y, w, h, depth: 6 });
 }

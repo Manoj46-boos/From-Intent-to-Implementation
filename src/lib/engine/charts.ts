@@ -10,8 +10,9 @@ import { clamp, clamp01, easeOutExpo, easeOutCubic, hash01, stagger as staggerFn
 import {
   PALETTE, rgba, estateCard, cornerTicks, setFont, fitText, FONT_DISPLAY,
   FONT_UI, roundRect, TYPE_FLOOR, LABEL_FLOOR, CAPTION_ZONE_TOP, wrapText,
+  PANEL_INK, contrastRatio,
 } from './theme';
-import { registerText } from './collision';
+import { registerText, registerTextPair } from './collision';
 
 // ── the document plate (every chart sits on one) ────────────────────────────
 export interface PlateOpts {
@@ -53,10 +54,13 @@ export function documentPlate(
   }
   if (o.kicker) {
     setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
-    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.9);
+    // (gate 4) the kicker is text ON the document — the bronze panel ink,
+    // not the hardware gold (goldDeep on ivory lands ~2.9:1)
+    ctx.fillStyle = PANEL_INK.bronze;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(o.kicker.toUpperCase(), x + 40, y + 46);
+    registerTextPair('plate-kicker', PANEL_INK.bronze, PALETTE.panel);
     // the kicker rule
     ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
     ctx.lineWidth = 2;
@@ -72,6 +76,7 @@ export function documentPlate(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText(o.title, x + 40, y + 118);
+    registerTextPair('plate-title', PALETTE.ink, PALETTE.panel);
   }
   ctx.restore();
   return { x, y, w, h };
@@ -118,7 +123,9 @@ export function sourceDock(
   ctx.save();
   ctx.globalAlpha = alpha;
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
-  ctx.fillStyle = rgba(PALETTE.inkFaint, 0.9);
+  // (gate 4) the dock often sits ON the plate — the ink must clear 4.5:1
+  // on ivory (the old inkFaint landed ~4.0)
+  ctx.fillStyle = PALETTE.inkSoft;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   // one hairline tick marks the dock — the citation reads as filed, not floating
@@ -137,6 +144,7 @@ export function sourceDock(
     Math.min(ctx.measureText(text).width + 24, W - dockX - 20),
     30
   );
+  registerTextPair('source-dock', PALETTE.inkSoft, PALETTE.panel);
 }
 
 // ── Line chart ──────────────────────────────────────────────────────────────
@@ -319,6 +327,7 @@ export function barRow(
       : y + h / 2 + (i - (labelLines.length - 1) / 2) * labelSize * 0.72;
     ctx.fillText(ln, x, ly);
   });
+  registerTextPair('bar-label', PALETTE.ink, PALETTE.panel);
   // the track — reserved at the label column plus the 24px gutter, so
   // the bar can never paint its own label again
   const bx = x + lw + 24;
