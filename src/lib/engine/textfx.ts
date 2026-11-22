@@ -43,15 +43,18 @@ export function drawCaptions(
   const alpha = Math.min(enter, exit);
   const words = active.words;
   const maxW = W * CAPTION_MAX_W;
-  const SIZE = 40;
+  const SIZE = 36;
   setFont(ctx, FONT_UI, SIZE, 700);
   const spaceW = ctx.measureText(' ').width;
-  const rowH = SIZE * 1.42;
-  // ── the caption contract (3.5): TWO LINES MAXIMUM per pill. A sentence
-  // that wraps wider splits into sequential pill segments, each ≤2 rows,
-  // timed to its own words' windows — the karaoke runs across the
-  // handoff. The pill is layout, not overlay: ≤2 rows at 40px keeps its
-  // top edge ≈882, always inside the reserved band.
+  const rowH = SIZE * 1.36;
+  // ── the caption contract (3.5 + E5): TWO LINES MAXIMUM per pill. A
+  // sentence that wraps wider splits into sequential pill segments, each
+  // ≤2 rows, timed to its own words' windows — the karaoke runs across
+  // the handoff. (E5/C1) ONE LAW OWNS THE BOTTOM BAND: the pill is
+  // compacted (36px text, tight padding) and pinned to the frame's foot
+  // (bottom edge ≈1044, above the progress rail), so the caption band
+  // starts at ≈916 — the stage's ground line (0.80H) and every figure's
+  // feet clear it with real air. The pill is layout, not overlay.
   const segs: { rows: CaptionWord[][]; t0: number; t1: number }[] = [];
   {
     let cur: CaptionWord[] = [];
@@ -94,16 +97,16 @@ export function drawCaptions(
   const seg = segs.find((s) => tMs >= s.t0 && tMs <= s.t1 + 240) ?? segs[segs.length - 1];
   if (!seg || !seg.rows.length) return;
   const rows = seg.rows;
-  const pillW = Math.min(maxW, Math.max(...rows.map((r) => r.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (r.length - 1)))) + 72;
-  const pillH = rowH * rows.length + 40;
+  const pillW = Math.min(maxW, Math.max(...rows.map((r) => r.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (r.length - 1)))) + 64;
+  const pillH = rowH * rows.length + 30;
   const cx = W / 2;
-  const baseY = Math.min(H - pillH - 44, H - 120 - pillH * 0.5);
+  const baseY = H - pillH - 36; // (E5) pinned to the foot, under the stage ground
   const py = baseY + (1 - easeOutCubic(enter)) * 14;
   const px = cx - pillW / 2;
   ctx.save();
   ctx.globalAlpha = alpha;
   // the glass pill
-  ctx.fillStyle = rgba('#060B16', 0.72);
+  ctx.fillStyle = rgba('#060B16', 0.74);
   roundRect(ctx, px, py, pillW, pillH, 18);
   ctx.fill();
   // the gold cap hairline
@@ -118,7 +121,7 @@ export function drawCaptions(
   ctx.textAlign = 'left';
   const sc = scale;
   registerCaptionPill(px / sc, py / sc, pillW / sc, pillH / sc);
-  let ry = py + 20 + rowH * 0.5;
+  let ry = py + 15 + rowH * 0.5;
   for (const row of rows) {
     const rowW = row.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (row.length - 1);
     let rx = cx - rowW / 2;

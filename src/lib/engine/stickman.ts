@@ -463,12 +463,15 @@ export function poseAt(t: number, o: PoseOpts): Pose {
       rootY: pose.rootY - 2.4 * acc,
     };
   }
-  // the living idle: breath, blink, the slow weight shift
+  // the living idle: breath, blink, the slow weight shift.
+  // (D4) the old amplitudes — 1.7px breath, ±0.8° shift — were measured
+  // SUB-PERCEPTUAL: 60% of frames had no readable motion at all. The
+  // idle now sits above the perceptual floor while staying an idle.
   const breath = breatheAt(t);
-  pose.rootY += Math.sin((t / 3600) * Math.PI * 2) * 1.7;
-  pose.lean += Math.sin((t / 5200) * Math.PI * 2 + 1.2) * 0.8;
-  pose.shoulderDrop += Math.sin((t / 4400) * Math.PI * 2) * 1.1 * (breath - 0.5);
-  if (!speaking) pose.lean += Math.sin((t / 8600) * Math.PI * 2) * 1.2;
+  pose.rootY += Math.sin((t / 3600) * Math.PI * 2) * 4.2;
+  pose.lean += Math.sin((t / 5200) * Math.PI * 2 + 1.2) * 2.0;
+  pose.shoulderDrop += Math.sin((t / 4400) * Math.PI * 2) * 2.6 * (breath - 0.5);
+  if (!speaking) pose.lean += Math.sin((t / 8600) * Math.PI * 2) * 2.2;
   return pose;
 }
 

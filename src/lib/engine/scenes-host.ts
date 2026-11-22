@@ -15,12 +15,13 @@
 import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drift, wrapWords } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
-  paintBg, scenePlate, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
+  paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
 } from './theme';
 import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerFigureArea, scaleForFigureArea } from './composition';
 import { registerText } from './collision';
+import { speakerIsSecond } from './narration';
 import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 
@@ -33,8 +34,16 @@ const BLOCKS = [0.285, 0.345, 0.405];
 /** the block-to-block move: walk (or tween) the gap in this window (B3) */
 const BLOCK_MOVE_MS = 620;
 
+/** (C1/E5) THE BOTTOM-BAND LAW: the caption pill owns the band below
+ *  0.85H; the stage ground sits at 0.80H so every figure's feet and
+ *  shoes stay above the karaoke pill with real air. Every host-family
+ *  scene reads this one constant — no per-scene ground lines. */
+export function stageGroundY(H: number): number {
+  return H * 0.80;
+}
+
 function hostGroundY(H: number): number {
-  return H * 0.845;
+  return stageGroundY(H);
 }
 
 /** The host's rig scale: makes the figure own the host-family floor. */
@@ -171,9 +180,9 @@ export function hostScene(g: SceneCtx): void {
   const tx = W * 0.475;
   const tw = W * 0.44;
   ctx.save();
-  const inP = clamp01((t - 150) / 700);
+  const inP = 0.3 + 0.7 * clamp01((t - 150) / 700); // (C2) cut in WITH content
   ctx.globalAlpha = inP;
-  ctx.translate(0, (1 - easeOutExpo(inP)) * 22);
+  ctx.translate(0, (1 - easeOutExpo(clamp01((t - 150) / 700))) * 22);
   // the kicker chip
   chip(ctx, tx, H * 0.205, kicker, { tone: 'gold', size: 28 });
   // the headline — engraved serif, last line gold
@@ -233,7 +242,7 @@ export function duoCounselScene(g: SceneCtx): void {
   const s = g.s;
   const mode = (s.mode as string) ?? 'roles';
   const caption = (s.caption as string) ?? '';
-  const groundY = H * 0.86;
+  const groundY = stageGroundY(H); // (C1) above the caption band
   const talking = g.speaking;
 
   paintBg(ctx, W, H, t, g.chapterTone);
@@ -289,17 +298,29 @@ export function duoCounselScene(g: SceneCtx): void {
   const handoffDocX = lerp(W * 0.285 + 150, W * 0.62 - 150, handoffP);
   const handoffDocY = groundY - H * 0.30 - Math.sin(Math.PI * handoffP) * 18;
 
+  // ── (C5) the speaker cue — dialogue is STAGED, not laid out. The
+  // caption card grows a gold tail to the figure who owns the line, the
+  // speaker steps forward (rig ×1.035) under a stronger lamp, and the
+  // listener settles 4% darker. The floor alternates with the sentences
+  // (narration.speakerIsSecond), so the conversation breathes and the
+  // viewer always knows WHO is talking — the duo's most human beats stop
+  // being two cut-outs flanking a PowerPoint box.
+  const speaker2 = speakerIsSecond(g, mode);
+  const hostRig = HOST_RIG * (speaker2 ? 1.0 : 1.035);
+  const heirRigFinal = heirRig * (speaker2 ? 1.035 : 1.0);
+
   // the host — near, key-lit
-  subjectHalo(ctx, W * 0.30, H * 0.44, W * 0.2, 1);
-  drawStickmanV3(ctx, W * 0.285, groundY, HOST_RIG, t, {
+  subjectHalo(ctx, W * 0.30, H * 0.44, W * 0.2, speaker2 ? 0.8 : 1.25);
+  drawStickmanV3(ctx, W * 0.285, groundY, hostRig, t, {
     pose: poseHost,
-    talk: talking ? 1 : 0,
+    talk: talking && !speaker2 ? 1 : 0,
     wordTimes: g.gWordTimes,
     wordTexts: g.wordTexts,
     beatT: t,
     subject: true,
     figureTag: 'host',
     subjectGroup: 'duo',
+    alpha: speaker2 ? 0.9 : 1,
     prop: mode === 'defer' && t < 2400 ? 'document' : undefined,
     // (3.1) real blocking — in defer, the founder's hand CARRIES the
     // document across the table toward the heir
@@ -312,13 +333,14 @@ export function duoCounselScene(g: SceneCtx): void {
   // figure's blocking toward the host (except the leave walk-out), and
   // the head's look-at chain turns the face toward its own target.
   const heirPoseFinal = bWalk ? POSES.walkPose : poseB;
-  drawStickmanV3(ctx, bWalk ? bWalk.x : heirX, groundY, heirRig, t + 600, {
+  drawStickmanV3(ctx, bWalk ? bWalk.x : heirX, groundY, heirRigFinal, t + 600, {
     pose: heirPoseFinal,
     walkPhase: bWalk?.phase,
     variant: secondVariant,
     subject: true,
     figureTag: 'second',
     subjectGroup: 'duo',
+    alpha: speaker2 ? 1 : 0.9,
     shadow: 0.38,
     flip: mode !== 'leave' || bWalk === null,
     // (3.1) the hand-across: the heir RECEIVES the document as it arrives
@@ -331,6 +353,29 @@ export function duoCounselScene(g: SceneCtx): void {
         ? { x: handoffDocX - 30, y: handoffDocY - 50, w: 60, h: 100, hand: 'point' }
         : secondPoint,
   });
+  // ── (C5) the speaker's voice marks — three animated gold arcs by the
+  // active speaker's head: the film's own speech indicator, deterministic
+  // in t. Drawn AFTER the figures so they read over the halo.
+  if (!bWalk) {
+    const spX = speaker2 ? heirX : W * 0.285;
+    const headY = groundY - 234 * (speaker2 ? heirRigFinal : hostRig) * 0.885;
+    const marks = talking ? (t / 260) % 3 : -1;
+    ctx.save();
+    ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const on = marks >= 0 && i < 1 + Math.floor(marks);
+      ctx.globalAlpha = on ? 0.95 : 0.22;
+      ctx.lineWidth = 3.4;
+      const side = speaker2 ? -1 : 1;
+      const r0 = 12 + i * 11;
+      ctx.beginPath();
+      ctx.arc(spX + side * 34, headY - 6, r0, -0.7 * side + (side < 0 ? Math.PI : 0), (0.25 - i * 0.16) * side + (side < 0 ? Math.PI : 0), side < 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // (3.1) the hand-across document — slides from the founder's reach to
   // the heir's between the two figures, an arc on the table plane
   if (mode === 'defer' && t >= 2400) {
@@ -359,10 +404,10 @@ export function duoCounselScene(g: SceneCtx): void {
   }
 
   // the caption plate — (B13) TWO-LINE capacity with word-wrap. (A6) the
-  // plate moved to the TOP band and shrunk: the old geometry (y 162–367)
-  // parked the ivory card ON the host's head for the whole beat — a
-  // dialogue scene where you cannot see who speaks. The card now sits
-  // fully above both figures' heads with clear air.
+  // plate sits in the top band with clear air. (C5) the card now carries
+  // a SPEECH TAIL: a gold curved hairline from the card's foot to a
+  // chevron above the active speaker's head — the line is OWNED, not
+  // floating between two men like a layout textbox.
   if (caption) {
     ctx.save();
     const inP = clamp01((t - 350) / 600);
@@ -386,6 +431,34 @@ export function duoCounselScene(g: SceneCtx): void {
     });
     ctx.restore();
     registerText('duo-caption', cx - cw / 2, cy, cw, ch);
+    // the speech tail — toward the active speaker, easing to its seat
+    if (!bWalk) {
+      const tailP = easeOutCubic(clamp01((t - 500) / 500));
+      const spX = speaker2 ? heirX : W * 0.285;
+      const side = spX < cx ? -1 : 1;
+      const x0 = cx + side * cw * 0.18;
+      const y0 = cy + ch;
+      const spHeadY = groundY - 234 * (speaker2 ? heirRigFinal : hostRig) * 0.98;
+      const x1 = lerp(cx, spX + side * 60, tailP);
+      const y1 = lerp(y0 + 30, spHeadY - 26, tailP);
+      ctx.save();
+      ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(x0 + side * 40, y0 + (y1 - y0) * 0.5, x1, y1);
+      ctx.stroke();
+      // the chevron at the speaker's end
+      ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 + 12);
+      ctx.lineTo(x1 - 9 * side, y1);
+      ctx.lineTo(x1, y1 - 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
 }
 
@@ -426,7 +499,7 @@ export function reckoningScene(g: SceneCtx): void {
   // the host between them — the near hand PRESENTS the synthesis claim
   subjectHalo(ctx, W * 0.5, H * 0.5, W * 0.17, 1.1);
   const pose = poseAt(t, { gesture: 'openArms', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
-  drawStickmanV3(ctx, W * 0.5, H * 0.855, HOST_RIG, t, {
+  drawStickmanV3(ctx, W * 0.5, stageGroundY(H), HOST_RIG, t, {
     pose,
     talk: g.speaking ? 1 : 0,
     wordTimes: g.gWordTimes,
@@ -469,7 +542,11 @@ export function reckoningScene(g: SceneCtx): void {
 }
 
 /**
- * commentPrompt — the mid-roll debate plate.
+ * commentPrompt — (E3) the community moment is STAGED, not an
+ * afterthought: the Counselor WALKS IN and asks the question himself —
+ * the plate shifts left-of-center, grows a speech tail to the figure,
+ * and carries the stakes visual (the film's scoreline as a ledger row).
+ * Comment prompts convert when a CHARACTER asks.
  */
 export function commentPromptScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
@@ -479,14 +556,14 @@ export function commentPromptScene(g: SceneCtx): void {
   paintBg(ctx, W, H, t, g.chapterTone);
   // (gate 8) the debate plate breathes on the cadence clock
   cadencePulse(ctx, W, H, t, 43);
-  // the plate
+  // the plate — left-of-center, the figure owns the right third
   const inP = clamp01(t / 500);
   ctx.save();
   ctx.globalAlpha = inP;
-  const pw = W * 0.62;
-  const ph = H * 0.34;
-  const px = W / 2 - pw / 2;
-  const py = H * 0.20 + (1 - easeOutExpo(inP)) * 26;
+  const pw = W * 0.56;
+  const ph = H * 0.36;
+  const px = W * 0.29 - pw / 2;
+  const py = H * 0.185 + (1 - easeOutExpo(inP)) * 26;
   ctx.fillStyle = rgba('#0A1322', 0.9);
   roundRect(ctx, px, py, pw, ph, 20);
   ctx.fill();
@@ -495,13 +572,13 @@ export function commentPromptScene(g: SceneCtx): void {
   ctx.lineWidth = 3.4;
   roundRect(ctx, px + 1, py + 1, pw - 2, ph - 2, 20);
   ctx.stroke();
-  drawSeal(ctx, px + 76, py + ph * 0.28, 40, 1);
+  drawSeal(ctx, px + 76, py + ph * 0.26, 40, 1);
   setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 800);
   ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.98);
   ctx.letterSpacing = '4px';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('THE COMMENT DEBATE', px + 128, py + ph * 0.28);
+  ctx.fillText('THE COMMENT DEBATE', px + 128, py + ph * 0.26);
   ctx.letterSpacing = '0px';
   const size = fitText(ctx, prompt, pw - 130, FONT_DISPLAY, 52, 600);
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
@@ -511,22 +588,95 @@ export function commentPromptScene(g: SceneCtx): void {
   // "No names need / ed."
   const lines = wrapWords((w) => ctx.measureText(w).width, prompt, pw - 130, 2);
   lines.forEach((ln, i) => {
-    ctx.fillText(ln, px + 70, py + ph * (0.5 + (i - (lines.length - 1) / 2) * 0.24));
+    ctx.fillText(ln, px + 70, py + ph * (0.52 + (i - (lines.length - 1) / 2) * 0.24));
   });
+  // (E3) the stakes visual — the scoreline as a ledger row inside the plate
+  const stakesY = py + ph * 0.78;
+  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
+  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
+  ctx.fillText('THE ROCKEFELLERS  \u00b7  THE VANDERBILTS  \u00b7  YOUR FAMILY?', px + 70, stakesY);
   // the gold kicker rule — the plate's value accent (gate 7)
   ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.95);
   ctx.lineWidth = 3.2;
   ctx.beginPath();
-  ctx.moveTo(px + 70, py + ph * 0.80);
-  ctx.lineTo(px + 70 + 190, py + ph * 0.80);
+  ctx.moveTo(px + 70, py + ph * 0.90);
+  ctx.lineTo(px + 70 + 190, py + ph * 0.90);
   ctx.stroke();
   ctx.restore();
   registerText('comment-plate', px, py, pw, ph);
+
+  // (E3) the speech tail from the plate to the Counselor
+  const tailP = easeOutCubic(clamp01((t - 420) / 480));
+  const figX = W * 0.765;
+  const ground = stageGroundY(H);
+  const rig = 2.8;
+  const headY = ground - 234 * rig * 0.98;
+  ctx.save();
+  ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  const x0 = px + pw;
+  const y0 = py + ph * 0.30;
+  const x1 = lerp(x0 + 30, figX - 74, tailP);
+  const y1 = lerp(y0 + 40, headY + 20, tailP);
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 60, x1, y1);
+  ctx.stroke();
+  ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);
+  ctx.beginPath();
+  ctx.moveTo(x1 + 12, y1);
+  ctx.lineTo(x1, y1 - 9);
+  ctx.lineTo(x1, y1 + 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // (E3) the Counselor walks in and ASKS — the question lives in his
+  // mouth and his palm presents the plate
+  let fx = figX;
+  let walkPhase: number | undefined;
+  let landAt: number | undefined;
+  if (t < 950) {
+    const w = walkIn(W * 0.95, figX, t, 950);
+    fx = w.x;
+    walkPhase = w.phase;
+  } else if (t < 950 + 226) {
+    landAt = t - 950;
+  }
+  const pose = poseAt(t + 200, {
+    gesture: walkPhase !== undefined ? 'walkPose' : 'presentL',
+    speaking: g.speaking,
+    sentenceId: g.sentenceId,
+    prevSentenceId: g.prevSentenceId,
+    sentenceT: g.sentenceT,
+    wordTimes: g.gWordTimes,
+    pointBias: 'left',
+  });
+  subjectHalo(ctx, figX, ground - 234 * rig * 0.5, W * 0.15, 1.1);
+  drawStickmanV3(ctx, fx, ground, rig, t, {
+    pose,
+    talk: g.speaking ? 1 : 0,
+    wordTimes: g.gWordTimes,
+    wordTexts: g.wordTexts,
+    beatT: t,
+    subject: true,
+    figureTag: 'host',
+    shadow: 0.42,
+    walkPhase,
+    landAt,
+    pointAt: t > 950
+      ? { x: px + 60, y: py + ph * 0.42, w: pw - 140, h: ph * 0.42, hand: 'palm' as const }
+      : undefined,
+  });
   goldMotes(ctx, W, H, t, 0.6);
 }
 
 /**
- * endScreen — the closing plate: seal, next film, subscribe line.
+ * endScreen — (E2) the ONE conversion screen stops being the sparsest
+ * frame: the seal + the next-film plate are joined by a SUBSCRIBE ROW
+ * (solid gold plate + bell) and two WATCH-NEXT plates with play
+ * chevrons and duration chips — all on a real radial soft pool.
  */
 export function endScreenScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
@@ -536,26 +686,121 @@ export function endScreenScene(g: SceneCtx): void {
   paintBg(ctx, W, H, t, 'gold');
   // (gate 8) even the close plate breathes on the cadence clock
   cadencePulse(ctx, W, H, t, 7);
+  // (E2) the soft pool — a real radial falloff behind the composition
+  // (the old "pool" was a faint rectangular patch)
+  glowPool(ctx, W / 2, H * 0.40, W * 0.34, PALETTE.key, 0.20);
+  glowPool(ctx, W / 2, H * 0.42, W * 0.18, '#FFEFC9', 0.12);
   const inP = clamp01(t / 700);
   ctx.save();
   ctx.globalAlpha = inP;
-  const cy = H * 0.42;
-  drawSeal(ctx, W / 2, cy - H * 0.17, H * 0.115, 1);
+  const cy = H * 0.40;
+  drawSeal(ctx, W / 2, cy - H * 0.185, H * 0.105, 1);
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.letterSpacing = '6px';
-  ctx.fillText(g.channelName.toUpperCase(), W / 2, cy + 14);
+  ctx.fillText(g.channelName.toUpperCase(), W / 2, cy + 10);
   ctx.letterSpacing = '0px';
   const size = fitText(ctx, nextTitle, W * 0.56, FONT_DISPLAY, 58, 600);
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR + 4), 600);
   ctx.fillStyle = PALETTE.ivory;
-  ctx.fillText(nextTitle, W / 2, cy + H * 0.11);
-  drawRule(ctx, W / 2, cy + H * 0.155, W * 0.14, 0.8);
+  ctx.fillText(nextTitle, W / 2, cy + H * 0.095);
+  drawRule(ctx, W / 2, cy + H * 0.14, W * 0.14, 0.8);
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
-  ctx.fillText('Sources for every figure are in the description \u2014 check my footnotes.', W / 2, cy + H * 0.19);
+  ctx.fillText('Sources for every figure are in the description \u2014 check my footnotes.', W / 2, cy + H * 0.175);
   ctx.restore();
+
+  // (E2) the watch-next plates — two dark-glass cards with play chevrons
+  const wn = [
+    { title: 'The Trust Nobody Audits', tag: 'EPISODE 6 \u00b7 THE AUDIT TRAIL', dur: '18:40' },
+    { title: 'The Inheritance Trap', tag: 'EPISODE 4 \u00b7 THE CASE FILES', dur: '24:12' },
+  ];
+  const wnW = W * 0.255;
+  const wnH = H * 0.155;
+  const wnY = H * 0.635;
+  wn.forEach((n, i) => {
+    const pop = clamp01((t - 400 - i * 180) / 500);
+    const cx = W * (i === 0 ? 0.385 : 0.615);
+    const px = cx - wnW / 2;
+    const py = wnY + (1 - easeOutExpo(pop)) * 20;
+    ctx.save();
+    ctx.globalAlpha = pop;
+    ctx.fillStyle = rgba('#0A1322', 0.9);
+    roundRect(ctx, px, py, wnW, wnH, 14);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.75);
+    ctx.lineWidth = 2;
+    roundRect(ctx, px + 1, py + 1, wnW - 2, wnH - 2, 14);
+    ctx.stroke();
+    // the play chevron — the watch-next affordance
+    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95);
+    ctx.beginPath();
+    const chx = px + 44;
+    const chy = py + wnH * 0.42;
+    ctx.moveTo(chx - 12, chy - 15);
+    ctx.lineTo(chx + 16, chy);
+    ctx.lineTo(chx - 12, chy + 15);
+    ctx.closePath();
+    ctx.fill();
+    setFont(ctx, FONT_UI, Math.max(17, LABEL_FLOOR - 12), 800);
+    ctx.fillStyle = rgba(PALETTE.gold, 0.92);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(n.tag, px + 74, py + wnH * 0.30);
+    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 8), 700);
+    ctx.fillStyle = PALETTE.ivory;
+    ctx.fillText(n.title, px + 74, py + wnH * 0.58, wnW - 92);
+    // the duration chip
+    setFont(ctx, FONT_UI, Math.max(15, LABEL_FLOOR - 15), 700);
+    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
+    ctx.fillText(n.dur, px + 74, py + wnH * 0.82);
+    ctx.restore();
+    registerText(`watch-next-${i}`, px, py, wnW, wnH);
+  });
+
+  // (E2) the subscribe row — the conversion ask, in hardware gold
+  const subP = clamp01((t - 700) / 500);
+  ctx.save();
+  ctx.globalAlpha = subP;
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
+  const label = 'SUBSCRIBE \u00b7 NEW FILMS EVERY TUESDAY';
+  const lw = ctx.measureText(label).width;
+  const bw = lw + 150;
+  const bx = W / 2 - bw / 2;
+  const by = H * 0.845;
+  const bh = 58;
+  ctx.fillStyle = rgba(PALETTE.gold, 0.96);
+  roundRect(ctx, bx, by, bw, bh, bh / 2);
+  ctx.fill();
+  ctx.strokeStyle = rgba(PALETTE.goldDeep, 0.9);
+  ctx.lineWidth = 1.6;
+  roundRect(ctx, bx + 0.8, by + 0.8, bw - 1.6, bh - 1.6, bh / 2 - 0.8);
+  ctx.stroke();
+  // the bell — one arc + clapper, breathing with the gold
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.95);
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  const bellX = bx + 44;
+  const bellY = by + bh / 2 + Math.sin(t / 700) * 2.2;
+  ctx.beginPath();
+  ctx.arc(bellX, bellY, 9, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.moveTo(bellX - 10, bellY + 4);
+  ctx.quadraticCurveTo(bellX, bellY - 14, bellX + 10, bellY + 4);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(bellX, bellY + 8, 2.6, 0, Math.PI * 2);
+  ctx.fillStyle = rgba(PALETTE.ink, 0.95);
+  ctx.fill();
+  ctx.fillStyle = PALETTE.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '2px';
+  ctx.fillText(label, bx + 72, by + bh / 2 + 1);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+  registerText('subscribe-row', bx, by, bw, bh);
+
   goldMotes(ctx, W, H, t, 1.1);
 }

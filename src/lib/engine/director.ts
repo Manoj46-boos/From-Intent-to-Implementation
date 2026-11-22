@@ -100,11 +100,27 @@ function groupAt(groups: Group[], tMs: number): Group | null {
 }
 
 /**
+ * revealPush — (D5) the cut-in envelope for one sentence onset: a fast
+ * 260ms rise to +4.2% (the camera "steps to the new evidence"), then a
+ * slow 900ms settle back to the base dolly. Pure in (gt, onset).
+ */
+function revealPush(gt: number, onset: number): number {
+  const age = gt - onset;
+  if (age < 0) return 0;
+  if (age < 260) return easeOutCubic(clamp01(age / 260));
+  if (age < 1160) return 1 - easeOutCubic(clamp01((age - 260) / 900));
+  return 0;
+}
+
+/**
  * cameraFor — the estate's camera language. No spring zooms, no pumps:
- * SLOW DOLLIES. Each scene group gets one move, keyed to the group's
- * family: host beats breathe (±14px drift + a 1.5% breath), data beats
- * hold still with a slow push-in, statement beats lock with a letterbox
- * register. The last group of the film pulls out.
+ * SLOW DOLLIES — and (D5) the camera now EDITS: every sentence onset in
+ * the group fires a cut-in (a 4.2% rise with a fast attack and a slow
+ * settle), so reveals and new evidence get a shot change instead of a
+ * static slide. Host beats breathe (±14px drift + a 1.4% breath + a
+ * 1.6% push on onsets), data beats carry a real 6% dolly spread plus
+ * the onset pushes, statement beats push 2.6% on onsets. The last
+ * group of the film pulls out.
  */
 function cameraFor(
   ctx: CanvasRenderingContext2D,
@@ -113,10 +129,17 @@ function cameraFor(
   sceneType: string,
   chapter: number,
   groupIdx: number,
-  isLast: boolean
+  isLast: boolean,
+  onsets: number[] = []
 ): void {
   const p = clamp01(gt / Math.max(1, groupDur));
   const h = hash01(groupIdx * 17.3 + chapter);
+  // the strongest live cut-in — one push at a time, the latest onset wins
+  let push = 0;
+  for (const o of onsets) {
+    const a = revealPush(gt, o);
+    if (a > push) push = a;
+  }
   ctx.save();
   if (isLast) {
     // the pull-out
@@ -126,22 +149,24 @@ function cameraFor(
     ctx.translate(-960, -540);
     ctx.translate(drift(gt, 3) * 6, drift(gt, 9) * 6);
   } else if (sceneType === 'bigText' || sceneType === 'stampCard' || sceneType === 'quoteCard' || sceneType === 'auditCard') {
-    // the statement lock — a hold with a whisper of drift
-    const s = 1.015;
+    // the statement lock — a hold that PUSHES on each spoken line
+    const s = 1.015 + push * 0.026;
     ctx.translate(960, 540);
     ctx.scale(s, s);
     ctx.translate(-960, -540);
     ctx.translate(drift(gt, groupIdx) * 5, drift(gt, groupIdx + 40) * 5);
   } else if (familyOf(sceneType) === 'host') {
     // the host breathe — the slow lamplight drift + the 1.4% breath
-    const breath = 1 + Math.sin((gt / 7000) * Math.PI * 2) * 0.007;
+    // + (D5) a 1.6% cut-in on the sentence onsets
+    const breath = 1 + Math.sin((gt / 7000) * Math.PI * 2) * 0.007 + push * 0.016;
     ctx.translate(960, 540);
     ctx.scale(breath, breath);
     ctx.translate(-960, -540);
     ctx.translate(Math.sin((gt / 9000) * Math.PI * 2 + h * 6) * 15, Math.cos((gt / 11000) * Math.PI * 2) * 11);
   } else {
-    // the data push — one slow 2.2% dolly-in across the group
-    const s = 1 + 0.022 * easeOutCubic(p);
+    // the data push — (D5) a real 6% dolly spread across the group (the
+    // old 2.2% was measured imperceptible) + the onset cut-ins
+    const s = 1 + 0.06 * easeOutCubic(p) + push * 0.042;
     const dx = Math.sin((gt / 10000) * Math.PI * 2 + h * 9) * 9;
     ctx.translate(960 + dx, 540);
     ctx.scale(s, s);
@@ -259,9 +284,16 @@ export function drawFrame(
   ctx.save();
   ctx.scale(sx, sy);
 
-  // the camera
+  // the camera — (D5) the group's sentence onsets are its cut list
   const isLastGroup = groups.indexOf(group) === groups.length - 1;
-  cameraFor(ctx, gt, groupDur, sceneType, chapterIdx, groups.indexOf(group), isLastGroup);
+  const groupOnsets: number[] = [];
+  for (const bi of group.beatIdxs) {
+    const gb = tl.beats[bi];
+    if (gb && t >= gb.startMs - 60) {
+      for (const gs of gb.sentences) groupOnsets.push(gs.startMs - group.startMs);
+    }
+  }
+  cameraFor(ctx, gt, groupDur, sceneType, chapterIdx, groups.indexOf(group), isLastGroup, groupOnsets);
 
   // the cut punch — 1.5% strike right after each hard cut (statements 3%)
   const punchAmp = sceneType === 'bigText' || sceneType === 'stampCard' ? 0.032 : 0.015;
@@ -294,6 +326,7 @@ export function drawFrame(
     prevSentenceId: prevActLineId,
     sentenceT: act ? t - act.startMs : undefined,
     sentenceDurMs: act ? act.audioDurMs : undefined,
+    sentenceOnsets: beat.sentences.map((sn) => sn.startMs - beat.startMs),
     channelName: opts.channelName ?? 'The Estate Ledger',
     nextVideoTitle: opts.nextVideoTitle ?? '',
     chapterIdx,

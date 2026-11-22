@@ -35,6 +35,8 @@ export interface SceneCtx {
   prevSentenceId?: string;
   sentenceT?: number;
   sentenceDurMs?: number;
+  /** (D3) this beat's sentence onsets, beat-local ms — the staging clock */
+  sentenceOnsets?: number[];
   channelName: string;
   nextVideoTitle: string;
   /** the beat's chapter index */

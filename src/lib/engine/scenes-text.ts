@@ -18,6 +18,8 @@ import { deskPresenter, statementSeal } from './scenes-cast';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 import { subjectHalo } from './effects';
+import { stageGroundY } from './scenes-host';
+import { narratedReveal, activeRow } from './narration';
 
 // ── bigText — the display statement ─────────────────────────────────────────
 // (B17/B19) the old cut held 10–20s on two lines of text in an empty room
@@ -41,7 +43,7 @@ export function bigTextScene(g: SceneCtx): void {
   const kicker = (s.kicker as string) ?? null;
   const textCx = W * 0.42;
   ctx.save();
-  const inP = clamp01(t / 700);
+  const inP = 0.35 + 0.65 * clamp01(t / 700); // (C2) the pivot cuts in WITH its line
   ctx.globalAlpha = inP;
   const cy = H * 0.47 + (1 - easeOutExpo(inP)) * 30;
   // the kicker
@@ -88,7 +90,7 @@ export function bigTextScene(g: SceneCtx): void {
   const seal = statementSeal(g, W * 0.80, H * 0.30, 74);
   {
     const rig = 2.5;
-    const ground = H * 0.875;
+    const ground = stageGroundY(H); // (C1)
     const standX = W * 0.85;
     let fx = standX;
     let walkPhase: number | undefined;
@@ -142,10 +144,10 @@ export function quoteCardScene(g: SceneCtx): void {
   const plateH = H * 0.44;
   const px = W * 0.21;
   const py = H * 0.24;
-  const inP = clamp01(t / 600);
+  const inP = 0.4 + 0.6 * clamp01(t / 600); // (C2) the plate cuts in seated
   ctx.save();
   ctx.globalAlpha = inP;
-  ctx.translate(0, (1 - easeOutExpo(inP)) * 24);
+  ctx.translate(0, (1 - easeOutExpo(clamp01(t / 600))) * 24);
   // the plate — dark glass with gold frame
   ctx.fillStyle = rgba('#0A1322', 0.9);
   roundRect(ctx, px, py, plateW, plateH, 18);
@@ -202,12 +204,22 @@ export function stampCardScene(g: SceneCtx): void {
   const stampAt = 350;
   const age = t - stampAt;
   const inP = clamp01(t / 400);
-  // the dark moment — the frame holds its breath
-  ctx.fillStyle = rgba('#04070E', 0.25 * inP);
+  // the dark moment — the frame holds its breath (C2: the veil thins so
+  // the opening frame keeps the room + the rule, not a black plate)
+  ctx.fillStyle = rgba('#04070E', 0.14 * inP);
   ctx.fillRect(0, 0, W, H);
   // (gate 7) the gold kicker rule — the frame's value accent survives the
   // dark beat (the composition law: one gold mass in every frame)
   drawRule(ctx, W / 2, H * 0.175, W * 0.16, 0.75);
+  // (C2) the verdict's OWN sub-line is on the frame from t=0 — the
+  // opening of the beat is never an empty navy plate with a caption
+  if (sub) {
+    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
+    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(sub, W / 2, H * 0.60);
+  }
   if (age > 0) {
     sealRing(ctx, W / 2, H * 0.46, W * 0.13, age);
     const pop = easeOutExpo(clamp01(age / 340));
@@ -243,7 +255,6 @@ export function stampCardScene(g: SceneCtx): void {
     }
   }
 }
-
 // ── auditCard — the five-question audit (the save artifact) ─────────────────
 // (B12) The card was rebuilt: the old geometry (card bottom at 89% of
 // frame height, the verdict banner at y≈926) put the film's whole verdict
@@ -299,18 +310,34 @@ export function auditCardScene(g: SceneCtx): void {
   ctx.moveTo(px + 40, py + 126);
   ctx.lineTo(px + cardW - 40, py + 126);
   ctx.stroke();
-  // the five questions — numbered, one per row, the verdict mode tints
+  // the five questions — numbered, one per row. (D3) the rows reveal ON
+  // THE NARRATION: question i pops when the VO reaches it, not in the
+  // first second. (D1/D4) the hold-variety stepper: ONE question is the
+  // active row (gold edge + lift) and the active index advances with the
+  // sentences — a 62s hold now changes state every few seconds.
   const rowH = (cardH - 152) / questions.length;
   const verdict = mode === 'verdict';
+  const actQ = activeRow(g, questions.length);
   questions.forEach((q, i) => {
-    const pop = mode === 'intro' && i > 0 ? 0 : clamp01((t - 300 - i * 420) / 500);
+    const pop = mode === 'intro' && i > 0 ? 0 : narratedReveal(g, i, questions.length);
     if (pop <= 0) return;
-    const ry = py + 136 + i * rowH;
+    const isActive = mode !== 'intro' && i === actQ;
+    const ry = py + 136 + i * rowH - (isActive ? 4 : 0);
     ctx.save();
     ctx.globalAlpha = inP * pop;
+    if (isActive) {
+      // the active row's gold edge — the hold's staged change
+      ctx.fillStyle = rgba(PALETTE.gold, 0.12);
+      roundRect(ctx, px + 26, ry - 6, cardW - 52, rowH - 6, 10);
+      ctx.fill();
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
+      ctx.lineWidth = 1.6;
+      roundRect(ctx, px + 26, ry - 6, cardW - 52, rowH - 6, 10);
+      ctx.stroke();
+    }
     // the numeral — gold display
     setFont(ctx, FONT_DISPLAY, Math.max(40, rowH * 0.42), 700);
-    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.9);
+    ctx.fillStyle = rgba(PALETTE.goldDeep, isActive ? 1 : 0.9);
     ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), px + 44, ry + rowH * 0.34);
     // the kicker
@@ -367,7 +394,7 @@ export function auditCardScene(g: SceneCtx): void {
   // enumeration, then on the save beat HANDS the artifact toward camera.
   {
     const rig = 2.5;
-    const ground = H * 0.85;
+    const ground = stageGroundY(H); // (C1) above the caption band
     const standX = px + cardW + 96;
     let fx = standX;
     let walkPhase: number | undefined;
@@ -382,7 +409,7 @@ export function auditCardScene(g: SceneCtx): void {
     // how many questions have popped — the count glyph tracks the VO
     let popped = 0;
     for (let i = 0; i < questions.length; i++) {
-      if (t > 300 + i * 420 + 260) popped++;
+      if (narratedReveal(g, i, questions.length) > 0.4) popped++;
     }
     const counting = mode !== 'intro' && popped > 0;
     const saveBeat = verdict && t > 1900;

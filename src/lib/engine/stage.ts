@@ -18,7 +18,11 @@ import { rgba, PALETTE } from './theme';
 import { hash01 } from './easing';
 import { frameContext, type FrameFamily } from './composition';
 
-/** per-family stage tuning */
+/** per-family stage tuning — (C4) the room architecture was painted at
+ *  alpha 0.06–0.14 and measured INVISIBLE at 480p mobile bitrate: the
+ *  "estate study" shipped as a void with floating cards. The colonnade,
+ *  the floor sheen and the perspective lines now sit in the perceptible
+ *  band while staying large-area, low-contrast structure. */
 const STAGE_TABLE: Record<FrameFamily, {
   horizonY: number;      // fraction of H where the floor begins
   panels: number;        // wall panel count (the colonnade)
@@ -26,15 +30,15 @@ const STAGE_TABLE: Record<FrameFamily, {
   floorAlpha: number;    // desk surface sheen
   floorLines: number;    // perspective lines on the floor
 }> = {
-  host:      { horizonY: 0.68, panels: 4, panelAlpha: 0.10, floorAlpha: 0.14, floorLines: 4 },
-  data:      { horizonY: 0.70, panels: 3, panelAlpha: 0.07, floorAlpha: 0.10, floorLines: 3 },
-  statement: { horizonY: 0.72, panels: 2, panelAlpha: 0.06, floorAlpha: 0.09, floorLines: 2 },
+  host:      { horizonY: 0.68, panels: 4, panelAlpha: 0.30, floorAlpha: 0.40, floorLines: 4 },
+  data:      { horizonY: 0.70, panels: 3, panelAlpha: 0.24, floorAlpha: 0.32, floorLines: 3 },
+  statement: { horizonY: 0.72, panels: 2, panelAlpha: 0.20, floorAlpha: 0.28, floorLines: 2 },
 };
 
 const STAGE_SCENE_OVERRIDES: Record<string, Partial<{ floorLines: number; floorAlpha: number; horizonY: number }>> = {
-  treeCollapse: { floorLines: 0, floorAlpha: 0.05 },
+  treeCollapse: { floorLines: 0, floorAlpha: 0.12 },
   wealthRiver: { floorLines: 2 },
-  h51lock: { floorLines: 0, floorAlpha: 0.04 },
+  h51lock: { floorLines: 0, floorAlpha: 0.10 },
 };
 
 export function drawStageWorld(
@@ -67,14 +71,15 @@ export function drawStageWorld(
   // the horizon crest — a soft 16px band (a plane, never a hard line)
   g = ctx.createLinearGradient(0, horizonY - H * 0.014, 0, horizonY + H * 0.004);
   g.addColorStop(0, rgba(PALETTE.gold, 0));
-  g.addColorStop(0.6, rgba(PALETTE.gold, 0.05));
+  g.addColorStop(0.6, rgba(PALETTE.gold, 0.14));
   g.addColorStop(1, rgba(PALETTE.gold, 0));
   ctx.fillStyle = g;
   ctx.fillRect(0, horizonY - H * 0.014, W, H * 0.018);
 
   // perspective floor lines converging to the vanishing point
+  // (C4) 0.055 alpha was invisible — the floor read as empty black
   const vpx = W * 0.5;
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.055);
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.17);
   ctx.lineWidth = Math.max(6, W * 0.004);
   for (let i = 0; i < st.floorLines; i++) {
     const spread = 0.24 + hash01(i * 7.3 + 11) * 0.92;
@@ -118,11 +123,11 @@ export function drawStageWorld(
   // ── 3. THE DESK EDGE — the foreground rail the camera looks over ──────
   g = ctx.createLinearGradient(0, H - H * 0.085, 0, H);
   g.addColorStop(0, rgba('#04070E', 0));
-  g.addColorStop(1, rgba('#04070E', 0.5));
+  g.addColorStop(1, rgba('#04070E', 0.4));
   ctx.fillStyle = g;
   ctx.fillRect(0, H - H * 0.085, W, H * 0.085);
-  // the edge's gold trim — one whisper line
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.07);
+  // the edge's gold trim — one whisper line (C4: visible on the desk plane)
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.20);
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(0, H - H * 0.082);

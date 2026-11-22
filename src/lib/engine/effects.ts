@@ -139,7 +139,8 @@ export function lightSweep(
   const p = clamp01(age / 1100);
   const bladeP = easeInOutCubic(p);
   const cx = x - w * 0.25 + (w * 1.5) * bladeP;
-  const alpha = Math.sin(Math.PI * p) * 0.30 * strength;
+  // (D4) the sweep is the film's signature state change — visible band
+  const alpha = Math.sin(Math.PI * p) * 0.42 * strength;
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   const g = ctx.createLinearGradient(cx - w * 0.22, y, cx + w * 0.22, y + h);
@@ -166,7 +167,9 @@ export function lampBloom(
   if (age < 0 || age > 900) return;
   const p = easeOutExpo(clamp01(age / 900));
   const fade = 1 - p * 0.35;
-  glowPool(ctx, cx, cy, r * (0.6 + 0.5 * p), PALETTE.key, 0.10 * strength * fade);
+  // (D4) the old 0.10 peak was measured sub-perceptual — the film's one
+  // scheduled state change has to be SEEN on a phone. 0.30 peak.
+  glowPool(ctx, cx, cy, r * (0.6 + 0.5 * p), PALETTE.key, 0.30 * strength * fade);
 }
 
 /**
@@ -180,8 +183,9 @@ export function subjectHalo(
   r: number,
   strength = 1
 ): void {
-  glowPool(ctx, cx, cy, r, PALETTE.key, 0.085 * strength);
-  glowPool(ctx, cx, cy - r * 0.34, r * 0.5, '#FFEFC9', 0.05 * strength);
+  // (C3) the presenter's stage light rises into the perceptible band
+  glowPool(ctx, cx, cy, r, PALETTE.key, 0.17 * strength);
+  glowPool(ctx, cx, cy - r * 0.34, r * 0.5, '#FFEFC9', 0.10 * strength);
 }
 
 // ── The estate seal ring ────────────────────────────────────────────────────
@@ -367,7 +371,7 @@ export function goldMotes(
     const y = (H + 40) - (((t / 1000) * speed + hash01(seed + 3) * H) % (H + 80));
     const r = 1.4 + hash01(seed + 4) * 2.6;
     const tw = 0.5 + 0.5 * Math.sin(t / (900 + hash01(seed + 5) * 700) + i * 1.7);
-    ctx.fillStyle = rgba(PALETTE.key, (0.05 + 0.10 * tw) * strength);
+    ctx.fillStyle = rgba(PALETTE.key, (0.09 + 0.16 * tw) * strength);
     ctx.beginPath();
     ctx.arc(x0 + xWobble, y, r, 0, Math.PI * 2);
     ctx.fill();

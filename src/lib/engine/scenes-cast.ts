@@ -64,7 +64,8 @@ export function presenterStage(
 ): { x: number; groundY: number; rig: number } {
   return {
     x: side === 'left' ? W * 0.115 : W * 0.845,
-    groundY: H * 0.845,
+    // (C1/E5) the shared ground law — 0.80H, above the caption band
+    groundY: H * 0.80,
     rig: 2.7,
   };
 }

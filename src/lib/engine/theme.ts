@@ -64,11 +64,13 @@ export interface Palette {
 
 export const PALETTE: Palette = {
   // the walls — a NAVY register, three stops, deliberately not black:
-  // at its darkest the foot is #0A1220, and the key pool lifts the
-  // reading zone to ~#16263F. Warm-lit dusk, never a void.
-  bgTop: '#0C1830',
-  bgMid: '#0F2038',
-  bgFoot: '#0A1424',
+  // at its darkest the foot is #0C1828, and the key pool lifts the
+  // reading zone to ~#1B2C46. Warm-lit dusk, never a void. (C3: the old
+  // stops crushed to mud at 480p mobile bitrate — lifted one step so
+  // the register survives compression while staying midnight.)
+  bgTop: '#0E1B34',
+  bgMid: '#13273F',
+  bgFoot: '#0C1828',
   // the lights — a warm lamp key (upper-left, where the host stands) and
   // a cooler window counter-pool (lower-right). These two pools are the
   // difference between "dark" and "evening".
@@ -573,8 +575,9 @@ export function deskPlate(
   ctx.arc(W * 0.05, y0, 3.2, 0, Math.PI * 2);
   ctx.arc(W * 0.95, y0, 3.2, 0, Math.PI * 2);
   ctx.fill();
-  // the tone's accent pool — light from the data side
-  glowPool(ctx, W * 0.82, y0 + H * 0.16, W * 0.42, main, 0.05 * strength);
+  // the tone's accent pool — light from the data side (C3: lifted into
+  // the perceptible band)
+  glowPool(ctx, W * 0.82, y0 + H * 0.16, W * 0.42, main, 0.14 * strength);
   ctx.restore();
 }
 
@@ -599,12 +602,14 @@ export function scenePlate(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   // the wall object — the family's framed piece, right flank
+  // (C4) the furniture was painted at alpha 0.14/0.34 — invisible. The
+  // room's architecture must be ON the screen at mobile bitrate.
   const wx = W * 0.845, wy = H * 0.20, ww = W * 0.10, wh = H * 0.24;
-  const frameInk = rgba(PALETTE.ivory, 0.14);
+  const frameInk = rgba(PALETTE.ivory, 0.26);
   ctx.fillStyle = rgba(PALETTE.bgMid, 0.55);
   roundRect(ctx, wx, wy, ww, wh, 6);
   ctx.fill();
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.34);
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
   ctx.lineWidth = 2.4;
   roundRect(ctx, wx, wy, ww, wh, 6);
   ctx.stroke();
@@ -730,12 +735,15 @@ export function paintBg(
   ctx.fillStyle = g;
   ctx.fillRect(-96, -96, W + 192, H + 192);
 
-  // 2. the key lamp — warm, upper-left, breathing slowly
+  // 2. the key lamp — warm, upper-left, breathing slowly.
+  // (C3) the old 0.075 alpha was measured invisible at 480p mobile
+  // bitrate — the warm register the design promised was not on screen.
+  // The pools now sit in the perceptible band: the key reads as LAMPLIGHT.
   const breathe = 0.5 + 0.5 * Math.sin(t / 9000);
-  glowPool(ctx, W * 0.24 + drift(t, 1) * 8, H * 0.14, W * 0.52, PALETTE.key, 0.075 + 0.012 * breathe);
+  glowPool(ctx, W * 0.24 + drift(t, 1) * 8, H * 0.14, W * 0.52, PALETTE.key, 0.30 + 0.05 * breathe);
 
   // 3. the counter window — cool, lower-right
-  glowPool(ctx, W * 0.85, H * 0.80, W * 0.40, PALETTE.counter, 0.055 + 0.01 * (1 - breathe));
+  glowPool(ctx, W * 0.85, H * 0.80, W * 0.40, PALETTE.counter, 0.16 + 0.03 * (1 - breathe));
 
   // 4. the chapter wash — the color journey (each chapter tints its own
   // room; the wash rises into the perceptible band)
@@ -752,8 +760,8 @@ export function paintBg(
     8: PALETTE.key,
   };
   const washColor = tint[washChapter] ?? washMain;
-  glowPool(ctx, W * 0.72, H * 0.28 + drift(t, 2) * 20, W * 0.44, washColor, 0.075);
-  glowPool(ctx, W * 0.12, H * 0.88, W * 0.32, washColor, 0.045);
+  glowPool(ctx, W * 0.72, H * 0.28 + drift(t, 2) * 20, W * 0.44, washColor, 0.16);
+  glowPool(ctx, W * 0.12, H * 0.88, W * 0.32, washColor, 0.11);
 
   // 5. the stage world
   drawStageWorld(ctx, W, H, t);
@@ -775,14 +783,14 @@ export function drawRoomRail(
   if (!family) return;
   ctx.save();
   const y = H * 0.052;
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.20);
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.34);
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(W * 0.17, y);
   ctx.lineTo(W * 0.86, y);
   ctx.stroke();
   // the rail's end rosettes
-  ctx.fillStyle = rgba(PALETTE.gold, 0.4);
+  ctx.fillStyle = rgba(PALETTE.gold, 0.55);
   ctx.beginPath();
   ctx.arc(W * 0.17, y, 3, 0, Math.PI * 2);
   ctx.arc(W * 0.86, y, 3, 0, Math.PI * 2);
@@ -808,8 +816,8 @@ export function drawChapterRoom(
   const hy = H * 0.66;
   const fy = H * 0.80;
   const g = ctx.createLinearGradient(0, hy, 0, fy);
-  g.addColorStop(0, rgba(PALETTE.ivory, 0.028));
-  g.addColorStop(1, rgba(PALETTE.ivory, 0.055));
+  g.addColorStop(0, rgba(PALETTE.ivory, 0.07));
+  g.addColorStop(1, rgba(PALETTE.ivory, 0.13));
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.moveTo(W * 0.02, fy);
@@ -819,13 +827,13 @@ export function drawChapterRoom(
   ctx.closePath();
   ctx.fill();
   // the desk's front edge — one gold hairline with a soft end glow
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.30);
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(W * 0.02, fy);
   ctx.lineTo(W * 0.98, fy);
   ctx.stroke();
-  glowPool(ctx, W * 0.5, fy, W * 0.24, PALETTE.key, 0.05);
+  glowPool(ctx, W * 0.5, fy, W * 0.24, PALETTE.key, 0.14);
   ctx.restore();
 }
 
@@ -926,8 +934,8 @@ export function vignette(
     W * 0.5, H * 0.5, Math.max(W, H) * 0.74
   );
   g.addColorStop(0, 'rgba(0,0,0,0)');
-  g.addColorStop(0.72, rgba('#04070D', 0.16 * strength));
-  g.addColorStop(1, rgba('#030509', 0.44 * strength));
+  g.addColorStop(0.72, rgba('#04070D', 0.10 * strength));
+  g.addColorStop(1, rgba('#030509', 0.33 * strength));
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
   ctx.restore();

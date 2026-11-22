@@ -19,6 +19,8 @@ import { documentPlate, sourceTag, sourceDock, lineChart, barRow, dotGrid, pieCh
 import { drawStamp } from './textfx';
 import { registerText, registerTextPair } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
+import { stageGroundY } from './scenes-host';
+import { narratedReveal, activeRow } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 
@@ -145,7 +147,9 @@ export function portraitWallScene(g: SceneCtx): void {
   for (let i = 0; i < frameN; i++) {
     const fw = W * spans[i % spans.length];
     const fh = fw * 1.28;
-    const pop = staggerFn(t, i, 170, 800);
+    // (E4/C2) the wall hangs 500ms ahead of the beat — frame 0 opens on
+    // a partly hung salon, not a flat navy field
+    const pop = staggerFn(t + 500, i, 170, 800);
     const frameCx = fx + fw / 2;
     // (B21) the dim starts AT THE FIGURE'S HAND and sweeps outward across
     // the wall — the portraits answer him, the room doesn't just fade
@@ -182,7 +186,7 @@ export function portraitWallScene(g: SceneCtx): void {
   // the fortune meter — the dynasty's number, and its dimming
   const year = phase === 'legacy' ? 1973 : 1877;
   const money = phase === 'dim' ? 'DILUTED' : phase === 'legacy' ? 'NO SYSTEM' : '$100M';
-  const inP = clamp01((t - 700) / 700);
+  const inP = 0.3 + 0.7 * clamp01((t - 450) / 700); // (C2/E4) seated from the cut
   ctx.save();
   ctx.globalAlpha = inP;
   const mw = W * 0.30;
@@ -191,11 +195,15 @@ export function portraitWallScene(g: SceneCtx): void {
   const my = H * 0.56;
   estateCard(ctx, mx, my, mw, mh, { tone: phase === 'dim' ? 'fail' : 'gold', shadow: 0.5 });
   setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 6), 800);
-  ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
+  // (C7) the kicker's ink: goldDeep on ivory measured 2.99:1 — below the
+  // film's own 4.5:1 gate, on the flagship card, in the first 15 seconds.
+  // PANEL_INK.bronze is the same hue pulled dark enough to clear the gate.
+  ctx.fillStyle = PANEL_INK.bronze;
+  registerTextPair('portrait-meter-kicker', PANEL_INK.bronze, PALETTE.panel);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.letterSpacing = '4px';
-  ctx.fillText(`${year} \u00b7 THE COMMODOR\u0110E\u2019S FORTUNE`, mx + mw / 2, my + mh * 0.30);
+  ctx.fillText(`${year} \u00b7 THE COMMODORE\u2019S FORTUNE`, mx + mw / 2, my + mh * 0.30); // (E1) the stray \u0110 fixed — the VO says "Commodore"
   ctx.letterSpacing = '0px';
   setFont(ctx, FONT_DISPLAY, Math.max(52, mw * 0.14), 700);
   ctx.fillStyle = phase === 'dim' ? PALETTE.fail : PALETTE.ink;
@@ -212,11 +220,14 @@ export function portraitWallScene(g: SceneCtx): void {
   let walkPhase: number | undefined;
   let landAt: number | undefined;
   if (phase === 'gather') {
-    // walks in OFF-SCREEN already mid-story — mid-stride, mid-sentence
-    const w = walkIn(-W * 0.04, figX, t, 2400);
+    // (E4/C2) walks in OFF-SCREEN already mid-story — mid-stride,
+    // mid-sentence. The walk clock runs 900ms AHEAD of the beat so
+    // frame 0 (the hover-preview surface) catches him a third of the
+    // way in, mid-stride, instead of an empty navy wall.
+    const w = walkIn(-W * 0.04, figX, t + 900, 2400);
     hx = w.x;
     walkPhase = w.phase;
-    if (t >= 2400 && t < 2400 + 226) landAt = t - 2400;
+    if (t >= 1500 && t < 1500 + 226) landAt = t - 1500;
   }
   const figPose = poseAt(t + 200, {
     gesture: walkPhase !== undefined
@@ -229,7 +240,7 @@ export function portraitWallScene(g: SceneCtx): void {
     wordTimes: g.gWordTimes,
     pointBias: phase === 'legacy' ? 'left' : 'right',
   });
-  drawStickmanV3(ctx, hx, H * 0.845, 2.9, t, {
+  drawStickmanV3(ctx, hx, stageGroundY(H), 2.9, t, { // (C1)
     pose: figPose,
     talk: g.speaking ? 1 : 0,
     wordTimes: g.gWordTimes,
@@ -304,7 +315,7 @@ export function proverbRowScene(g: SceneCtx): void {
   // (A1) the audit floor: rig 2.7 in the presenter column — the figure is
   // the retention asset, not a corner stamp.
   deskPresenter(g, {
-    x: W * 0.115, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.115, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentR',
     pointAt: { x: W * 0.217, y: H * 0.22, w: W * 0.72, h: H * 0.36, hand: 'palm' },
   });
@@ -336,13 +347,24 @@ export function statCardsScene(g: SceneCtx): void {
     ctx.letterSpacing = '0px';
     ctx.restore();
   }
+  // (D3) the claim cards reveal ON THE NARRATION — card i pops when the
+  // VO reaches it, not all in the first second. (D1/D4) the active card
+  // lifts +6px with a gold edge while its sentence owns the beat.
+  const actC = activeRow(g, Math.max(1, cards.length));
   cards.forEach((c, i) => {
-    const pop = staggerFn(t, i * 1, 200, 720);
+    const pop = narratedReveal(g, i, cards.length);
     const cx = x0 + i * (gw + gap);
-    const cy2 = cy + (1 - pop) * 26;
+    const isActive = i === actC && pop > 0.9;
+    const cy2 = cy + (1 - pop) * 26 - (isActive ? 6 : 0);
     ctx.save();
     ctx.globalAlpha = pop;
     estateCard(ctx, cx, cy2, gw, ch, { tone: c.tone as any, shadow: 0.5 });
+    if (isActive) {
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, cx - 4, cy2 - 4, gw + 8, ch + 8, 16);
+      ctx.stroke();
+    }
     const bigSize = Math.min(128, gw * 0.28);
     displayNumeral(ctx, fmtCountUp(c.big, pop), cx + gw / 2, cy2 + ch * 0.48, bigSize, PALETTE.ink, 'center');
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
@@ -371,7 +393,7 @@ export function statCardsScene(g: SceneCtx): void {
     const standX = Math.min(lastCard.x + lastCard.w + 66, W - 185);
     const walkDur = 1200;
     const rig = 2.7;
-    const ground = H * 0.855;
+    const ground = stageGroundY(H); // (C1)
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -443,8 +465,10 @@ export function citeCollapseScene(g: SceneCtx): void {
   const linkW = W * 0.56;
   const cx = W * 0.34;
   const y0 = H * 0.22;
+  // (D3) the citation chain collapses ON THE NARRATION: link i folds
+  // when the VO reaches its sentence
   chain.forEach((c, i) => {
-    const pop = staggerFn(t, i, 500, 700);
+    const pop = narratedReveal(g, i, chain.length, { dur: 700 });
     const cy = y0 + i * linkH * 1.18;
     const collapse = clamp01((t - 1400 - i * 500) / 500);
     const scale = 1 - collapse * 0.22;
@@ -501,7 +525,7 @@ export function citeCollapseScene(g: SceneCtx): void {
   // (A1/A2) audit stage: rig 2.7 at 0.80W; the pointAt rect rides the
   // chain's widened right edge so the hand LANDS on the cards.
   deskPresenter(g, {
-    x: W * 0.80, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.80, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentL',
     pointAt: { x: W * 0.06, y: H * 0.22, w: W * 0.575, h: H * 0.55, hand: 'palm' },
   });
@@ -609,7 +633,7 @@ export function treeCollapseScene(g: SceneCtx): void {
   {
     // (A1) the presenter walks the row at the audit floor
     const rig = 2.75;
-    const ground = H * 0.86;
+    const ground = stageGroundY(H); // (C1)
     let fx: number;
     let walkPhase: number | undefined;
     if (t < swipe1.t0) {
@@ -847,7 +871,7 @@ export function gapBarsScene(g: SceneCtx): void {
     const standX = W * 0.795;
     const walkDur = 1050;
     const rig = 2.55;
-    const ground = H * 0.86;
+    const ground = stageGroundY(H); // (C1)
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -1087,7 +1111,7 @@ export function readinessSplitScene(g: SceneCtx): void {
   // (A1) audit stage + the bar brought in from 0.10W to 0.16W so the
   // presenter's column is clear.
   deskPresenter(g, {
-    x: W * 0.115, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.115, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentR',
     pointAt: { x: W * 0.16, y: H * 0.40, w: W * 0.72, h: H * 0.28, hand: 'palm' },
   });
@@ -1174,7 +1198,7 @@ export function wealthRiverScene(g: SceneCtx): void {
   // owns ~7% of the frame instead of 2.5%.
   {
     const rig = 2.3;
-    const ground = H * 0.88;
+    const ground = H * 0.825; // (C1) above the caption band, under the hero
     const figX = W * 0.5;
     // the heirs ribbon's pinch point (u = 0.30 along the curve, with the pull)
     const u = 0.30;
@@ -1366,10 +1390,24 @@ export function caseTimelineScene(g: SceneCtx): void {
   ctx.stroke();
   ctx.restore();
   const rowH = (spineY1 - spineY0) / Math.max(1, events.length);
+  // (D3) the case-file events reveal ON THE NARRATION. (D1/D4) the
+  // active event (the row the VO is on) carries a gold spine pulse —
+  // a 43s GUCCI hold now steps its state every sentence.
+  const actE = activeRow(g, Math.max(1, events.length));
   events.forEach((ev, i) => {
-    const epop = staggerFn(t, i, 380, 700);
+    const epop = narratedReveal(g, i, events.length, { dur: 620 });
     if (epop <= 0) return;
     const ey = spineY0 + rowH * (i + 0.5);
+    if (i === actE) {
+      ctx.save();
+      ctx.globalAlpha = epop * (0.5 + 0.5 * Math.sin(t / 900));
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(spineX, ey, 15, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     const toneHex = ev.tone === 'endure' ? PALETTE.endure : ev.tone === 'fail' ? PALETTE.fail : ev.tone === 'gold' ? PALETTE.gold : PALETTE.steel;
     // the year marker
     ctx.save();
@@ -1411,7 +1449,7 @@ export function caseTimelineScene(g: SceneCtx): void {
   // the pointAt rect rides the case cards' right edge so the hand LANDS
   // on the rows instead of pointing into the void beyond them.
   deskPresenter(g, {
-    x: W * 0.845, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.845, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'pointL',
     pointAt: { x: W * 0.16, y: H * 0.24, w: W * 0.65, h: H * 0.50, hand: 'point' },
   });
@@ -1633,7 +1671,7 @@ export function poolGridScene(g: SceneCtx): void {
   // (gate 2) the hand on the object — the presenter opens the coin grid
   // (A1: audit stage)
   deskPresenter(g, {
-    x: W * 0.115, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.115, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentR',
     pointAt: { x: W * 0.19, y: H * 0.30, w: W * 0.22, h: H * 0.25, hand: 'palm' },
   });
@@ -1690,7 +1728,7 @@ export function threeCircleScene(g: SceneCtx): void {
   // (gate 2) the hand on the object — the presenter frames the three circles
   // (A1: audit stage)
   deskPresenter(g, {
-    x: W * 0.115, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.115, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentR',
     pointAt: { x: W * 0.28, y: H * 0.24, w: W * 0.36, h: H * 0.36, hand: 'palm' },
   });
@@ -1731,13 +1769,20 @@ export function constitutionDocScene(g: SceneCtx): void {
   ctx.letterSpacing = '3px';
   ctx.fillText('NOT LEGALLY BINDING \u2014 AND THAT IS THE POINT', dx + 104, dy + 84);
   ctx.letterSpacing = '0px';
-  // the clauses
+  // the clauses — (D3) clause i inked when the VO reaches it; (D1/D4)
+  // the active clause carries a gold margin bar through its sentence
+  // (the 46s hold steps its state every sentence)
   const rowH = (dh - 130) / Math.max(1, clauses.length);
+  const actCl = activeRow(g, Math.max(1, clauses.length));
   clauses.forEach((cl, i) => {
-    const cpop = staggerFn(t, i, 240, 520);
+    const cpop = narratedReveal(g, i, clauses.length, { dur: 520 });
     const cy = dy + 118 + i * rowH;
     ctx.save();
     ctx.globalAlpha = cpop;
+    if (i === actCl && cpop > 0.9) {
+      ctx.fillStyle = rgba(PALETTE.gold, 0.55);
+      ctx.fillRect(dx + 18, cy + rowH * 0.16, 3.4, rowH * 0.5);
+    }
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
     ctx.fillStyle = PALETTE.ink;
     // (B13) the clauses wrap on words — the old cut sliced at character 42
@@ -1779,7 +1824,7 @@ export function constitutionDocScene(g: SceneCtx): void {
   }
   // (gate 2) the hand on the object — the presenter presents the clauses
   deskPresenter(g, {
-    x: W * 0.585, groundY: H * 0.875, rig: 2.6,
+    x: W * 0.585, groundY: stageGroundY(H), rig: 2.6, // (C1) bottom-band law
     gesture: 'presentL',
     pointAt: { x: W * 0.075, y: H * 0.165, w: W * 0.44, h: H * 0.565, hand: 'palm' },
   });
@@ -1857,7 +1902,7 @@ export function orgBodiesScene(g: SceneCtx): void {
   // (gate 2) the hand on the object — the presenter walks the three bodies
   // (A1: audit stage)
   deskPresenter(g, {
-    x: W * 0.115, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.115, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentR',
     pointAt: { x: W * 0.235, y: H * 0.24, w: W * 0.72, h: H * 0.30, hand: 'palm' },
   });
@@ -1905,8 +1950,11 @@ export function decisionMatrixScene(g: SceneCtx): void {
   if (note && inP > 0) sourceDock(ctx, W, H, note, inP, plate.x + 40);
   // (gate 2) the hand on the object — he stands ON the plate's corner and
   // presents the matrix rows (A1: audit floor)
+  // (C6) the old seat (plate.x + plate.w - 56 = 0.855W) put the rig-2.55
+  // presenter's drawn bbox PAST the right frame edge — half-cropped.
+  // The stage pulls inside the frame and the rig's crop guard holds it.
   deskPresenter(g, {
-    x: plate.x + plate.w - 56, groundY: plate.y + plate.h - 10, rig: 2.55,
+    x: Math.min(plate.x + plate.w - 56, W * 0.79), groundY: stageGroundY(H), rig: 2.7,
     gesture: 'presentL',
     pointAt: { x: colX, y: rowY, w: colW - 90, h: rows.length * rowH * 1.18 + rowH, hand: 'palm' },
   });
@@ -1932,15 +1980,25 @@ export function ruleCardsScene(g: SceneCtx): void {
   // (A1) the four rules stack as ONE column right of the presenter's
   // stage — the old two-column spread put card 0 under the presenter's
   // feet
+  // (D3) the rule cards land ON THE NARRATION; (D1/D4) the active rule
+  // carries the gold edge through its sentence
+  const actRu = activeRow(g, Math.max(1, rules.length));
   rules.forEach((r, i) => {
-    const pop = staggerFn(t, i, 320, 640);
+    const pop = narratedReveal(g, i, rules.length, { dur: 640 });
+    const isActive = i === actRu && pop > 0.9;
     const cw = W * 0.56;
     const ch = H * 0.125;
     const cx = W * 0.245;
-    const cy = H * (0.225 + i * 0.132) + (1 - pop) * 24;
+    const cy = H * (0.225 + i * 0.132) + (1 - pop) * 24 - (isActive ? 5 : 0);
     ctx.save();
     ctx.globalAlpha = pop;
     estateCard(ctx, cx, cy, cw, ch, { tone: 'endure', shadow: 0.4 });
+    if (isActive) {
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.65);
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, cx - 4, cy - 4, cw + 8, ch + 8, 16);
+      ctx.stroke();
+    }
     setFont(ctx, FONT_DISPLAY, Math.max(34, ch * 0.42), 700);
     ctx.fillStyle = PALETTE.ink;
     ctx.textAlign = 'left';
@@ -1964,7 +2022,7 @@ export function ruleCardsScene(g: SceneCtx): void {
   // (gate 2) the hand on the object — the presenter presents the rulebook
   // (A1: audit stage; the deck sits inside his arm's reach)
   deskPresenter(g, {
-    x: W * 0.875, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.875, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentL',
     pointAt: { x: W * 0.235, y: H * 0.20, w: W * 0.58, h: H * 0.56, hand: 'palm' },
   });
@@ -1993,7 +2051,7 @@ export function purposeSentenceScene(g: SceneCtx): void {
   ctx.fillText(sentence.toUpperCase(), textCx, H * 0.44);
   drawRule(ctx, textCx, H * 0.56, W * 0.18, 0.85);
   if (data) {
-    const dp = clamp01((t - 900) / 600);
+    const dp = narratedReveal(g, 1, 2, { dur: 600, lead: 300 }); // (D3)
     ctx.globalAlpha = dp;
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
@@ -2014,7 +2072,7 @@ export function purposeSentenceScene(g: SceneCtx): void {
   deskPresenter(g, {
     side: 'right',
     x: W * 0.85,
-    groundY: H * 0.87,
+    groundY: stageGroundY(H), // (C1)
     rig: 2.7,
     gesture: 'counsel',
     pointAt: t > 1150 ? { ...seal, hand: 'palm' as const } : undefined,
@@ -2045,12 +2103,22 @@ export function heirsLadderScene(g: SceneCtx): void {
   ctx.lineTo(lx + lw + 26, y1);
   ctx.stroke();
   ctx.restore();
+  // (D3) the rungs reveal ON THE NARRATION; (D1/D4) the active rung —
+  // the one the VO is climbing — lifts with a gold edge
+  const actR = activeRow(g, Math.max(1, n));
   rungs.forEach((r, i) => {
-    const pop = staggerFn(t, i, 340, 620);
-    const ly = y1 + i * lh * 1.05 + (1 - pop) * 26;
+    const pop = narratedReveal(g, i, n, { dur: 620 });
+    const isActive = i === actR && pop > 0.9;
+    const ly = y1 + i * lh * 1.05 + (1 - pop) * 26 - (isActive ? 5 : 0);
     ctx.save();
     ctx.globalAlpha = pop;
     estateCard(ctx, lx, ly, lw, lh, { tone: i === n - 1 ? 'gold' : 'endure', shadow: 0.4 });
+    if (isActive) {
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.65);
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, lx - 4, ly - 4, lw + 8, lh + 8, 16);
+      ctx.stroke();
+    }
     setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR), 800);
     ctx.fillStyle = PALETTE.ink;
     ctx.textAlign = 'left';
@@ -2066,7 +2134,7 @@ export function heirsLadderScene(g: SceneCtx): void {
   // (gate 2) the hand on the object — the presenter presents the ladder
   // (A1: audit stage; the rail's right edge sits inside his reach)
   deskPresenter(g, {
-    x: W * 0.845, groundY: H * 0.845, rig: 2.7,
+    x: W * 0.845, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentL',
     pointAt: { x: W * 0.30, y: H * 0.20, w: W * 0.44, h: H * 0.56, hand: 'palm' },
   });
@@ -2135,7 +2203,7 @@ export function wiringGapScene(g: SceneCtx): void {
   // land ON the columns' inner borders (contact by staging, A2). The
   // audit floor rig makes the man-in-the-gap read at YouTube scale.
   deskPresenter(g, {
-    x: W * 0.5, groundY: H * 0.80, rig: 2.7,
+    x: W * 0.5, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'openArms',
   });
 }
@@ -2220,8 +2288,9 @@ export function tailChartScene(g: SceneCtx): void {
   if (note) sourceDock(ctx, W, H, note, clamp01((t - 1400) / 500), plate.x + 40);
   // (gate 2) the hand on the object — he stands ON the plate corner and
   // traces the return distribution (A1: audit floor)
+  // (C6) same anchor fix as the decision matrix — inside the frame
   deskPresenter(g, {
-    x: plate.x + plate.w - 56, groundY: plate.y + plate.h - 10, rig: 2.55,
+    x: Math.min(plate.x + plate.w - 56, W * 0.79), groundY: stageGroundY(H), rig: 2.7,
     gesture: 'presentL',
     pointAt: { x: gx, y: gy - gh, w: gw, h: gh + 40, hand: 'palm' },
   });

@@ -19,6 +19,7 @@ import {
   type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt, walkPoseAt,
 } from './stickman';
 import { registerFigureArea } from './composition';
+import { camState } from './effects';
 
 const D2R = Math.PI / 180;
 
@@ -801,6 +802,27 @@ export function drawStickmanV3(
     ? walkPoseAt(o.walkPhase, o.flip ? -1 : 1)
     : null;
   let pose = walk ? blendPose(o.pose, walk, 0.9) : o.pose;
+
+  // ── (C6) the crop guard — ALWAYS ON, inside the rig. The audit caught
+  // presenters half-cropped at the frame edge (the decision matrix beat
+  // shipped a bbox that ran past the right border; the engine's area gate
+  // only ran with --guard). A SETTLED figure's drawn envelope must sit
+  // inside the frame: the rig clamps its own center-line so the arm's
+  // reach + the spine lean + the head stay on screen, in SCREEN space
+  // (the camera's dolly scale and drift are part of the math).
+  if (!walk) {
+    const leanRad0 = (pose.lean) * D2R;
+    const halfEst = (RIG.upperArm + RIG.lowerArm + 64) * scale
+      + Math.abs(Math.sin(leanRad0)) * RIG.spineLen * scale
+      + RIG.headRX * scale * 2.2;
+    const camS = camState.scale || 1;
+    const camDx = camState.dx || 0;
+    const frameW = ctx.canvas.width;
+    // screen_x = camS * x + camDx  (the director's transform about center)
+    const cxMax = (frameW - 22 - camDx) / camS - halfEst;
+    const cxMin = (22 - camDx) / camS + halfEst;
+    if (cxMax > cxMin) cx0 = clamp(cx0, cxMin, cxMax);
+  }
 
   // ── the body takes the classic principles (B5): the land-squash —
   // pelvis drops, knees fold — was applied to panels and props but never
