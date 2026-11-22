@@ -1,0 +1,543 @@
+/**
+ * effects.ts — the ESTATE film's VFX vocabulary.
+ *
+ * The old film's effects were pops and confetti. This film's effects are
+ * LIGHT and PAPER: the light sweep across a gold rule, the silk curtain
+ * that carries a scene change, the lamp bloom behind a reveal, the film
+ * grain that keeps the navy walls alive. Every effect is a pure function
+ * of its arguments (scrub-safe) and every alpha is small — effects here
+ * are atmosphere, never content.
+ */
+
+import { clamp01, easeOutCubic, easeInOutCubic, easeOutExpo, hash01, lerp, drift } from './easing';
+import { PALETTE, rgba, glowPool, setFont, FONT_UI } from './theme';
+
+// ── Camera state (the director writes it; the depth-shift readers use it) ───
+export const camState = { dx: 0, dy: 0, scale: 1 };
+
+/** Parallax depth shift for background/foreground planes. */
+export function depthShift(depth: number): { dx: number; dy: number; scale: number } {
+  return {
+    dx: -camState.dx * (depth - 1) * 0.5,
+    dy: -camState.dy * (depth - 1) * 0.5,
+    scale: 1,
+  };
+}
+
+export const BG_PARALLAX = 0.45;
+
+// ── Film grain ──────────────────────────────────────────────────────────────
+let grainTile: HTMLCanvasElement | OffscreenCanvas | null = null;
+const GRAIN_T = 144;
+
+function buildGrainTile(): HTMLCanvasElement | OffscreenCanvas {
+  if (grainTile) return grainTile;
+  const c = typeof document !== 'undefined'
+    ? document.createElement('canvas')
+    : (globalThis as any).OffscreenCanvas
+      ? new (globalThis as any).OffscreenCanvas(GRAIN_T, GRAIN_T)
+      : null;
+  if (!c) {
+    grainTile = null;
+    return null as unknown as HTMLCanvasElement;
+  }
+  c.width = GRAIN_T;
+  c.height = GRAIN_T;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(GRAIN_T, GRAIN_T);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 128 + (Math.random() * 2 - 1) * 44;
+    img.data[i] = v;
+    img.data[i + 1] = v;
+    img.data[i + 2] = v;
+    img.data[i + 3] = 26;
+  }
+  g.putImageData(img, 0, 0);
+  grainTile = c;
+  return c;
+}
+
+/**
+ * drawGrain — the film's final texture: a 144px film-grain tile, tiled
+ * with a slow 6-frame jitter so the grain LIVES. Warm-tinted by the
+ * overlay composite; alpha is small (0.5 → effective ~5%).
+ */
+export function drawGrain(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  alpha = 0.5,
+  t = 0
+): void {
+  const tile = buildGrainTile();
+  if (!tile) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = 'overlay';
+  const jx = -Math.floor((t / 1000 * 24) % GRAIN_T);
+  const jy = -Math.floor((t / 1000 * 18) % GRAIN_T);
+  const pat = ctx.createPattern(tile as unknown as CanvasImageSource, 'repeat');
+  if (pat) {
+    ctx.fillStyle = pat;
+    ctx.translate(jx, jy);
+    ctx.fillRect(0, 0, W + GRAIN_T, H + GRAIN_T);
+  }
+  ctx.restore();
+}
+
+// ── Light ───────────────────────────────────────────────────────────────────
+/**
+ * lightSweep — the estate's signature reveal: a soft blade of warm light
+ * travels across a surface once, after something gold arrives. `age` is
+ * ms since the surface landed; the sweep runs 0–900ms.
+ */
+export function lightSweep(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  age: number,
+  strength = 1
+): void {
+  if (age < 0 || age > 1100) return;
+  const p = clamp01(age / 1100);
+  const bladeP = easeInOutCubic(p);
+  const cx = x - w * 0.25 + (w * 1.5) * bladeP;
+  const alpha = Math.sin(Math.PI * p) * 0.30 * strength;
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const g = ctx.createLinearGradient(cx - w * 0.22, y, cx + w * 0.22, y + h);
+  g.addColorStop(0, rgba(PALETTE.gold, 0));
+  g.addColorStop(0.5, rgba(PALETTE.gold, alpha));
+  g.addColorStop(1, rgba(PALETTE.gold, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+
+/**
+ * lampBloom — the key lamp's bloom over a reveal moment: a wide warm
+ * pool that swells for ~600ms behind the hero element.
+ */
+export function lampBloom(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  age: number,
+  strength = 1
+): void {
+  if (age < 0 || age > 900) return;
+  const p = easeOutExpo(clamp01(age / 900));
+  const fade = 1 - p * 0.35;
+  glowPool(ctx, cx, cy, r * (0.6 + 0.5 * p), PALETTE.key, 0.10 * strength * fade);
+}
+
+/**
+ * subjectHalo — the warm plane behind a figure. The presenter's stage
+ * light: one soft gold-ivory pool at the figure's chest height.
+ */
+export function subjectHalo(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  strength = 1
+): void {
+  glowPool(ctx, cx, cy, r, PALETTE.key, 0.085 * strength);
+  glowPool(ctx, cx, cy - r * 0.34, r * 0.5, '#FFEFC9', 0.05 * strength);
+}
+
+// ── The estate seal ring ────────────────────────────────────────────────────
+/**
+ * sealRing — the stamp effect: a double gold ring expands and settles
+ * when the audit seal or a verdict lands. `age` = ms since the stamp.
+ */
+export function sealRing(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  age: number
+): void {
+  if (age < 0 || age > 700) return;
+  const p = easeOutExpo(clamp01(age / 700));
+  const alpha = (1 - p) * 0.55;
+  ctx.save();
+  ctx.strokeStyle = rgba(PALETTE.gold, alpha);
+  ctx.lineWidth = 4 * (1 - p * 0.6);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * (0.7 + 0.5 * p), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = rgba(PALETTE.gold, alpha * 0.6);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * (1.0 + 0.62 * p), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ── Impact ──────────────────────────────────────────────────────────────────
+/**
+ * impactRing — a restrained shock ring for slams (a stat card, a verdict).
+ * One ring, one pass, gold.
+ */
+export function impactRing(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  age: number,
+  r0 = 40,
+  r1 = 220
+): void {
+  if (age < 0 || age > 520) return;
+  const p = easeOutCubic(clamp01(age / 520));
+  const a = (1 - p) * 0.4;
+  ctx.save();
+  ctx.strokeStyle = rgba(PALETTE.gold, a);
+  ctx.lineWidth = lerp(7, 1.5, p);
+  ctx.beginPath();
+  ctx.arc(cx, cy, lerp(r0, r1, p), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Micro shake — a 2-3 frame camera jolt on slams. Pure f(t, t0). */
+export function microShake(t: number, t0: number, amp = 7): { dx: number; dy: number } {
+  const dt = t - t0;
+  if (dt < 0 || dt > 220) return { dx: 0, dy: 0 };
+  const decay = 1 - dt / 220;
+  return {
+    dx: Math.sin(dt * 0.31) * amp * decay,
+    dy: Math.cos(dt * 0.47) * amp * 0.5 * decay,
+  };
+}
+
+/**
+ * scalePunch — the 1.5% scale strike right after a hard cut. The estate
+ * tune is gentler than the old film: 0.028 ambient, 0.05 for statements.
+ */
+export function scalePunch(age: number, dur = 200, amp = 0.028): number {
+  if (age < 0 || age > dur) return 1;
+  const p = clamp01(age / dur);
+  return 1 + amp * (1 - easeOutCubic(p));
+}
+
+// ── Entrances ───────────────────────────────────────────────────────────────
+export function slideUp(t: number, dur = 620, dist = 44): { dy: number; a: number } {
+  const p = clamp01(t / dur);
+  return { dy: (1 - easeOutExpo(p)) * dist, a: p };
+}
+
+export function fadeUp(t: number, dur = 700, dist = 30): { dy: number; a: number } {
+  const p = clamp01(t / dur);
+  return { dy: (1 - easeOutExpo(p)) * dist, a: p };
+}
+
+export function popIn(t: number, dur = 560): { s: number; a: number } {
+  const p = clamp01(t / dur);
+  return { s: 0.92 + 0.08 * easeOutExpo(p), a: p };
+}
+
+/** The reveal curtain — opacity ease used by statement text. */
+export function inkReveal(t: number, dur = 800): number {
+  return easeOutExpo(clamp01(t / dur));
+}
+
+/** flash — a 300ms warm flash when gold hardware stamps down. */
+export function flash(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  age: number,
+  dur = 300
+): void {
+  if (age < 0 || age > dur) return;
+  const p = 1 - clamp01(age / dur);
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.fillStyle = rgba(PALETTE.key, 0.10 * p);
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+/**
+ * softBloom — a one-pass screen-space bloom over bright zones: samples
+ * the canvas brightness via a cheap downscale approximation. In the node
+ * harness this is skipped (no pixel readback budget); in the studio it
+ * blooms the gold hardware.
+ */
+export function softBloom(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  strength = 0.35
+): void {
+  if ((globalThis as any).__ESTATE_NO_BLOOM__) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = 0.14 * strength;
+  // a cheap standing bloom: three large soft gold pools at the corners
+  glowPool(ctx, W * 0.24, H * 0.16, W * 0.4, PALETTE.key, 0.045 * strength);
+  glowPool(ctx, W * 0.5, H * 0.42, W * 0.55, PALETTE.key, 0.02 * strength);
+  ctx.restore();
+}
+
+// ── Atmosphere ──────────────────────────────────────────────────────────────
+/**
+ * hazeBands — two horizontal bands of atmosphere (dust in the lamplight)
+ * that drift very slowly. The room's air.
+ */
+export function hazeBands(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  t: number,
+  strength = 1
+): void {
+  ctx.save();
+  for (let i = 0; i < 2; i++) {
+    const y = H * (0.30 + i * 0.28) + Math.sin(t / 7000 + i * 2.4) * 14;
+    const h = H * (0.16 + i * 0.04);
+    const g = ctx.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+    g.addColorStop(0, rgba(PALETTE.steel, 0));
+    g.addColorStop(0.5, rgba(PALETTE.steel, 0.030 * strength));
+    g.addColorStop(1, rgba(PALETTE.steel, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y - h / 2, W, h);
+  }
+  ctx.restore();
+}
+
+/**
+ * goldMotes — the lamp dust: a slow constellation of warm motes drifting
+ * up through the key light. Deterministic in t; 26 motes, alpha ≤ 0.16.
+ * (The particle emitters handle scene-local dust; this is the ambient
+ * layer every host beat breathes.)
+ */
+export function goldMotes(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  t: number,
+  strength = 1
+): void {
+  ctx.save();
+  for (let i = 0; i < 26; i++) {
+    const seed = i * 17.31;
+    const speed = 8 + hash01(seed) * 14;           // px/s upward
+    const x0 = hash01(seed + 1) * W;
+    const xWobble = Math.sin(t / (3600 + hash01(seed + 2) * 2200) + i) * 22;
+    const y = (H + 40) - (((t / 1000) * speed + hash01(seed + 3) * H) % (H + 80));
+    const r = 1.4 + hash01(seed + 4) * 2.6;
+    const tw = 0.5 + 0.5 * Math.sin(t / (900 + hash01(seed + 5) * 700) + i * 1.7);
+    ctx.fillStyle = rgba(PALETTE.key, (0.05 + 0.10 * tw) * strength);
+    ctx.beginPath();
+    ctx.arc(x0 + xWobble, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ── Transitions ─────────────────────────────────────────────────────────────
+/**
+ * silkWipe — THE chapter transition: a full-height curtain of warm light
+ * with a gold leading edge sweeps across the frame, carrying the scene
+ * change. Direction alternates by chapter. This is the film's own
+ * signature move (the old film's K-wipe is retired).
+ */
+export function silkWipe(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  t: number,
+  dur: number,
+  dir: 1 | -1 = 1
+): void {
+  const p = clamp01(t / dur);
+  const e = easeInOutCubic(p);
+  const tail = W * 0.16;
+  // the hem sweeps 0 → W+tail; the outgoing frame stays covered from the
+  // hem to the frame's far edge, so the reveal opens ahead of the hem
+  const hem = dir === 1 ? e * (W + tail) : (1 - e) * (W + tail);
+  ctx.save();
+  // the covered region — navy silk with a soft ivory sheen near the hem
+  const x0 = dir === 1 ? hem : 0;
+  const x1 = dir === 1 ? W : hem;
+  const w0 = x1 - x0;
+  if (w0 > 0.5) {
+    const g = ctx.createLinearGradient(dir === 1 ? hem : hem, 0, dir === 1 ? W : hem + tail, 0);
+    // hem side: bright silk, dissolving into the estate navy toward the
+    // far side (the outgoing frame slides away under it)
+    g.addColorStop(0, rgba('#12233C', 0.94));
+    g.addColorStop(0.18, rgba('#1B3050', 0.96));
+    g.addColorStop(1, rgba('#0C1830', 0.98));
+    ctx.fillStyle = g;
+    ctx.fillRect(x0, 0, w0, H);
+    // silk sheen — three faint horizontal bands inside the curtain
+    for (let i = 0; i < 3; i++) {
+      const sy = H * (0.22 + i * 0.26) + Math.sin(t / 2600 + i) * 6;
+      const sg = ctx.createLinearGradient(0, sy - 30, 0, sy + 30);
+      sg.addColorStop(0, rgba('#F2EBDB', 0));
+      sg.addColorStop(0.5, rgba('#F2EBDB', 0.05));
+      sg.addColorStop(1, rgba('#F2EBDB', 0));
+      ctx.fillStyle = sg;
+      ctx.fillRect(x0, sy - 30, w0, 60);
+    }
+    // the gold hem — a hairline with a soft bloom behind it
+    const hg = ctx.createLinearGradient(hem - 10 * dir, 0, hem + 8 * dir, 0);
+    hg.addColorStop(0, rgba(PALETTE.gold, dir === 1 ? 0 : 0.75));
+    hg.addColorStop(0.5, rgba(PALETTE.gold, 0.95));
+    hg.addColorStop(1, rgba(PALETTE.gold, dir === 1 ? 0.75 : 0));
+    ctx.fillStyle = hg;
+    ctx.fillRect(hem - 10 * dir, 0, 18, H);
+    glowPool(ctx, hem, H * 0.5, H * 0.6, PALETTE.key, 0.06);
+  }
+  ctx.restore();
+}
+
+/**
+ * inkDissolve — the scene-level crossfade: the outgoing scene's last
+ * frame is not available here, so scenes fade themselves IN under a
+ * short navy veil. Used by scene groups that continue a thought.
+ */
+export function inkDissolve(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  t: number,
+  dur = 420
+): void {
+  if (t < 0 || t > dur) return;
+  const a = (1 - easeOutCubic(clamp01(t / dur))) * 0.9;
+  ctx.save();
+  ctx.fillStyle = rgba('#0C1830', a);
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+// ── Letterbox (statement register) ──────────────────────────────────────────
+/**
+ * letterbox — the cinema bars that frame the film's statement beats.
+ * Slides in/out over 500ms; height fraction of H.
+ */
+export function letterbox(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  p: number,
+  frac = 0.075
+): void {
+  if (p <= 0.001) return;
+  const h = H * frac * clamp01(p);
+  ctx.save();
+  ctx.fillStyle = '#04070E';
+  ctx.fillRect(0, 0, W, h);
+  ctx.fillRect(0, H - h, W, h);
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.22 * clamp01(p));
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  ctx.lineTo(W, h);
+  ctx.moveTo(0, H - h);
+  ctx.lineTo(W, H - h);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ── The estate's motif objects ──────────────────────────────────────────────
+/**
+ * drawRule — the estate rule: a horizontal gold hairline with a center
+ * diamond. The film's divider.
+ */
+export function drawRule(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  y: number,
+  w: number,
+  alpha = 0.6
+): void {
+  ctx.save();
+  ctx.strokeStyle = rgba(PALETTE.gold, alpha);
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2, y);
+  ctx.lineTo(cx - 14, y);
+  ctx.moveTo(cx + 14, y);
+  ctx.lineTo(cx + w / 2, y);
+  ctx.stroke();
+  ctx.fillStyle = rgba(PALETTE.gold, alpha);
+  ctx.beginPath();
+  ctx.moveTo(cx, y - 5.5);
+  ctx.lineTo(cx + 5.5, y);
+  ctx.lineTo(cx, y + 5.5);
+  ctx.lineTo(cx - 5.5, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * drawLaurel — two laurel branches flanking a point (used on the audit
+ * card and the seal moments).
+ */
+export function drawLaurel(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  alpha = 0.8
+): void {
+  ctx.save();
+  ctx.strokeStyle = rgba(PALETTE.gold, alpha);
+  ctx.lineWidth = 2.2;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + side * r * 0.5, cy + r * 0.5);
+    ctx.quadraticCurveTo(cx + side * r * 1.05, cy, cx + side * r * 0.5, cy - r * 0.5);
+    ctx.stroke();
+    for (let i = 0; i < 5; i++) {
+      const p = i / 4;
+      const lx = cx + side * (r * 0.62 + Math.sin(p * Math.PI) * r * 0.34);
+      const ly = cy + r * 0.38 - p * r * 0.76;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, r * 0.10, r * 0.05, side * (0.9 - p * 1.8), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// ── Sparkles (the gold hardware's glint) ────────────────────────────────────
+/**
+ * glints — the four-point star glints that fire on gold hardware when it
+ * lands. Deterministic per index; each glint lives ~700ms.
+ */
+export function glints(
+  ctx: CanvasRenderingContext2D,
+  spots: { x: number; y: number; at: number }[],
+  t: number
+): void {
+  for (const s of spots) {
+    const age = t - s.at;
+    if (age < 0 || age > 700) continue;
+    const p = clamp01(age / 700);
+    const a = Math.sin(Math.PI * p) * 0.85;
+    const r = 8 + p * 10;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.strokeStyle = rgba('#F5E3B0', a);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-r, 0); ctx.lineTo(r, 0);
+    ctx.moveTo(0, -r); ctx.lineTo(0, r);
+    ctx.stroke();
+    ctx.globalAlpha = a * 0.5;
+    ctx.fillStyle = '#F5E3B0';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}

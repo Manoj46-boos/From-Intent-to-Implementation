@@ -1,0 +1,453 @@
+/**
+ * charts.ts — the document desk's chart library.
+ *
+ * Every chart in this film is a DOCUMENT: an ivory estate panel with gold
+ * hardware, drawn on the estateCard plate, with ink data. Charts never
+ * float naked on the navy — the paper IS the chart.
+ */
+
+import { clamp, clamp01, easeOutExpo, easeOutCubic, hash01, stagger as staggerFn, fmtCountUp, lerp } from './easing';
+import {
+  PALETTE, rgba, estateCard, cornerTicks, setFont, fitText, FONT_DISPLAY,
+  FONT_UI, roundRect, TYPE_FLOOR, LABEL_FLOOR, wrapText,
+} from './theme';
+
+// ── the document plate (every chart sits on one) ────────────────────────────
+export interface PlateOpts {
+  x?: number; y?: number; w?: number; h?: number;
+  title?: string; kicker?: string;
+  tone?: 'gold' | 'endure' | 'fail' | 'steel' | null;
+  entry?: number;         // ms since arrival (drives the slide+settle)
+  seal?: boolean;         // the estate seal watermark inside the paper
+}
+
+export function documentPlate(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  o: PlateOpts
+): { x: number; y: number; w: number; h: number } {
+  const x = o.x ?? W * 0.115;
+  const y = o.y ?? H * 0.155;
+  const w = o.w ?? W * 0.77;
+  const h = o.h ?? H * 0.66;
+  const entry = o.entry ?? 9999;
+  const slide = (1 - easeOutExpo(clamp01(entry / 700))) * 34;
+  const alpha = clamp01(entry / 300);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(0, slide);
+  estateCard(ctx, x, y, w, h, { tone: o.tone ?? 'gold', shadow: 0.6 });
+  // the seal watermark — ghosted into the paper, bottom-right
+  if (o.seal !== false) {
+    ctx.save();
+    ctx.globalAlpha = 0.10;
+    ctx.strokeStyle = PALETTE.goldDeep;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x + w - 92, y + h - 92, 46, 0, Math.PI * 2);
+    ctx.arc(x + w - 92, y + h - 92, 37, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (o.kicker) {
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
+    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.9);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(o.kicker.toUpperCase(), x + 40, y + 46);
+    // the kicker rule
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 40, y + 66);
+    ctx.lineTo(x + 40 + Math.min(180, ctx.measureText(o.kicker.toUpperCase()).width), y + 66);
+    ctx.stroke();
+  }
+  if (o.title) {
+    const size = fitText(ctx, o.title, w - 110, FONT_DISPLAY, 58, 600);
+    setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(o.title, x + 40, y + 118);
+  }
+  ctx.restore();
+  return { x, y, w, h };
+}
+
+/** The source tag — every number carries its citation, bottom-left. */
+export function sourceTag(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  text: string,
+  alpha = 1
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+  ctx.fillStyle = rgba(PALETTE.inkFaint, 0.85);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+// ── Line chart ──────────────────────────────────────────────────────────────
+export interface LineSeries {
+  points: number[];
+  color: string;
+  label?: string;
+  fill?: boolean;
+  width?: number;
+  dashed?: boolean;
+}
+export interface LineChartOpts {
+  x: number; y: number; w: number; h: number;
+  series: LineSeries[];
+  labels?: string[];
+  grid?: boolean;
+  yMin?: number;
+  yMax?: number;
+  progress?: number;      // 0..1 draw-on
+  entry?: number;         // ms
+  lineWidth?: number;
+  areaAlpha?: number;
+  endDot?: boolean;
+}
+
+export function lineChart(ctx: CanvasRenderingContext2D, o: LineChartOpts): void {
+  const { x, y, w, h } = o;
+  const entry = o.entry ?? 9999;
+  const alpha = clamp01(entry / 350);
+  const prog = clamp01(o.progress ?? Math.min(1, entry / 1400));
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  // the ink frame — one hairline box, the document's plot area
+  ctx.strokeStyle = rgba(PALETTE.grid, 0.55);
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(x, y, w, h);
+  // the grid — quarter rules
+  if (o.grid !== false) {
+    ctx.strokeStyle = rgba(PALETTE.grid, 0.30);
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const gy = y + (h / 4) * i;
+      ctx.beginPath();
+      ctx.moveTo(x, gy);
+      ctx.lineTo(x + w, gy);
+      ctx.stroke();
+    }
+  }
+  // bounds
+  let lo = o.yMin ?? Infinity;
+  let hi = o.yMax ?? -Infinity;
+  if (o.yMin === undefined || o.yMax === undefined) {
+    for (const s of o.series) {
+      for (const v of s.points) {
+        if (o.yMin === undefined) lo = Math.min(lo, v);
+        if (o.yMax === undefined) hi = Math.max(hi, v);
+      }
+    }
+    if (!isFinite(lo)) lo = 0;
+    if (!isFinite(hi)) hi = lo + 1;
+    const pad = (hi - lo) * 0.12;
+    lo -= pad;
+    hi += pad;
+  }
+  const px = (i: number, n: number): number => x + (w * i) / Math.max(1, n - 1);
+  const py = (v: number): number => y + h - ((v - lo) / (hi - lo)) * h;
+
+  // the draw-on reveal
+  const drawP = easeOutCubic(prog);
+  for (const s of o.series) {
+    const n = s.points.length;
+    const pts = s.points;
+    const vis = 1 + (n - 1) * drawP;
+    const lastIdx = Math.min(n - 1, vis);
+    const whole = Math.floor(lastIdx);
+    const li = whole;
+    const frac = lastIdx - li;
+    ctx.save();
+    // area fill
+    if (s.fill) {
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, rgba(s.color, 0.16));
+      g.addColorStop(1, rgba(s.color, 0.02));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(px(0, n - 1), py(pts[0]));
+      for (let i = 1; i <= whole; i++) ctx.lineTo(px(i, n - 1), py(pts[i]));
+      if (li < n - 1 && frac > 0) {
+        const v = lerp(pts[li], pts[li + 1], frac);
+        ctx.lineTo(px(lastIdx, n - 1), py(v));
+      }
+      ctx.lineTo(px(lastIdx, n - 1), y + h);
+      ctx.lineTo(px(0, n - 1), y + h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // the line — ink over the paper, in the series tone
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.width ?? 5;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (s.dashed) ctx.setLineDash([12, 9]);
+    ctx.beginPath();
+    ctx.moveTo(px(0, n - 1), py(pts[0]));
+    for (let i = 1; i <= whole; i++) ctx.lineTo(px(i, n - 1), py(pts[i]));
+    if (li < n - 1 && frac > 0) {
+      const v = lerp(pts[li], pts[li + 1], frac);
+      ctx.lineTo(px(lastIdx, n - 1), py(v));
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // the end dot
+    if (o.endDot !== false && prog >= 0.999) {
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(px(n - 1, n - 1), py(pts[n - 1]), 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba('#F2EBDB', 0.9);
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // labels
+  if (o.labels) {
+    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+    ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    o.labels.forEach((lb, i) => {
+      const tx = px(i, (o.labels?.length ?? 1) - 1);
+      ctx.textAlign = i === 0 ? 'left' : i === o.labels!.length - 1 ? 'right' : 'center';
+      ctx.fillText(lb, clamp(tx, x, x + w - 30), y + h + 12);
+    });
+  }
+  ctx.restore();
+}
+
+// ── Bar row ─────────────────────────────────────────────────────────────────
+export function barRow(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  label: string, value: number, max: number,
+  opts: {
+    tone?: string; entry?: number; idx?: number; valueText?: string;
+    track?: boolean; labelW?: number; big?: boolean; suffix?: string;
+  } = {}
+): void {
+  const tone = opts.tone ?? PALETTE.steel;
+  const entry = opts.entry ?? 9999;
+  const idx = opts.idx ?? 0;
+  const grow = staggerFn(entry, idx, 170, 760);
+  ctx.save();
+  // the label
+  setFont(ctx, FONT_UI, opts.big ? Math.max(28, LABEL_FLOOR) : Math.max(24, LABEL_FLOOR - 4), 700);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const lw = opts.labelW ?? 250;
+  ctx.fillText(label, x, y + h / 2);
+  // the track
+  const bx = x + lw;
+  const bw = w - lw;
+  if (opts.track !== false) {
+    ctx.fillStyle = rgba(PALETTE.ink, 0.07);
+    roundRect(ctx, bx, y + h * 0.18, bw, h * 0.64, h * 0.32);
+    ctx.fill();
+  }
+  // the bar — ink fill with a gold value head
+  const target = bw * clamp01(value / Math.max(0.0001, max));
+  const bwc = target * grow;
+  const g = ctx.createLinearGradient(bx, 0, bx + bwc, 0);
+  g.addColorStop(0, rgba(tone, 0.85));
+  g.addColorStop(1, tone);
+  ctx.fillStyle = g;
+  roundRect(ctx, bx, y + h * 0.18, Math.max(2, bwc), h * 0.64, h * 0.32);
+  ctx.fill();
+  // the value
+  setFont(ctx, FONT_UI, opts.big ? 44 : 34, 800);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.textAlign = 'left';
+  const vt = opts.valueText ?? `${Math.round(value)}${opts.suffix ?? ''}`;
+  const shown = grow > 0.05 ? fmtCountUp(parseFloat(vt.replace(/[^0-9.]/g, '')) || 0, grow, { suffix: opts.suffix ?? '' }) : vt;
+  ctx.fillText(shown, bx + bwc + 16, y + h / 2);
+  ctx.restore();
+}
+
+// ── Dot grid (the population register) ──────────────────────────────────────
+export function dotGrid(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  cols: number, rows: number,
+  filled: number, total: number,
+  opts: { tone?: string; entry?: number; r?: number; tone2?: string } = {}
+): void {
+  const tone = opts.tone ?? PALETTE.gold;
+  const tone2 = opts.tone2 ?? rgba(PALETTE.ink, 0.14);
+  const entry = opts.entry ?? 9999;
+  const r = opts.r ?? Math.min(w / cols / 2.6, h / rows / 2.6);
+  const dx = w / cols;
+  const dy = h / rows;
+  ctx.save();
+  for (let i = 0; i < cols * rows; i++) {
+    const cxi = i % cols;
+    const ryi = Math.floor(i / cols);
+    const pop = staggerFn(entry, i, 12, 380);
+    const isHot = i < Math.round((filled / Math.max(1, total)) * cols * rows);
+    const px = x + dx * (cxi + 0.5);
+    const py = y + dy * (ryi + 0.5);
+    ctx.fillStyle = isHot ? rgba(tone, 0.28 + 0.62 * pop) : tone2;
+    ctx.beginPath();
+    ctx.arc(px, py, r * (isHot ? 0.62 + 0.3 * pop : 0.5), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ── Pie (the split register) ────────────────────────────────────────────────
+export function pieChart(
+  ctx: CanvasRenderingContext2D,
+  cx: number, cy: number, r: number,
+  wedges: { value: number; color: string; label?: string; pop?: number }[],
+  opts: { entry?: number; hole?: number; startAngle?: number } = {}
+): void {
+  const entry = opts.entry ?? 9999;
+  const sweep = easeOutExpo(clamp01(entry / 1500));
+  const hole = opts.hole ?? 0.42;
+  const start = opts.startAngle ?? -Math.PI / 2;
+  const total = wedges.reduce((s, wd) => s + wd.value, 0) || 1;
+  let angle = start;
+  ctx.save();
+  for (const wd of wedges) {
+    const a0 = angle;
+    const a1 = angle + (wd.value / total) * Math.PI * 2 * sweep;
+    angle = a0 + (wd.value / total) * Math.PI * 2;
+    if (a1 <= a0) continue;
+    ctx.beginPath();
+    if (hole > 0) {
+      ctx.arc(cx, cy, r, a0, a1);
+      ctx.arc(cx, cy, r * hole, a1, a0, true);
+    } else {
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, a0, a1);
+      ctx.closePath();
+    }
+    const pop = wd.pop ?? 1;
+    const mid = (a0 + a1) / 2;
+    const off = pop < 1 ? (1 - pop) * 14 : 0;
+    ctx.fillStyle = rgba(wd.color, 0.92);
+    ctx.translate(Math.cos(mid) * off, Math.sin(mid) * off);
+    ctx.fill();
+    ctx.translate(-Math.cos(mid) * off, -Math.sin(mid) * off);
+    // the gold seam
+    ctx.strokeStyle = rgba('#F2EBDB', 0.85);
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ── Gauge (the readiness register) ──────────────────────────────────────────
+export function gauge(
+  ctx: CanvasRenderingContext2D,
+  cx: number, cy: number, r: number,
+  value: number,   // 0..1
+  opts: { entry?: number; tone?: string; label?: string; sub?: string } = {}
+): void {
+  const entry = opts.entry ?? 9999;
+  const sweep = easeOutExpo(clamp01(entry / 1200));
+  const tone = opts.tone ?? PALETTE.gold;
+  const a0 = Math.PI * 0.78;
+  const a1 = Math.PI * 2.22;
+  ctx.save();
+  // the track
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.10);
+  ctx.lineWidth = r * 0.16;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, a0, a1);
+  ctx.stroke();
+  // the value arc
+  ctx.strokeStyle = tone;
+  ctx.lineWidth = r * 0.16;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, a0, a0 + (a1 - a0) * clamp01(value) * sweep);
+  ctx.stroke();
+  // the ticks
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.45);
+  ctx.lineWidth = 2.4;
+  for (let i = 0; i <= 10; i++) {
+    const ta = a0 + ((a1 - a0) * i) / 10;
+    const r0 = r * 0.82;
+    const r1 = r * (i % 5 === 0 ? 0.72 : 0.78);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ta) * r0, cy + Math.sin(ta) * r0);
+    ctx.lineTo(cx + Math.cos(ta) * r1, cy + Math.sin(ta) * r1);
+    ctx.stroke();
+  }
+  // the numeral
+  setFont(ctx, FONT_UI, Math.max(44, r * 0.34), 800);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(opts.label ?? `${Math.round(value * 100)}%`, cx, cy + r * 0.05);
+  if (opts.sub) {
+    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+    ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9);
+    ctx.fillText(opts.sub, cx, cy + r * 0.42);
+  }
+  ctx.restore();
+}
+
+// ── Stat card ───────────────────────────────────────────────────────────────
+export function statCard(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  big: string, label: string,
+  opts: { tone?: 'gold' | 'endure' | 'fail' | 'steel'; entry?: number; idx?: number; sub?: string } = {}
+): void {
+  const entry = opts.entry ?? 9999;
+  const idx = opts.idx ?? 0;
+  const pop = staggerFn(entry, idx, 160, 640);
+  const tone = opts.tone ?? 'gold';
+  const toneHex =
+    tone === 'endure' ? PALETTE.endure
+    : tone === 'fail' ? PALETTE.fail
+    : tone === 'steel' ? PALETTE.steel
+    : PALETTE.gold;
+  ctx.save();
+  ctx.globalAlpha = pop;
+  ctx.translate(0, (1 - pop) * 26);
+  estateCard(ctx, x, y, w, h, { tone, shadow: 0.4 * pop });
+  // the numeral — the gold display register
+  setFont(ctx, FONT_UI, Math.min(84, w * 0.22), 800);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const countText = fmtCountUp(big, pop, { decimals: big.includes('.') ? 1 : 0 });
+  ctx.fillText(countText, x + 30, y + h * 0.52);
+  // the label
+  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600);
+  ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
+  wrapText(ctx, label, w - 60, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600, 2).forEach((ln, i) => {
+    ctx.fillText(ln, x + 30, y + h * 0.70 + i * 34);
+  });
+  // the tone hairline at the numeral's foot
+  ctx.strokeStyle = rgba(toneHex, 0.9);
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x + 30, y + h * 0.58);
+  ctx.lineTo(x + 30 + 64, y + h * 0.58);
+  ctx.stroke();
+  if (opts.sub) {
+    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 600);
+    ctx.fillStyle = rgba(PALETTE.inkFaint, 0.9);
+    ctx.fillText(opts.sub, x + 30, y + h * 0.88);
+  }
+  ctx.restore();
+}

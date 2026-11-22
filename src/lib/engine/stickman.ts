@@ -1,0 +1,473 @@
+/**
+ * stickman.ts — THE PRINCIPAL's mind: pose specs, blending, gesture
+ * sentences, walks, takes.
+ *
+ * The character on screen is "the Counselor" — the film's host. His body
+ * language is composed, deliberate, unhurried: he does not bounce; he
+ * weighs his gestures. The pose system below encodes that register —
+ * every pose is a full skeleton spec, blending is linear per key, and
+ * all timing is a pure function of t (scrub-safe).
+ */
+
+import { clamp, clamp01, lerp, mix, hashStr, hash01, easeOutCubic, easeOutBack, springTo, drift } from './easing';
+
+const D2R = Math.PI / 180;
+
+export interface Pose {
+  rootY: number;          // pelvis vertical offset (px at rig scale 1)
+  lean: number;           // torso lean, degrees (+ = screen right)
+  headTilt: number;       // head tilt, degrees
+  headYaw: number;        // head yaw toward content, degrees
+  lAU: number; lAL: number;   // left arm upper/lower angle, deg
+  rAU: number; rAL: number;   // right arm upper/lower angle, deg
+  lLU: number; lLL: number;   // left leg upper/lower
+  rLU: number; rLL: number;
+  browRaise: number;      // 0..1
+  browAngle: number;      // deg, + = concerned inner-up
+  smile: number;          // 0..1
+  eyeL: number; eyeR: number;   // per-eye scale multipliers
+  shoulderDrop: number;   // px, + = near shoulder sinks (the wry slouch)
+  pelvisTilt: number;     // deg, + = right hip rises
+  shoulderTilt: number;   // deg, counter-rotation
+  lLift: number; rLift: number; // per-foot vertical lift (px)
+  lToe: number; rToe: number;   // shoe pitch, deg
+  lHand: HandGlyph;
+  rHand: HandGlyph;
+  blinkT?: number;        // explicit blink closure 0..1
+}
+
+export type HandGlyph =
+  | 'rest' | 'palm' | 'point' | 'fist' | 'grip'
+  | 'count1' | 'count2' | 'count3' | 'pinch';
+
+/**
+ * Angle convention (one rule, the whole rig): limbs are measured from
+ * VERTICAL-DOWN at their root — 0° hangs straight down, positive swings
+ * forward (+x at rig scale), 90° is horizontal, 180° is straight up.
+ * The knee/elbow add their own bend in the same direction. Scrub-safe,
+ * blendable, and readable at a glance in the pose library below.
+ */
+const POSE = (p: Partial<Pose>): Pose => ({
+  rootY: 0, lean: 0, headTilt: 0, headYaw: 0,
+  lAU: 10, lAL: 8, rAU: 14, rAL: 6,
+  lLU: 4, lLL: 3, rLU: 9, rLL: 4,
+  browRaise: 0, browAngle: 0, smile: 0,
+  eyeL: 1, eyeR: 1, shoulderDrop: 0,
+  pelvisTilt: 0, shoulderTilt: 0,
+  lLift: 0, rLift: 0, lToe: 0, rToe: 0,
+  lHand: 'rest', rHand: 'rest',
+  ...p,
+});
+
+/**
+ * The pose library — the Counselor's body language. Named for the beat
+ * they serve, all angles measured from vertical-down (legs) /
+ * vertical-down-shoulder (arms).
+ */
+export const POSES: Record<string, Pose> = {
+  // the resting stance — weight even, hands quiet
+  neutral: POSE({
+    lean: -1, smile: 0.1,
+  }),
+  // present toward the right (near arm sweeps the document)
+  presentR: POSE({
+    lean: 2, headYaw: 6,
+    rAU: 58, rAL: 44, rHand: 'palm',
+    browRaise: 0.14, smile: 0.12,
+  }),
+  presentL: POSE({
+    lean: -2, headYaw: -6,
+    lAU: 58, lAL: 44, lHand: 'palm',
+    browRaise: 0.14, smile: 0.12,
+  }),
+  // the deliberate point
+  pointR: POSE({
+    lean: 3, headYaw: 8,
+    rAU: 74, rAL: 8, rHand: 'point',
+    browRaise: 0.1, smile: 0.05,
+  }),
+  pointL: POSE({
+    lean: -3, headYaw: -8,
+    lAU: 74, lAL: 8, lHand: 'point',
+    browRaise: 0.1, smile: 0.05,
+  }),
+  // hands folded low — the counsel's patient stance
+  counsel: POSE({
+    lean: -2, headTilt: 2,
+    rAU: 34, rAL: 58, rHand: 'grip',
+    lAU: 38, lAL: 52, lHand: 'grip',
+    pelvisTilt: -2, shoulderTilt: 1.5,
+    smile: 0.16,
+  }),
+  // lean in — the confiding beat
+  leanIn: POSE({
+    lean: 8, headTilt: 5, headYaw: 4,
+    rAU: 36, rAL: 60, rHand: 'grip',
+    lAU: 40, lAL: 54, lHand: 'grip',
+    browRaise: 0.22, smile: 0.08,
+    rootY: 2,
+  }),
+  // hand to chin — the weighing beat
+  weigh: POSE({
+    lean: 3, headTilt: -3, headYaw: 6,
+    rAU: 66, rAL: 118, rHand: 'pinch',
+    browAngle: 6, browRaise: 0.32, smile: 0.02,
+  }),
+  // both palms open — the honest, broad claim
+  openArms: POSE({
+    lean: 0,
+    rAU: 78, rAL: 26, rHand: 'palm',
+    lAU: 78, lAL: 26, lHand: 'palm',
+    browRaise: 0.24, smile: 0.22,
+  }),
+  // the shrug — "the industry says so"
+  shrug: POSE({
+    lean: 0, headTilt: 4,
+    rAU: 24, rAL: 66, rHand: 'palm',
+    lAU: 24, lAL: 66, lHand: 'palm',
+    shoulderDrop: 6,
+    browRaise: 0.34, smile: 0.04,
+  }),
+  // the wry beat — one shoulder sinks, a dry half-smile
+  wry: POSE({
+    lean: -4, headTilt: -6, headYaw: -4,
+    lAU: 34, lAL: 22, lHand: 'grip',
+    rAU: 16, rAL: 10,
+    shoulderDrop: 9, pelvisTilt: 3,
+    smile: 0.3, browRaise: 0.12, eyeR: 0.82,
+  }),
+  // the shock — the cold open's second line
+  shock: POSE({
+    lean: -5, rootY: -4,
+    rAU: 96, rAL: 34, rHand: 'palm',
+    lAU: 96, lAL: 34, lHand: 'palm',
+    browRaise: 0.9, browAngle: 10, eyeL: 1.28, eyeR: 1.28, smile: 0,
+  }),
+  // counting on fingers — the audit's five questions
+  count1: POSE({
+    rAU: 52, rAL: 88, rHand: 'count1',
+    headYaw: 6, lean: 2, browRaise: 0.12, smile: 0.1,
+  }),
+  count2: POSE({
+    rAU: 50, rAL: 86, rHand: 'count2',
+    headYaw: 6, lean: 2, browRaise: 0.12, smile: 0.1,
+  }),
+  count3: POSE({
+    rAU: 48, rAL: 84, rHand: 'count3',
+    headYaw: 6, lean: 2, browRaise: 0.12, smile: 0.1,
+  }),
+  count4: POSE({
+    rAU: 46, rAL: 82, rHand: 'count3',
+    lAU: 60, lAL: 78, lHand: 'count1',
+    headYaw: 2, lean: 1, browRaise: 0.1, smile: 0.08,
+  }),
+  // the closing warmth
+  warm: POSE({
+    lean: -2, headTilt: 3,
+    rAU: 38, rAL: 62, rHand: 'grip',
+    lAU: 42, lAL: 56, lHand: 'grip',
+    smile: 0.34, browRaise: 0.1,
+  }),
+  // the verdict — arms crossed
+  verdict: POSE({
+    lean: 1, headTilt: 2,
+    rAU: 54, rAL: 96, rHand: 'grip',
+    lAU: 50, lAL: 92, lHand: 'grip',
+    browAngle: 4, smile: 0.04,
+  }),
+  // the walk (mid-stride) — keys driven by the cycle
+  walkPose: POSE({
+    lean: 1,
+    lLU: -14, lLL: 10, lLift: 3, lToe: -4,
+    rLU: 22, rLL: 26, rLift: 6, rToe: 6,
+    lAU: 26, lAL: 12, lHand: 'fist',
+    rAU: -6, rAL: 14, rHand: 'fist',
+    pelvisTilt: 4, shoulderTilt: -3,
+  }),
+  // the sit — perched on the bench edge (audit close)
+  sitEdge: POSE({
+    rootY: 26, lean: 4,
+    lLU: 34, lLL: 66, lLift: 0,
+    rLU: 28, rLL: 62, rLift: 0,
+    rAU: 46, rAL: 100, rHand: 'grip',
+    lAU: 50, lAL: 96, lHand: 'grip',
+    pelvisTilt: -3,
+  }),
+  // the deep lean back — the steelman's disarming honesty
+  leanBack: POSE({
+    rootY: 4, lean: -7, headTilt: -4,
+    rAU: 18, rAL: 16, rHand: 'rest',
+    lAU: 16, lAL: 14, lHand: 'rest',
+    pelvisTilt: 5, smile: 0.18,
+  }),
+  // the estate bow — for the close
+  bow: POSE({
+    lean: 12, headTilt: 10, rootY: 6,
+    rAU: 28, rAL: 32, rHand: 'grip',
+    lAU: 28, lAL: 32, lHand: 'grip',
+    smile: 0.24,
+  }),
+};
+
+// ── Blending ────────────────────────────────────────────────────────────────
+const NUM_KEYS: (keyof Pose)[] = [
+  'rootY', 'lean', 'headTilt', 'headYaw',
+  'lAU', 'lAL', 'rAU', 'rAL',
+  'lLU', 'lLL', 'rLU', 'rLL',
+  'browRaise', 'browAngle', 'smile',
+  'eyeL', 'eyeR', 'shoulderDrop',
+  'pelvisTilt', 'shoulderTilt',
+  'lLift', 'rLift', 'lToe', 'rToe',
+];
+
+export function blendPose(a: Pose, b: Pose, t: number): Pose {
+  const out: Pose = { ...a } as Pose;
+  for (const k of NUM_KEYS) {
+    (out as any)[k] = lerp(a[k] as number, b[k] as number, t);
+  }
+  out.lHand = t > 0.5 ? b.lHand : a.lHand;
+  out.rHand = t > 0.5 ? b.rHand : a.rHand;
+  if (a.blinkT !== undefined || b.blinkT !== undefined) {
+    out.blinkT = lerp(a.blinkT ?? 0, b.blinkT ?? 0, t);
+  }
+  return out;
+}
+
+// ── The living idle ─────────────────────────────────────────────────────────
+/** Breath cycle: 3.6s — slower than a cartoon, human at rest. */
+export function breatheAt(t: number): number {
+  return 0.5 + 0.5 * Math.sin((t / 3600) * Math.PI * 2);
+}
+
+/** Idle blink clock — deterministic; ~every 3-5s for 140ms. */
+export function blinkAt(t: number, seed = 0): number {
+  const period = 3400 + hash01(seed * 5.77) * 1600;
+  const phase = (t + hash01(seed) * period) % period;
+  if (phase < 60) return phase / 60;
+  if (phase < 140) return 1 - (phase - 60) / 80;
+  return 0;
+}
+
+/**
+ * accentPulse — the word-onset gesture accent: a fast rise and slow
+ * decay (280ms) keyed to content-word onsets. Drives the pose's spring
+ * target and the smear ghost.
+ */
+export function accentPulse(t: number, wordTimes: number[]): number {
+  let acc = 0;
+  for (const wt of wordTimes) {
+    const dt = t - wt;
+    if (dt >= -40 && dt < 340) {
+      const rise = clamp01((dt + 40) / 120);
+      const decay = 1 - easeOutCubic(clamp01((dt - 80) / 260));
+      acc = Math.max(acc, rise * decay);
+    }
+  }
+  return acc;
+}
+
+/**
+ * take — the "take" beat: a pose springs into its accent variant on a
+ * word strike (the double-take at the twist). Returns the blended pose.
+ */
+export function take(base: Pose, t: number, t0: number): Pose {
+  const dt = t - t0;
+  if (dt < 0 || dt > 640) return base;
+  const p = clamp01(dt / 640);
+  const s = Math.sin(p * Math.PI) * (1 - p * 0.4);
+  const accent: Pose = { ...base, headTilt: base.headTilt + 4 * s, browRaise: Math.min(1, base.browRaise + 0.3 * s), rootY: base.rootY - 3 * s };
+  return blendPose(base, accent, clamp01(s));
+}
+
+/**
+ * talkAt — mouth openness envelope from word onsets. Word durations are
+ * not known here; the envelope is onset-driven with per-word jitter from
+ * the word's own hash (open longer on long words).
+ */
+export function talkAt(t: number, wordTimes: number[], words?: string[]): number {
+  let open = 0;
+  for (let i = 0; i < wordTimes.length; i++) {
+    const wt = wordTimes[i];
+    const dt = t - wt;
+    const w = words?.[i] ?? 'x';
+    const dur = 110 + Math.min(240, w.length * 16);
+    if (dt >= -30 && dt < dur) {
+      const p = clamp01(dt / dur);
+      const env = Math.sin(Math.min(1, p * 1.35) * Math.PI) * 0.92;
+      open = Math.max(open, env * (0.72 + hash01(wt * 0.77) * 0.28));
+    }
+  }
+  return open;
+}
+
+export type Viseme = 'X' | 'A' | 'B' | 'C' | 'D' | 'E';
+
+/** Preston-Blair-style viseme pick from the active word's first letters. */
+export function visemeAt(t: number, wordTimes: number[], words?: string[]): Viseme {
+  for (let i = 0; i < wordTimes.length; i++) {
+    const dt = t - wordTimes[i];
+    if (dt >= -20 && dt < 220) {
+      const w = (words?.[i] ?? '').toLowerCase();
+      if (!w) return 'X';
+      const c = w[0];
+      if ('aeiou'.includes(c)) return 'A';
+      if ('mbp'.includes(c)) return 'B';
+      if ('fv'.includes(c)) return 'C';
+      if ('sztc'.includes(c)) return 'D';
+      if ('rl'.includes(c)) return 'E';
+      return 'A';
+    }
+  }
+  return 'X';
+}
+
+// ── Walk cycle ──────────────────────────────────────────────────────────────
+/**
+ * walkPoseAt — the stride. Phase 0..1 per full stride pair; the legs and
+ * arms swing through the estate's unhurried gait (a boardroom pace, not
+ * a sprint): contact → passing → contact.
+ */
+export function walkPoseAt(phase: number, dirSign: number = 1): Pose {
+  const ph = phase % 1;
+  const swingR = Math.sin(ph * Math.PI * 2) * 24 * dirSign;
+  const swingL = Math.sin((ph + 0.5) * Math.PI * 2) * 24 * dirSign;
+  const kneeR = 10 + Math.max(0, -Math.sin(ph * Math.PI * 2)) * 26;
+  const kneeL = 10 + Math.max(0, -Math.sin((ph + 0.5) * Math.PI * 2)) * 26;
+  const liftR = Math.max(0, Math.sin(ph * Math.PI * 2)) * 7;
+  const liftL = Math.max(0, Math.sin((ph + 0.5) * Math.PI * 2)) * 7;
+  const bob = Math.abs(Math.sin(ph * Math.PI * 2)) * -3;
+  const armR = 12 + Math.sin((ph + 0.5) * Math.PI * 2) * 16;
+  const armL = 12 + Math.sin(ph * Math.PI * 2) * 16;
+  return POSE({
+    lean: 2,
+    rootY: bob,
+    rLU: 4 + swingR, rLL: kneeR, rLift: liftR, rToe: liftR > 1 ? -6 : 4,
+    lLU: 4 + swingL, lLL: kneeL, lLift: liftL, lToe: liftL > 1 ? -6 : 4,
+    rAU: armR, rAL: 12, rHand: 'fist',
+    lAU: armL, lAL: 12, lHand: 'fist',
+    pelvisTilt: Math.sin(ph * Math.PI * 2) * 4,
+    shoulderTilt: Math.sin((ph + 0.5) * Math.PI * 2) * 3,
+  });
+}
+
+/** Blends the walk into an arrival pose over the last 260ms of a walk. */
+export function walkArrival(base: Pose, phase: number, remain01: number): Pose {
+  const walk = walkPoseAt(phase);
+  return blendPose(walk, base, clamp01(1 - remain01 / 260));
+}
+
+/**
+ * walkIn — position + stride phase for an entrance/exit walk.
+ * Returns (x, walkPhase | undefined). Distance-keyed stride: 620px/s.
+ */
+export function walkIn(
+  x0: number, x1: number, t: number, dur: number
+): { x: number; phase?: number } {
+  if (t <= 0) return { x: x0, phase: 0 };
+  if (t >= dur) return { x: x1 };
+  const p = clamp01(t / dur);
+  const eased = p < 0.92 ? p : 0.92 + (p - 0.92) * (1 - (p - 0.92) * 8); // mild settle
+  const x = lerp(x0, x1, easeOutCubic(Math.min(1, eased)));
+  const distance = Math.abs(x1 - x0) * p;
+  const phase = (distance / 155) % 1;
+  return { x, phase };
+}
+
+// ── The sentence-driven host ────────────────────────────────────────────────
+/** The gesture vocabulary a sentence can pull from (by register). */
+const GESTURES: Record<string, string[]> = {
+  neutral: ['neutral', 'counsel', 'presentR', 'presentL'],
+  present: ['presentR', 'presentL', 'openArms'],
+  point: ['pointR', 'pointL'],
+  weigh: ['weigh', 'wry', 'leanIn'],
+  warm: ['warm', 'openArms'],
+  verdict: ['verdict', 'leanBack'],
+  count: ['count1', 'count2', 'count3', 'count4'],
+};
+
+export interface PoseOpts {
+  gesture?: string;
+  speaking: boolean;
+  sentenceId?: string;
+  prevSentenceId?: string;
+  sentenceT?: number;
+  wordTimes?: number[];
+  pointBias?: 'left' | 'right';
+}
+
+/**
+ * poseAt — the living host. Blends: (1) the gesture cycle per sentence
+ * (deterministic per sentence id), (2) the accent spring on word
+ * onsets, (3) breathing + blink + a slow weight shift on long holds.
+ */
+export function poseAt(t: number, o: PoseOpts): Pose {
+  const base = POSES[o.gesture && POSES[o.gesture] ? o.gesture : 'neutral'];
+  const speaking = o.speaking;
+  const cycle = speaking ? 4600 : 6400;
+  const drift01 = (drift(t, hashStr(o.sentenceId ?? 'idle') * 7) + 1) / 2;
+  // the per-sentence gesture target (deterministic per sentence)
+  let target = base;
+  if (o.sentenceId) {
+    const bank = GESTURES[o.gesture ?? 'neutral'] ?? GESTURES.neutral;
+    const h = hashStr(o.sentenceId);
+    const pick = bank[Math.floor(h * bank.length) % bank.length];
+    // mirror point gestures by bias
+    const biased = pick === 'pointR' && o.pointBias === 'left' ? 'pointL'
+      : pick === 'pointL' && o.pointBias === 'right' ? 'pointR' : pick;
+    target = POSES[biased] ?? base;
+  }
+  // the cycle blend: the host drifts between the base and the target on
+  // the sentence clock (a slow, deliberate re-staging, never a twitch)
+  const cycleT = (t % cycle) / cycle;
+  const blend = clamp01((cycleT - 0.72) / 0.28) * (drift01 > 0.45 ? 1 : 0.7);
+  let pose = blendPose(base, target, blend);
+  // the accent spring on content-word onsets
+  const acc = accentPulse(t, o.wordTimes ?? []);
+  if (acc > 0.01) {
+    const leanBoost = pose.lean + 2.5 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
+    pose = {
+      ...pose,
+      lean: leanBoost,
+      headYaw: pose.headYaw + 1.6 * acc,
+      browRaise: Math.min(1, pose.browRaise + 0.16 * acc),
+      rootY: pose.rootY - 1.4 * acc,
+    };
+  }
+  // the living idle: breath, blink, the slow weight shift
+  const breath = breatheAt(t);
+  pose.rootY += Math.sin((t / 3600) * Math.PI * 2) * 1.7;
+  pose.lean += Math.sin((t / 5200) * Math.PI * 2 + 1.2) * 0.8;
+  pose.shoulderDrop += Math.sin((t / 4400) * Math.PI * 2) * 1.1 * (breath - 0.5);
+  if (!speaking) pose.lean += Math.sin((t / 8600) * Math.PI * 2) * 1.2;
+  return pose;
+}
+
+/** Sentence-onset take: the double-take fires on the first accent of a
+ *  sentence's first 600ms (driven by the scene on the twist beats). */
+export function sentenceTake(pose: Pose, t: number, sentenceStartMs?: number): Pose {
+  if (sentenceStartMs === undefined) return pose;
+  const dt = t - sentenceStartMs;
+  if (dt < 0 || dt > 700) return pose;
+  const s = Math.sin(clamp01(dt / 700) * Math.PI);
+  return {
+    ...pose,
+    headTilt: pose.headTilt + 3.4 * s,
+    browRaise: Math.min(1, pose.browRaise + 0.2 * s),
+    rootY: pose.rootY - 2 * s,
+  };
+}
+
+// ── Poses for the second character (the Heir / the Skeptic) ─────────────────
+export function heirPose(gesture: 'listen' | 'doubt' | 'eager' | 'leave' = 'listen'): Pose {
+  switch (gesture) {
+    case 'doubt':
+      return POSE({ lean: -3, headTilt: -6, browAngle: 8, rAU: 20, rAL: 30, lAU: 24, lAL: 26, smile: 0, eyeR: 0.85, shoulderDrop: 5 });
+    case 'eager':
+      return POSE({ lean: 5, rAU: 62, rAL: 46, rHand: 'palm', browRaise: 0.4, smile: 0.32, lAU: 14, lAL: 10 });
+    case 'leave':
+      return POSE({ lean: -6, rLU: 30, rLL: 40, lLU: 8, lLL: 12, rAU: -8, rAL: 16, lAU: 20, lAL: 12, headYaw: 10, browAngle: 5 });
+    case 'listen':
+    default:
+      return POSE({ lean: 0, rAU: 12, rAL: 10, lAU: 14, lAL: 8, headTilt: 2, smile: 0.12 });
+  }
+}

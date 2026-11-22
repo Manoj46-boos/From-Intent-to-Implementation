@@ -1,0 +1,364 @@
+/**
+ * scenes-host.ts — the host register: the Counselor on his stage.
+ *
+ * hostScene — the editorial composition: figure at the left third
+ * (staged on a warm pool of lamplight), the serif headline block filling
+ * the right two-thirds. Blocking walks between three stage blocks per
+ * sentence; gestures are sentence-keyed; the face enlarges on reactions.
+ *
+ * duoCounsel — the two-figure scenes (the deferred conversation, the
+ * roles, the speed argument), the skeptic, the leave.
+ *
+ * commentPrompt / endScreen — the engagement plates.
+ */
+
+import { clamp01, easeOutExpo, easeOutCubic, hashStr, lerp, drift } from './easing';
+import {
+  PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
+  paintBg, scenePlate, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
+} from './theme';
+import { goldMotes, subjectHalo, drawRule, impactRing } from './effects';
+import { SceneCtx } from './scene-context';
+import { registerFigureArea, scaleForFigureArea } from './composition';
+import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
+import { drawStickmanV3 } from './stickman-v3';
+
+// the blocking set — three stage blocks the host walks between
+const BLOCKS = [0.235, 0.30, 0.365];
+
+function hostGroundY(H: number): number {
+  return H * 0.845;
+}
+
+/** The host's rig scale: makes the figure own the host-family floor. */
+const HOST_RIG = 3.1;
+
+function drawHost(
+  g: SceneCtx,
+  cx: number,
+  opts: { pose: Pose; faceScale?: number; prop?: 'document' | 'pen'; talking?: boolean }
+): void {
+  const { ctx, W, H, t } = g;
+  const groundY = hostGroundY(H);
+  drawStickmanV3(ctx, cx, groundY, HOST_RIG, t, {
+    pose: opts.pose,
+    talk: opts.talking ? 1 : 0,
+    wordTimes: g.gWordTimes,
+    wordTexts: g.wordTexts,
+    beatT: t,
+    faceScale: opts.faceScale ?? 1,
+    prop: opts.prop,
+    subject: true,
+    figureTag: 'host',
+    shadow: 0.5,
+  });
+  void W;
+}
+
+/**
+ * hostScene — the editorial host beat. The layout: the host on the left
+ * third, the headline block on the right two-thirds (kicker chip, serif
+ * headline with the last line in gold, hairline rule, sub copy).
+ */
+export function hostScene(g: SceneCtx): void {
+  const { ctx, W, H, t } = g;
+  const s = g.s;
+  const headline = (s.headline as string) ?? 'The estate.\nGoverned.';
+  const sub = (s.sub as string) ?? '';
+  const kicker = (s.kicker as string) ?? 'THE ESTATE LEDGER';
+  const gesture = (s.gesture as string) ?? 'counsel';
+
+  // the room
+  paintBg(ctx, W, H, t, g.chapterTone);
+  scenePlate(ctx, W, H, g.chapterTone, 1, 'estate');
+  // the host's stage light
+  subjectHalo(ctx, W * 0.30, H * 0.42, W * 0.20, 1);
+  // the faint editorial column rules
+  ctx.save();
+  ctx.strokeStyle = rgba(PALETTE.ivory, 0.05);
+  ctx.lineWidth = 1.4;
+  [0.36, 0.5].forEach((u) => {
+    ctx.beginPath();
+    ctx.moveTo(W * u, H * 0.16);
+    ctx.lineTo(W * u, H * 0.82);
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  // ── the host — blocking walks between the sentence blocks ──
+  const entry = (s.entrance as string) ?? undefined;
+  const blockIdx = g.sentenceId
+    ? Math.floor(hashStr(g.sentenceId) * BLOCKS.length) % BLOCKS.length
+    : 1;
+  const targetX = W * BLOCKS[blockIdx];
+  let hx = targetX;
+  let walkPhase: number | undefined;
+  if (entry === 'walk' && t < 1500) {
+    const w = walkIn(W * 0.08, targetX, t, 1500);
+    hx = w.x;
+    walkPhase = w.phase;
+  }
+  const pose = poseAt(t + 200, {
+    gesture: walkPhase !== undefined ? 'walkPose' : gesture,
+    speaking: g.speaking,
+    sentenceId: g.sentenceId,
+    prevSentenceId: g.prevSentenceId,
+    sentenceT: g.sentenceT,
+    wordTimes: g.gWordTimes,
+    pointBias: 'right',
+  });
+  const facePop = clamp01((t - (g.d - 900)) / 900) * 0;
+  drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking });
+
+  // ── the type block — the right two-thirds ──
+  const tx = W * 0.475;
+  const tw = W * 0.44;
+  ctx.save();
+  const inP = clamp01((t - 150) / 700);
+  ctx.globalAlpha = inP;
+  ctx.translate(0, (1 - easeOutExpo(inP)) * 22);
+  // the kicker chip
+  chip(ctx, tx, H * 0.205, kicker, { tone: 'gold', size: 28 });
+  // the headline — engraved serif, last line gold
+  const lines = headline.split('\n');
+  let hSize = 96;
+  for (const ln of lines) hSize = Math.min(hSize, fitText(ctx, ln, tw, FONT_DISPLAY, 100, 600));
+  hSize = Math.max(hSize, TYPE_FLOOR + 12);
+  setFont(ctx, FONT_DISPLAY, hSize, 600);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  lines.forEach((ln, i) => {
+    const pop = clamp01((t - 220 - i * 140) / 620);
+    ctx.save();
+    ctx.globalAlpha = inP * pop;
+    ctx.fillStyle = i === lines.length - 1 ? PALETTE.goldDisplay : PALETTE.ivory;
+    ctx.fillText(ln, tx, H * 0.30 + i * hSize * 1.16);
+    ctx.restore();
+  });
+  // the hairline rule
+  drawRule(ctx, tx + W * 0.07, H * 0.30 + lines.length * hSize * 1.16 - hSize * 0.24, W * 0.1, 0.7);
+  // the sub — word-wrapped to the column
+  setFont(ctx, FONT_UI, Math.max(26, TYPE_FLOOR - 8), 500);
+  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
+  const subY0 = H * 0.30 + lines.length * hSize * 1.16 + 40;
+  const wrapped = sub
+    ? sub.split('\n').flatMap((para) => {
+        const words = para.split(' ');
+        const rows: string[] = [];
+        let cur = '';
+        for (const w of words) {
+          const trial = cur ? `${cur} ${w}` : w;
+          if (ctx.measureText(trial).width > tw && cur) { rows.push(cur); cur = w; }
+          else cur = trial;
+        }
+        if (cur) rows.push(cur);
+        return rows;
+      })
+    : [];
+  wrapped.forEach((ln, i) => {
+    ctx.fillText(ln, tx, subY0 + i * 42);
+  });
+  ctx.restore();
+
+  goldMotes(ctx, W, H, t, 0.8);
+}
+
+/**
+ * duoCounsel — the two-figure beats. Modes:
+ *   defer     — the founder and the heir, the conversation deferred
+ *   roles     — owner vs manager
+ *   speed     — the founder's edge vs the committee
+ *   leave     — the heir walks out of the charade
+ *   definition — Rockefeller vs the pile
+ */
+export function duoCounselScene(g: SceneCtx): void {
+  const { ctx, W, H, t } = g;
+  const s = g.s;
+  const mode = (s.mode as string) ?? 'roles';
+  const caption = (s.caption as string) ?? '';
+  const groundY = H * 0.86;
+  const talking = g.speaking;
+
+  paintBg(ctx, W, H, t, g.chapterTone);
+  scenePlate(ctx, W, H, g.chapterTone, 1, 'heirs');
+
+  const poseHost = poseAt(t + 400, { gesture: 'counsel', speaking: talking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
+  let poseB: Pose = POSES.neutral;
+  let bWalk: { x: number; phase?: number } | null = null;
+  const heirRig = 2.75;
+  const heirX = W * 0.68;
+  if (mode === 'defer') {
+    poseB = POSES.leanIn;
+  } else if (mode === 'roles') {
+    poseB = poseAt(t + 1000, { gesture: 'presentL', speaking: false });
+  } else if (mode === 'speed') {
+    poseB = POSES.weigh;
+  } else if (mode === 'definition') {
+    poseB = POSES.shrug;
+  } else if (mode === 'leave') {
+    const w = walkIn(W * 0.66, W * 1.12, t, 4200);
+    bWalk = w;
+  }
+
+  // the host — near, key-lit
+  subjectHalo(ctx, W * 0.30, H * 0.44, W * 0.2, 1);
+  drawStickmanV3(ctx, W * 0.285, groundY, HOST_RIG, t, {
+    pose: poseHost,
+    talk: talking ? 1 : 0,
+    wordTimes: g.gWordTimes,
+    wordTexts: g.wordTexts,
+    beatT: t,
+    subject: true,
+    figureTag: 'host',
+    subjectGroup: 'duo',
+    prop: mode === 'defer' ? 'document' : undefined,
+  });
+  // the second figure — the heir / skeptic, cooler register
+  const heirPoseFinal = bWalk ? POSES.walkPose : poseB;
+  drawStickmanV3(ctx, bWalk ? bWalk.x : heirX, groundY, heirRig, t + 600, {
+    pose: heirPoseFinal,
+    walkPhase: bWalk?.phase,
+    variant: 'skeptic',
+    subject: true,
+    figureTag: 'second',
+    subjectGroup: 'duo',
+    shadow: 0.38,
+  });
+
+  // the caption plate
+  if (caption) {
+    ctx.save();
+    const inP = clamp01((t - 350) / 600);
+    ctx.globalAlpha = inP;
+    const cw = W * 0.52;
+    const ch = H * 0.16;
+    const cx = W / 2;
+    const cy = H * 0.16;
+    estateCard(ctx, cx - cw / 2, cy, cw, ch, { tone: 'gold', shadow: 0.35 });
+    const size = fitText(ctx, caption, cw - 70, FONT_UI, 32, 600);
+    setFont(ctx, FONT_UI, Math.max(size, TYPE_FLOOR - 6), 600);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(caption, cx, cy + ch / 2);
+    ctx.restore();
+  }
+}
+
+/**
+ * reckoning — the paradox-resolve moment: the two claims collide, the
+ * host stands between them, the seal stamps the synthesis.
+ */
+export function reckoningScene(g: SceneCtx): void {
+  const { ctx, W, H, t } = g;
+  paintBg(ctx, W, H, t, g.chapterTone);
+  const claims = [
+    { text: 'The pile stays intact', tone: 'fail' },
+    { text: 'The family still functions', tone: 'endure' },
+  ] as { text: string; tone: string }[];
+  claims.forEach((c, i) => {
+    const pop = clamp01((t - i * 260) / 600);
+    ctx.save();
+    ctx.globalAlpha = pop;
+    const cw = W * 0.30;
+    const ch = H * 0.18;
+    const cx = W * (i === 0 ? 0.20 : 0.80);
+    const cy = H * 0.32;
+    estateCard(ctx, cx - cw / 2, cy, cw, ch, { tone: c.tone as any, shadow: 0.4 * pop });
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 700);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(c.text, cx, cy + ch / 2);
+    ctx.restore();
+  });
+  // the host between them
+  subjectHalo(ctx, W * 0.5, H * 0.5, W * 0.17, 1.1);
+  const pose = poseAt(t, { gesture: 'openArms', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
+  drawStickmanV3(ctx, W * 0.5, H * 0.855, HOST_RIG, t, {
+    pose,
+    talk: g.speaking ? 1 : 0,
+    wordTimes: g.gWordTimes,
+    wordTexts: g.wordTexts,
+    beatT: t,
+    subject: true,
+    figureTag: 'host',
+  });
+}
+
+/**
+ * commentPrompt — the mid-roll debate plate.
+ */
+export function commentPromptScene(g: SceneCtx): void {
+  const { ctx, W, H, t } = g;
+  const s = g.s;
+  const prompt = (s.prompt as string) ?? 'Which family succeeded?';
+
+  paintBg(ctx, W, H, t, g.chapterTone);
+  // the plate
+  const inP = clamp01(t / 500);
+  ctx.save();
+  ctx.globalAlpha = inP;
+  const pw = W * 0.62;
+  const ph = H * 0.34;
+  const px = W / 2 - pw / 2;
+  const py = H * 0.20 + (1 - easeOutExpo(inP)) * 26;
+  ctx.fillStyle = rgba('#0A1322', 0.9);
+  roundRect(ctx, px, py, pw, ph, 20);
+  ctx.fill();
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
+  ctx.lineWidth = 1.8;
+  roundRect(ctx, px + 1, py + 1, pw - 2, ph - 2, 20);
+  ctx.stroke();
+  drawSeal(ctx, px + 76, py + ph * 0.28, 34, 1);
+  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 800);
+  ctx.fillStyle = rgba(PALETTE.gold, 0.95);
+  ctx.letterSpacing = '4px';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('THE COMMENT DEBATE', px + 128, py + ph * 0.28);
+  ctx.letterSpacing = '0px';
+  const size = fitText(ctx, prompt, pw - 130, FONT_DISPLAY, 52, 600);
+  setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
+  ctx.fillStyle = PALETTE.ivory;
+  ctx.textAlign = 'left';
+  const lines = prompt.length > 66 ? [prompt.slice(0, 64), prompt.slice(64)] : [prompt];
+  lines.forEach((ln, i) => {
+    ctx.fillText(ln, px + 70, py + ph * (0.5 + i * 0.22));
+  });
+  ctx.restore();
+  goldMotes(ctx, W, H, t, 0.6);
+}
+
+/**
+ * endScreen — the closing plate: seal, next film, subscribe line.
+ */
+export function endScreenScene(g: SceneCtx): void {
+  const { ctx, W, H, t } = g;
+  const s = g.s;
+  const nextTitle = (s.nextTitle as string) ?? g.nextVideoTitle;
+
+  paintBg(ctx, W, H, t, 'gold');
+  const inP = clamp01(t / 700);
+  ctx.save();
+  ctx.globalAlpha = inP;
+  const cy = H * 0.42;
+  drawSeal(ctx, W / 2, cy - H * 0.17, H * 0.115, 1);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
+  ctx.fillStyle = rgba(PALETTE.gold, 0.95);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '6px';
+  ctx.fillText(g.channelName.toUpperCase(), W / 2, cy + 14);
+  ctx.letterSpacing = '0px';
+  const size = fitText(ctx, nextTitle, W * 0.56, FONT_DISPLAY, 58, 600);
+  setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR + 4), 600);
+  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillText(nextTitle, W / 2, cy + H * 0.11);
+  drawRule(ctx, W / 2, cy + H * 0.155, W * 0.14, 0.8);
+  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
+  ctx.fillText('Sources for every figure are in the description \u2014 check my footnotes.', W / 2, cy + H * 0.19);
+  ctx.restore();
+  goldMotes(ctx, W, H, t, 1.1);
+}

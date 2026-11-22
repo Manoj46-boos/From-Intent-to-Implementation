@@ -1,0 +1,226 @@
+/**
+ * composition.ts — the frame's ownership law.
+ *
+ * Three rules, enforced offline by the harness:
+ *   1. EVERY FRAME BELONGS TO A FAMILY (host / data / statement) and the
+ *      family declares what owns the frame and how much of it the subject
+ *      must OCCUPY: host beats — the figure fills ≥ 10% of frame area;
+ *      data beats — the hero document fills ≥ 18%.
+ *   2. ONE DARK MASS + ONE GOLD MASS per frame — the ink on the documents
+ *      is the dark; the gold hardware (the seal, the numerals, the hair)
+ *      is the bright. Never two of either.
+ *   3. Figures and heroes register their true drawn bbox as a side effect
+ *      of drawing; the harness asserts the floors per frame. Scrub-safe.
+ */
+
+export type FrameFamily = 'host' | 'data' | 'statement';
+
+export const AREA_FLOORS = {
+  hostFigurePct: 10,
+  dataHeroPct: 18,
+};
+
+/** Scene types that always stage the presenter (the host family). */
+const HOST_FAMILY_TYPES = new Set([
+  'host', 'duoCounsel', 'auditClose', 'endScreen', 'commentPrompt',
+  'walkHost', 'sealStamp', 'paradoxResolve', 'reckoning',
+]);
+const STATEMENT_FAMILY_TYPES = new Set(['bigText', 'quoteCard', 'auditCard', 'stampCard']);
+
+export function familyOf(sceneType: string): FrameFamily {
+  if (HOST_FAMILY_TYPES.has(sceneType)) return 'host';
+  if (STATEMENT_FAMILY_TYPES.has(sceneType)) return 'statement';
+  return 'data';
+}
+
+export const FAMILY_TEMPLATE: Record<
+  FrameFamily,
+  { darkMass: string; brightMass: string; figureFloorPct: number; heroFloorPct: number }
+> = {
+  host: {
+    darkMass: 'the figure ink (the presenter is the dark mass against the light)',
+    brightMass: 'one gold hero accent (the seal, the numeral, the hairline) — never gold confetti',
+    figureFloorPct: AREA_FLOORS.hostFigurePct,
+    heroFloorPct: 0,
+  },
+  data: {
+    darkMass: 'the document ink + the hero numeral',
+    brightMass: 'the gold hardware of the document (the rule, the seal, the highlighted value)',
+    figureFloorPct: 0,
+    heroFloorPct: AREA_FLOORS.dataHeroPct,
+  },
+  statement: {
+    darkMass: 'the display headline (ivory serif on navy)',
+    brightMass: 'the gold kicker rule',
+    figureFloorPct: 0,
+    heroFloorPct: AREA_FLOORS.dataHeroPct,
+  },
+};
+
+// ── Per-frame context (set by the director, read by scene drawers) ──────────
+export interface FrameContext {
+  W: number;
+  H: number;
+  sceneKey: string;
+  sceneType: string;
+  family: FrameFamily;
+  t: number;
+}
+
+let FRAME_CTX: FrameContext = {
+  W: 1920, H: 1080, sceneKey: '?', sceneType: '?', family: 'data', t: 0,
+};
+
+export function setFrameContext(ctx: FrameContext): void {
+  FRAME_CTX = ctx;
+}
+
+export function frameContext(): FrameContext {
+  return FRAME_CTX;
+}
+
+// ── The occupancy registry (reset per frame, asserted per frame) ────────────
+export interface AreaReg {
+  sceneKey: string;
+  label: string;
+  kind: 'figure' | 'hero';
+  family: FrameFamily;
+  x: number;
+  y: number;
+  wPx: number;
+  hPx: number;
+  pctArea: number;
+  /** multi-figure subjects merge into ONE union bbox under a group tag. */
+  group?: string;
+}
+
+const AREA_REG: AreaReg[] = [];
+
+export function resetOccupancy(): void {
+  AREA_REG.length = 0;
+}
+
+export function areaRegistry(): AreaReg[] {
+  return AREA_REG.slice();
+}
+
+export function figureAreaPct(wPx: number, hPx: number, frameW: number, frameH: number): number {
+  if (frameW <= 0 || frameH <= 0 || wPx <= 0 || hPx <= 0) return 0;
+  return (wPx * hPx) / (frameW * frameH) * 100;
+}
+
+/** rig scale that makes a unitW×unitH rig own pct% of the frame's area. */
+export function scaleForFigureArea(
+  unitW: number, unitH: number, pct: number, frameW: number, frameH: number
+): number {
+  if (unitW <= 0 || unitH <= 0) return 1;
+  return Math.sqrt((pct / 100) * frameW * frameH / (unitW * unitH));
+}
+
+export function registerFigureArea(
+  sceneKey: string, label: string,
+  x: number, y: number, wPx: number, hPx: number,
+  frameW: number, frameH: number,
+  group?: string
+): void {
+  AREA_REG.push({
+    sceneKey, label, kind: 'figure', family: FRAME_CTX.family,
+    x: Math.round(x), y: Math.round(y),
+    wPx: Math.round(wPx), hPx: Math.round(hPx),
+    pctArea: Math.round(figureAreaPct(wPx, hPx, frameW, frameH) * 10) / 10,
+    group,
+  });
+}
+
+export function registerHeroArea(
+  sceneKey: string, label: string, wPx: number, hPx: number,
+  frameW: number, frameH: number
+): void {
+  AREA_REG.push({
+    sceneKey, label, kind: 'hero', family: FRAME_CTX.family,
+    x: 0, y: 0,
+    wPx: Math.round(wPx), hPx: Math.round(hPx),
+    pctArea: Math.round(figureAreaPct(wPx, hPx, frameW, frameH) * 10) / 10,
+  });
+}
+
+export interface OccupancyViolation {
+  sceneKey: string;
+  label: string;
+  reason: string;
+}
+
+export function occupancyViolations(): OccupancyViolation[] {
+  const out: OccupancyViolation[] = [];
+  const merged: AreaReg[] = [];
+  const groups = new Map<string, AreaReg[]>();
+  for (const a of AREA_REG) {
+    if (a.kind === 'figure' && a.group) {
+      const g = groups.get(a.group) ?? [];
+      g.push(a);
+      groups.set(a.group, g);
+    } else {
+      merged.push(a);
+    }
+  }
+  for (const [tag, g] of groups) {
+    const x0 = Math.min(...g.map((e) => e.x));
+    const y0 = Math.min(...g.map((e) => e.y));
+    const x1 = Math.max(...g.map((e) => e.x + e.wPx));
+    const y1 = Math.max(...g.map((e) => e.y + e.hPx));
+    merged.push({
+      ...g[0],
+      label: `${tag}(${g.length}d)`,
+      x: x0, y: y0, wPx: x1 - x0, hPx: y1 - y0,
+      pctArea: Math.round(figureAreaPct(x1 - x0, y1 - y0, FRAME_CTX.W, FRAME_CTX.H) * 10) / 10,
+    });
+  }
+  for (const a of merged) {
+    const floor = a.kind === 'figure'
+      ? FAMILY_TEMPLATE[a.family].figureFloorPct
+      : FAMILY_TEMPLATE[a.family].heroFloorPct;
+    if (floor > 0 && a.pctArea < floor) {
+      out.push({
+        sceneKey: a.sceneKey,
+        label: `${a.kind}:${a.label}`,
+        reason:
+          a.kind === 'figure'
+            ? `figure owns ${a.pctArea}% of frame area (floor ${floor}%) — raise the staging rig or tighten the framing`
+            : `hero object owns ${a.pctArea}% of frame area (floor ${floor}%) — scale the hero to the data-beat template`,
+      });
+    }
+  }
+  return out;
+}
+
+// ── The value-structure gate (ONE dark mass + ONE gold mass) ────────────────
+export interface ValueSample {
+  darkPct: number;
+  brightPct: number;
+}
+
+/**
+ * The value bands for the MIDNIGHT register — inverted from the old film:
+ * the frame is dark-dominant by design, so the DARK floor is high (the
+ * navy walls are the field) and the guard watches the GOLD mass instead.
+ */
+const VALUE_BANDS: Record<FrameFamily, { dark: [number, number]; bright: [number] }> = {
+  host: { dark: [46, 92], bright: [0.35] },
+  data: { dark: [40, 94], bright: [0.22] },
+  statement: { dark: [50, 96], bright: [0.2] },
+};
+
+export function valueMassViolations(sample: ValueSample, family: FrameFamily): string[] {
+  const band = VALUE_BANDS[family];
+  const out: string[] = [];
+  if (sample.darkPct < band.dark[0]) {
+    out.push(`frame too bright (${sample.darkPct.toFixed(1)}% < ${band.dark[0]}% dark) — the navy register is lost`);
+  }
+  if (sample.darkPct > band.dark[1]) {
+    out.push(`frame flooded dark (${sample.darkPct.toFixed(1)}% > ${band.dark[1]}%) — near-black, no light structure`);
+  }
+  if (sample.brightPct < band.bright[0]) {
+    out.push(`NO gold mass (${sample.brightPct.toFixed(2)}% < ${band.bright[0]}%) — the frame has no value accent`);
+  }
+  return out;
+}

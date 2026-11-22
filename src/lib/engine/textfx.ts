@@ -1,0 +1,347 @@
+/**
+ * textfx.ts — the film's text layer.
+ *
+ * Captions: an ivory-on-navy pill with the estate's serif — karaoke
+ * word-lift synced to the voice. Chapter cards: the estate plate with
+ * the seal, the roman numeral and the silk wipe. The progress rail: a
+ * gold hairline with chapter diamonds. All on the lower caption zone,
+ * clear of the figures.
+ */
+
+import { clamp01, easeOutExpo, easeOutCubic, hash01, lerp } from './easing';
+import { PALETTE, rgba, setFont, fitText, wrapText, roundRect, drawSeal, FONT_DISPLAY, FONT_UI, CAPTION_ZONE_TOP, TYPE_FLOOR, LABEL_FLOOR } from './theme';
+
+export interface CaptionWord {
+  t: number; d: number; w: string;
+}
+export interface CaptionLine {
+  start: number; end: number;
+  words: CaptionWord[];
+}
+
+const CAPTION_MAX_W = 0.62;
+
+/**
+ * drawCaptions — the karaoke pill. The active word lifts to ivory-gold
+ * while its siblings stay muted; the pill keeps a soft navy glass so it
+ * reads over any scene, and a gold hairline caps it.
+ */
+export function drawCaptions(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  lines: CaptionLine[],
+  tMs: number,
+  opts: { scale?: number; style?: 'karaoke' | 'plain' } = {}
+): void {
+  const active = lines.find((l) => tMs >= l.start && tMs <= l.end + 240);
+  if (!active) return;
+  const scale = opts.scale ?? 1;
+  const enter = clamp01((tMs - active.start) / 260);
+  const exit = tMs > active.end ? clamp01(1 - (tMs - active.end) / 240) : 1;
+  const alpha = Math.min(enter, exit);
+  const words = active.words;
+  const size = 40 * scale;
+  setFont(ctx, FONT_UI, size, 700);
+  const spaceW = ctx.measureText(' ').width;
+  const maxW = W * CAPTION_MAX_W;
+  // wrap
+  const rows: CaptionWord[][] = [];
+  let cur: CaptionWord[] = [];
+  let curW = 0;
+  for (const w of words) {
+    const ww = ctx.measureText(w.w).width;
+    if (curW + ww + spaceW > maxW && cur.length) {
+      rows.push(cur);
+      cur = [];
+      curW = 0;
+    }
+    cur.push(w);
+    curW += ww + spaceW;
+  }
+  if (cur.length) rows.push(cur);
+  const rowH = size * 1.42;
+  const pillW = Math.min(maxW, Math.max(...rows.map((r) => r.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (r.length - 1)))) + 72;
+  const pillH = rowH * rows.length + 40;
+  const cx = W / 2;
+  const baseY = Math.min(H - pillH - 44, H - 120 - pillH * 0.5) + (1 - easeOutCubic(enter)) * 14;
+  const py = baseY;
+  const px = cx - pillW / 2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  // the glass pill
+  ctx.fillStyle = rgba('#060B16', 0.72);
+  roundRect(ctx, px, py, pillW, pillH, 18);
+  ctx.fill();
+  // the gold cap hairline
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(px + 26, py + 1);
+  ctx.lineTo(px + pillW - 26, py + 1);
+  ctx.stroke();
+  // the words
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  let ry = py + 20 + rowH * 0.5;
+  for (const row of rows) {
+    const rowW = row.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (row.length - 1);
+    let rx = cx - rowW / 2;
+    for (const w of row) {
+      const spoken = tMs >= w.t;
+      const justSpoken = tMs >= w.t && tMs < w.t + 200;
+      ctx.fillStyle = spoken
+        ? rgba(PALETTE.gold, justSpoken ? 1 : 0.86)
+        : rgba(PALETTE.ivorySoft, 0.72);
+      ctx.fillText(w.w, rx, ry + (justSpoken ? -2.4 : 0));
+      rx += ctx.measureText(w.w).width + spaceW;
+    }
+    ry += rowH;
+  }
+  ctx.restore();
+}
+
+/**
+ * drawChapterCard — the estate chapter plate: the seal, the roman
+ * numeral, the chapter title in engraved serif, the gold hairlines.
+ * Rises with the silk wipe (the director runs the wipe; this card holds).
+ */
+export function drawChapterCard(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  idx: number,
+  title: string,
+  tMs: number,
+  durMs: number,
+  channelName: string
+): void {
+  const p = clamp01(tMs / durMs);
+  const inP = clamp01(tMs / 460);
+  const outP = clamp01((durMs - tMs) / 360);
+  const alpha = Math.min(inP, outP);
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  // the plate
+  const cw = W * 0.46;
+  const ch = H * 0.36;
+  const cx = W / 2;
+  const cy = H * 0.46;
+  const px = cx - cw / 2;
+  const py = cy - ch / 2 + (1 - easeOutExpo(inP)) * 26;
+  ctx.fillStyle = rgba('#0A1322', 0.88);
+  roundRect(ctx, px, py, cw, ch, 20);
+  ctx.fill();
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
+  ctx.lineWidth = 2;
+  roundRect(ctx, px + 1, py + 1, cw - 2, ch - 2, 20);
+  ctx.stroke();
+  // corner ticks
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+  ctx.lineWidth = 2.6;
+  const tk = 26;
+  ctx.beginPath();
+  ctx.moveTo(px, py + tk); ctx.lineTo(px, py); ctx.lineTo(px + tk, py);
+  ctx.moveTo(px + cw - tk, py); ctx.lineTo(px + cw, py); ctx.lineTo(px + cw, py + tk);
+  ctx.moveTo(px + cw, py + ch - tk); ctx.lineTo(px + cw, py + ch); ctx.lineTo(px + cw - tk, py + ch);
+  ctx.moveTo(px + tk, py + ch); ctx.lineTo(px, py + ch); ctx.lineTo(px, py + ch - tk);
+  ctx.stroke();
+  // the seal
+  drawSeal(ctx, cx, py + ch * 0.24, ch * 0.13, 1);
+  // the roman numeral — the gold display register
+  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const roman = romans[Math.min(idx, romans.length - 1)];
+  setFont(ctx, FONT_UI, 30, 800);
+  ctx.fillStyle = rgba(PALETTE.gold, 0.95);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '6px';
+  ctx.fillText(roman, cx, py + ch * 0.42);
+  ctx.letterSpacing = '0px';
+  // the hairline rule
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(cx - 110, py + ch * 0.48);
+  ctx.lineTo(cx + 110, py + ch * 0.48);
+  ctx.stroke();
+  // the title — engraved serif
+  const size = fitText(ctx, title, cw - 100, FONT_DISPLAY, 52, 600);
+  setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
+  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillText(title, cx, py + ch * 0.62);
+  // the channel line
+  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 600);
+  ctx.fillStyle = rgba(PALETTE.ivoryFaint, 0.9);
+  ctx.fillText(channelName.toUpperCase(), cx, py + ch * 0.78);
+  ctx.restore();
+}
+
+/** drawWatermark — the estate monogram, quiet, top-right. */
+export function drawWatermark(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  tMs: number,
+  channelName: string
+): void {
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  drawSeal(ctx, W - 74, 74, 34, 1);
+  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 9), 700);
+  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '3px';
+  ctx.fillText(channelName.toUpperCase(), W - 122, 74);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+}
+
+/**
+ * drawProgressBar — the film's rail: a gold hairline along the foot with
+ * a chapter diamond at the active chapter.
+ */
+export function drawProgressBar(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  tMs: number,
+  durationMs: number,
+  chapterRanges: { startMs: number; index: number }[]
+): void {
+  const y = H - 26;
+  const x0 = W * 0.08;
+  const x1 = W * 0.92;
+  const p = clamp01(tMs / Math.max(1, durationMs));
+  ctx.save();
+  // the track
+  ctx.strokeStyle = rgba(PALETTE.ivoryFaint, 0.30);
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(x0, y);
+  ctx.lineTo(x1, y);
+  ctx.stroke();
+  // the filled rail — gold
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.9);
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(x0, y);
+  ctx.lineTo(x0 + (x1 - x0) * p, y);
+  ctx.stroke();
+  // the head — a small gold lozenge
+  const hx = x0 + (x1 - x0) * p;
+  ctx.fillStyle = rgba(PALETTE.goldDisplay, 1);
+  ctx.beginPath();
+  ctx.moveTo(hx, y - 6);
+  ctx.lineTo(hx + 5, y);
+  ctx.lineTo(hx, y + 6);
+  ctx.lineTo(hx - 5, y);
+  ctx.closePath();
+  ctx.fill();
+  // the chapter diamonds
+  for (const ch of chapterRanges.slice(1)) {
+    const cx = x0 + (x1 - x0) * clamp01(ch.startMs / Math.max(1, durationMs));
+    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.5);
+    ctx.beginPath();
+    ctx.moveTo(cx, y - 4);
+    ctx.lineTo(cx + 4, y);
+    ctx.lineTo(cx, y + 4);
+    ctx.lineTo(cx - 4, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** drawChapterLabel — the small running kicker, top-left. */
+export function drawChapterLabel(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  kicker: string,
+  tMs: number
+): void {
+  const alpha = clamp01(tMs / 400) * clamp01((2400 - tMs) / 800);
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 700);
+  ctx.fillStyle = rgba(PALETTE.gold, 0.9);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '4px';
+  ctx.fillText(kicker.toUpperCase(), W * 0.08, H * 0.105);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+}
+
+/**
+ * drawEndScreen — the closing plate: the seal, the next-film pointer,
+ * the subscribe line, the source-ledger note. 6.5s hold.
+ */
+export function drawEndScreen(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  tMs: number,
+  channelName: string,
+  nextTitle: string
+): void {
+  const alpha = clamp01(tMs / 600);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const cy = H * 0.42;
+  drawSeal(ctx, W / 2, cy - H * 0.16, H * 0.11, 1);
+  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 800);
+  ctx.fillStyle = rgba(PALETTE.gold, 0.95);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '5px';
+  ctx.fillText('THE ESTATE LEDGER', W / 2, cy + 10);
+  ctx.letterSpacing = '0px';
+  const size = fitText(ctx, nextTitle, W * 0.5, FONT_DISPLAY, 54, 600);
+  setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
+  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillText(nextTitle, W / 2, cy + H * 0.10);
+  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
+  ctx.fillText('Sources for every figure are in the description — check my footnotes.', W / 2, cy + H * 0.17);
+  ctx.restore();
+}
+
+/** drawStamp — the verdict stamp: a gold "VERIFIED"/"RETIRE IT" seal slam. */
+export function drawStamp(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  text: string,
+  ageMs: number,
+  rotate = -0.12
+): void {
+  if (ageMs < 0 || ageMs > 5000) return;
+  const pop = easeOutExpo(clamp01(ageMs / 340));
+  const s = 0.7 + 0.3 * pop;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rotate);
+  ctx.scale(s, s);
+  ctx.globalAlpha = pop * 0.95;
+  const w = Math.max(260, ctx.measureText(text).width * 1.7);
+  ctx.strokeStyle = rgba(PALETTE.fail, 0.9);
+  ctx.lineWidth = 7;
+  roundRect(ctx, -w / 2, -54, w, 108, 12);
+  ctx.stroke();
+  ctx.lineWidth = 3;
+  roundRect(ctx, -w / 2 + 12, -42, w - 24, 84, 8);
+  ctx.stroke();
+  setFont(ctx, FONT_UI, 56, 800);
+  ctx.fillStyle = rgba(PALETTE.fail, 0.95);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '8px';
+  ctx.fillText(text, 0, 0);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+}
