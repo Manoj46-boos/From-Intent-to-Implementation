@@ -13,13 +13,25 @@
  * are on, any content whose lowest edge crosses the reserved band is a
  * violation, pill live or not. The drawers register their content; the
  * harness runs the sweep with the guard on.
+ *
+ * (P3.1 / audit B10) FIGURE-VERSUS-CONTENT: the guard that caught text-
+ * on-text now also points at the presenter. Every staged figure
+ * registers its drawn ink bbox (stickman-v3, as a side effect of
+ * drawing); the sweep asserts the figure never intersects a live
+ * content rect deeper than the touch pad — the hand may land ON an
+ * edge (the 3–8px contact pad), it may never cover the data. Fails the
+ * sweep exactly like the caption gates.
  */
 
 import { CAPTION_ZONE_TOP } from './theme';
 
+/** How deep a figure may overlap a content rect before it counts as
+ *  occlusion (px). The contact pad (3–8px) plus shadow/antialias slack. */
+export const FIGURE_CONTENT_DEPTH = 12;
+
 export interface GuardRect {
   id: string;
-  kind: 'pill' | 'content' | 'fixed';
+  kind: 'pill' | 'content' | 'fixed' | 'figure';
   x: number;
   y: number;
   w: number;
@@ -78,6 +90,33 @@ export function registerText(id: string, x: number, y: number, w: number, h: num
   registerRect({ id, kind: 'content', x, y, w, h, depth: 6 });
 }
 
+/** (P3.1) the figure's drawn ink bbox — registered by stickman-v3 as a
+ *  side effect of drawing, so the sweep sees the TRUE drawn footprint. */
+export function registerFigureZone(id: string, x: number, y: number, w: number, h: number): void {
+  if (w <= 0 || h <= 0) return;
+  registerRect({ id, kind: 'figure', x, y, w, h });
+}
+
+/** (P3.1) the figure's LIMB footprint — a segment sampled into small
+ *  rects, so a diagonal arm is held to the pixels it actually crosses
+ *  instead of the corner-heavy bounding box of its endpoints. The hand
+ *  may land ON an edge through the contact pad; anything deeper fails. */
+export function registerFigureSegment(
+  id: string,
+  x0: number, y0: number, x1: number, y1: number,
+  widthPx: number
+): void {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  const steps = Math.max(1, Math.ceil(len / 42));
+  const r = Math.max(9, widthPx / 2);
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const x = x0 + (x1 - x0) * u;
+    const y = y0 + (y1 - y0) * u;
+    registerRect({ id: `${id}:${i}`, kind: 'figure', x: x - r, y: y - r, w: r * 2, h: r * 2 });
+  }
+}
+
 export function declareHostContact(id: string, x: number, y: number, w: number, h: number): void {
   registerRect({ id: `contact:${id}`, kind: 'fixed', x, y, w, h, depth: 2 });
 }
@@ -127,7 +166,27 @@ export function collectViolations(): Violation[] {
       }
     }
   }
-  // dedupe (a rect can violate both sweeps)
+  // ── sweep 3 (P3.1 / B10): the figure never paints over live content.
+  // The hand may land ON an edge through the contact pad; anything deeper
+  // is the occlusion class the audit recorded in 14 scenes.
+  const figures = REG.filter((r) => r.kind === 'figure');
+  for (const f of figures) {
+    for (const c of contents) {
+      const dx = Math.max(0, Math.min(f.x + f.w, c.x + c.w) - Math.max(f.x, c.x));
+      const dy = Math.max(0, Math.min(f.y + f.h, c.y + c.h) - Math.max(f.y, c.y));
+      const depth = Math.min(dx, dy);
+      if (depth > FIGURE_CONTENT_DEPTH) {
+        out.push({
+          id: c.id,
+          kind: 'figure-vs-content',
+          rect: { x: f.x, y: f.y, w: f.w, h: f.h },
+          pill: { x: c.x, y: c.y, w: c.w, h: c.h },
+          depth: Math.round(depth),
+        });
+      }
+    }
+  }
+  // dedupe (a rect can violate several sweeps)
   const seen = new Set<string>();
   return out.filter((v) => {
     const k = `${v.kind}:${v.id}:${Math.round(v.rect.x)},${Math.round(v.rect.y)}`;

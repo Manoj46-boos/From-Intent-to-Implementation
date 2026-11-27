@@ -23,7 +23,7 @@ import { registerFigureArea, scaleForFigureArea } from './composition';
 import { registerText } from './collision';
 import { speakerIsSecond } from './narration';
 import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
-import { drawStickmanV3 } from './stickman-v3';
+import { drawStickmanV3, figureHeadRegistry } from './stickman-v3';
 
 // the blocking set — three stage blocks the host walks between. (A8)
 // The blocks sit close enough to the headline column that the host's
@@ -293,7 +293,13 @@ export function duoCounselScene(g: SceneCtx): void {
   }
 
   // (3.1) the hand-across timing — the document travels across the table
-  // plane from the founder's reach to the heir's, at their hand height
+  // plane from the founder's reach to the heir's, at their hand height.
+  // (audit B14) BOTH hands hold the OBJECT through the exchange: the
+  // founder's palm grips the document's near edge, the heir's grips its
+  // far edge, 52px apart ON the 120px document — the film's one
+  // two-character emotional beat is a hand-off, not two arms fighting
+  // over nothing (frame 32). The exchange windows overlap 0.38–0.62 so
+  // the object is never unheld.
   const handoffP = easeInOutCubic(clamp01((t - 2400) / 1000));
   const handoffDocX = lerp(W * 0.285 + 150, W * 0.62 - 150, handoffP);
   const handoffDocY = groundY - H * 0.30 - Math.sin(Math.PI * handoffP) * 18;
@@ -322,11 +328,22 @@ export function duoCounselScene(g: SceneCtx): void {
     subjectGroup: 'duo',
     alpha: speaker2 ? 0.9 : 1,
     prop: mode === 'defer' && t < 2400 ? 'document' : undefined,
-    // (3.1) real blocking — in defer, the founder's hand CARRIES the
-    // document across the table toward the heir
-    contact: mode === 'defer' && t >= 2400 && handoffP < 0.55
-      ? { x: handoffDocX - 44, y: handoffDocY, hand: 'palm', bend: 1 }
-      : undefined,
+    // (B14) the founder CARRIES the document across — his palm grips
+    // the document's near edge (ON the object), releasing only after the
+    // heir's grip is seated. Before the hand-off his hand RESTS ON the
+    // desk edge (the banker at his desk — no arm reaching into void).
+    contact: mode === 'defer'
+      ? (t >= 2400 && handoffP < 0.62
+          ? { x: handoffDocX - 26, y: handoffDocY, hand: 'palm', bend: 1 }
+          : t < 2400
+            ? { x: W * 0.285 + 30 * hostRig, y: H * 0.66, hand: 'palm', bend: 1 }
+            : undefined)
+      : mode === 'leave'
+        // (B14) in leave the founder's hand stays ON the desk — the
+        // walking heir's swing can never overlap it (frame 33: two hands
+        // meeting at one point over nothing)
+        ? { x: W * 0.285 + 30 * hostRig, y: H * 0.66, hand: 'palm', bend: 1 }
+        : undefined,
   });
   // the second figure — the Heir / the Skeptic, in THEIR material.
   // (3.1) the two figures FACE EACH OTHER: flip mirrors the second
@@ -343,9 +360,11 @@ export function duoCounselScene(g: SceneCtx): void {
     alpha: speaker2 ? 1 : 0.9,
     shadow: 0.38,
     flip: mode !== 'leave' || bWalk === null,
-    // (3.1) the hand-across: the heir RECEIVES the document as it arrives
-    contact: mode === 'defer' && t >= 2400 && handoffP >= 0.45
-      ? { x: handoffDocX + 44, y: handoffDocY, hand: 'palm', bend: -1 }
+    // (B14) the heir RECEIVES the document — his palm grips the far edge
+    // (ON the object) as it arrives, overlapping the founder's hold
+    // through the 0.38–0.62 exchange window
+    contact: mode === 'defer' && t >= 2400 && handoffP >= 0.38
+      ? { x: handoffDocX + 26, y: handoffDocY, hand: 'palm', bend: -1 }
       : undefined,
     pointAt: bWalk
       ? undefined
@@ -353,12 +372,18 @@ export function duoCounselScene(g: SceneCtx): void {
         ? { x: handoffDocX - 30, y: handoffDocY - 50, w: 60, h: 100, hand: 'point' }
         : secondPoint,
   });
-  // ── (C5) the speaker's voice marks — three animated gold arcs by the
-  // active speaker's head: the film's own speech indicator, deterministic
-  // in t. Drawn AFTER the figures so they read over the halo.
+  // ── (C5) the speaker's voice marks — three animated gold arcs beside
+  // the active speaker's MOUTH: (audit B15) the old seat guessed the head
+  // position from a height formula and clipped the hair crest — the
+  // anchors now read the figure's TRUE drawn head (the head registry),
+  // so the arcs sit at cheek height, outside the face's silhouette,
+  // fanning AWAY from the head at every pose and look-at. Drawn AFTER
+  // the figures so they read over the halo.
   if (!bWalk) {
-    const spX = speaker2 ? heirX : W * 0.285;
-    const headY = groundY - 234 * (speaker2 ? heirRigFinal : hostRig) * 0.885;
+    const head = figureHeadRegistry.get(speaker2 ? 'second' : 'host');
+    const side = speaker2 ? -1 : 1;
+    const ax = head ? head.x + side * (head.r * 1.12 + 6) : (speaker2 ? heirX : W * 0.285) + side * 46;
+    const ay = head ? head.y + head.r * 0.32 : groundY - 234 * (speaker2 ? heirRigFinal : hostRig) * 0.795;
     const marks = talking ? (t / 260) % 3 : -1;
     ctx.save();
     ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9);
@@ -367,17 +392,18 @@ export function duoCounselScene(g: SceneCtx): void {
       const on = marks >= 0 && i < 1 + Math.floor(marks);
       ctx.globalAlpha = on ? 0.95 : 0.22;
       ctx.lineWidth = 3.4;
-      const side = speaker2 ? -1 : 1;
-      const r0 = 12 + i * 11;
+      const r0 = 10 + i * 9;
       ctx.beginPath();
-      ctx.arc(spX + side * 34, headY - 6, r0, -0.7 * side + (side < 0 ? Math.PI : 0), (0.25 - i * 0.16) * side + (side < 0 ? Math.PI : 0), side < 0);
+      ctx.arc(ax, ay, r0, -0.7 * side + (side < 0 ? Math.PI : 0), (0.25 - i * 0.16) * side + (side < 0 ? Math.PI : 0), side < 0);
       ctx.stroke();
     }
     ctx.restore();
   }
 
   // (3.1) the hand-across document — slides from the founder's reach to
-  // the heir's between the two figures, an arc on the table plane
+  // the heir's between the two figures, an arc on the table plane. The
+  // doc is a HELD PROP (both palms grip it through the exchange) — not
+  // registered content: the guard protects information, not props.
   if (mode === 'defer' && t >= 2400) {
     const dw = 120;
     const dh = 84;
@@ -400,7 +426,6 @@ export function duoCounselScene(g: SceneCtx): void {
       ctx.stroke();
     }
     ctx.restore();
-    registerText('handoff-doc', handoffDocX - dw / 2, handoffDocY - dh / 2, dw, dh);
   }
 
   // the caption plate — (B13) TWO-LINE capacity with word-wrap. (A6) the
@@ -432,15 +457,21 @@ export function duoCounselScene(g: SceneCtx): void {
     ctx.restore();
     registerText('duo-caption', cx - cw / 2, cy, cw, ch);
     // the speech tail — toward the active speaker, easing to its seat
+    // beside the face (audit B15): the anchor reads the figure's TRUE
+    // drawn head, so the chevron lands just off the cheek — never above
+    // the hair crest, never floating in space.
     if (!bWalk) {
       const tailP = easeOutCubic(clamp01((t - 500) / 500));
+      const head = figureHeadRegistry.get(speaker2 ? 'second' : 'host');
       const spX = speaker2 ? heirX : W * 0.285;
+      const spRig = speaker2 ? heirRigFinal : hostRig;
       const side = spX < cx ? -1 : 1;
       const x0 = cx + side * cw * 0.18;
       const y0 = cy + ch;
-      const spHeadY = groundY - 234 * (speaker2 ? heirRigFinal : hostRig) * 0.98;
-      const x1 = lerp(cx, spX + side * 60, tailP);
-      const y1 = lerp(y0 + 30, spHeadY - 26, tailP);
+      const tx = head ? head.x + side * (head.r + 18) : spX + side * 46;
+      const ty = head ? head.y + head.r * 0.25 : groundY - 234 * spRig * 0.795;
+      const x1 = lerp(cx, tx, tailP);
+      const y1 = lerp(y0 + 30, ty, tailP);
       ctx.save();
       ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
       ctx.lineWidth = 2.6;
@@ -507,7 +538,11 @@ export function reckoningScene(g: SceneCtx): void {
     beatT: t,
     subject: true,
     figureTag: 'host',
-    pointAt: { x: W * 0.65, y: H * 0.3, w: W * 0.3, h: H * 0.2, hand: 'palm' },
+    // (P3.2 / audit B10) the palm lands ON the right claim card's LEFT
+    // EDGE — the palm center one hand-width left of the edge so the
+    // fingertips touch it (P3.2/B13 — frame 34: the palm covered the
+    // card's bottom edge where the verdict text sits)
+    pointAt: { x: W * 0.65 - 45, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' },
   });
   // the seal stamps the synthesis — (A7) moved to the TOP title band:
   // the old seat (H·0.665) printed the film's key paradox chip ON the
@@ -605,33 +640,9 @@ export function commentPromptScene(g: SceneCtx): void {
   ctx.restore();
   registerText('comment-plate', px, py, pw, ph);
 
-  // (E3) the speech tail from the plate to the Counselor
-  const tailP = easeOutCubic(clamp01((t - 420) / 480));
   const figX = W * 0.765;
   const ground = stageGroundY(H);
   const rig = 2.8;
-  const headY = ground - 234 * rig * 0.98;
-  ctx.save();
-  ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
-  ctx.lineWidth = 2.6;
-  ctx.lineCap = 'round';
-  const x0 = px + pw;
-  const y0 = py + ph * 0.30;
-  const x1 = lerp(x0 + 30, figX - 74, tailP);
-  const y1 = lerp(y0 + 40, headY + 20, tailP);
-  ctx.beginPath();
-  ctx.moveTo(x0, y0);
-  ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 60, x1, y1);
-  ctx.stroke();
-  ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);
-  ctx.beginPath();
-  ctx.moveTo(x1 + 12, y1);
-  ctx.lineTo(x1, y1 - 9);
-  ctx.lineTo(x1, y1 + 9);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
   // (E3) the Counselor walks in and ASKS — the question lives in his
   // mouth and his palm presents the plate
   let fx = figX;
@@ -666,9 +677,39 @@ export function commentPromptScene(g: SceneCtx): void {
     walkPhase,
     landAt,
     pointAt: t > 950
-      ? { x: px + 60, y: py + ph * 0.42, w: pw - 140, h: ph * 0.42, hand: 'palm' as const }
+      ? { x: px + pw + 24, y: py, w: 14, h: ph, hand: 'palm' as const }
       : undefined,
   });
+
+  // (E3) the speech tail from the plate to the Counselor — drawn AFTER
+  // the figure so its anchor reads the TRUE drawn head (audit B15): the
+  // chevron seats just off the cheek, never above the hair crest.
+  {
+    const tailP = easeOutCubic(clamp01((t - 420) / 480));
+    const tailHead = figureHeadRegistry.get('host');
+    const tx2 = tailHead ? tailHead.x - (tailHead.r + 20) : figX - 74;
+    const ty2 = tailHead ? tailHead.y + tailHead.r * 0.25 : ground - 234 * rig * 0.795;
+    ctx.save();
+    ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    const x0 = px + pw;
+    const y0 = py + ph * 0.30;
+    const x1 = lerp(x0 + 30, tx2, tailP);
+    const y1 = lerp(y0 + 40, ty2, tailP);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 60, x1, y1);
+    ctx.stroke();
+    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);
+    ctx.beginPath();
+    ctx.moveTo(x1 + 12, y1);
+    ctx.lineTo(x1, y1 - 9);
+    ctx.lineTo(x1, y1 + 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
   goldMotes(ctx, W, H, t, 0.6);
 }
 

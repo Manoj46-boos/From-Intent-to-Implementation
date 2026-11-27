@@ -19,6 +19,7 @@ import {
   type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt, walkPoseAt,
 } from './stickman';
 import { registerFigureArea } from './composition';
+import { registerFigureZone, registerFigureSegment } from './collision';
 import { camState, cadenceWeightShift } from './effects';
 
 const D2R = Math.PI / 180;
@@ -972,6 +973,14 @@ export function resetInteractionLedger(): void {
   interactionLedger.contact = 0;
 }
 
+// (audit B15) the drawn-head registry — drawStickmanV3 reports each
+// staged figure's TRUE head center and radius as a side effect of
+// drawing, so scene-level furniture anchored to the head (the speaker
+// cue arcs, the speech tails) lands on the actual pixels, not on a
+// formula's guess of where the head might be. Read AFTER the figure
+// draws, keyed by figureTag.
+export const figureHeadRegistry = new Map<string, { x: number; y: number; r: number }>();
+
 /**
  * drawStickmanV3 — the Principal in full. cx is the figure's center line
  * at the ground; groundY is the floor line.
@@ -1005,20 +1014,29 @@ export function drawStickmanV3(
   // presenters half-cropped at the frame edge (the decision matrix beat
   // shipped a bbox that ran past the right border; the engine's area gate
   // only ran with --guard). A SETTLED figure's drawn envelope must sit
-  // inside the frame: the rig clamps its own center-line so the arm's
-  // reach + the spine lean + the head stay on screen, in SCREEN space
-  // (the camera's dolly scale and drift are part of the math).
+  // inside the frame: the rig clamps its own center-line so the body
+  // stays on screen, in SCREEN space (the camera's dolly scale and drift
+  // are part of the math).
+  // (P3.2 / audit B10 refinement) the envelope is DIRECTIONAL: the
+  // gesture arm reaches to the figure's FACING side, so that side is
+  // held to the full arm reach, while the far side is held to the
+  // torso's own envelope. The old symmetric estimate (full arm reach on
+  // BOTH sides) pushed every left-column presenter ~280px right of his
+  // stage — ONTO the content he was meant to stand beside (the hidden
+  // mechanism behind the left-presenter half of the occlusion table).
   if (!walk) {
     const leanRad0 = (pose.lean) * D2R;
-    const halfEst = (RIG.upperArm + RIG.lowerArm + 64) * scale
+    const torsoHalf = 34 * scale
       + Math.abs(Math.sin(leanRad0)) * RIG.spineLen * scale
       + RIG.headRX * scale * 2.2;
+    const gestureHalf = (RIG.upperArm + RIG.lowerArm + RIG.shoulderX) * scale + 22;
     const camS = camState.scale || 1;
     const camDx = camState.dx || 0;
     const frameW = ctx.canvas.width;
     // screen_x = camS * x + camDx  (the director's transform about center)
-    const cxMax = (frameW - 22 - camDx) / camS - halfEst;
-    const cxMin = (22 - camDx) / camS + halfEst;
+    // flip=true faces LEFT: the gesture arm swings left of the center-line
+    const cxMax = (frameW - 22 - camDx) / camS - (o.flip ? torsoHalf : gestureHalf);
+    const cxMin = (22 - camDx) / camS + (o.flip ? gestureHalf : torsoHalf);
     if (cxMax > cxMin) cx0 = clamp(cx0, cxMin, cxMax);
   }
 
@@ -1544,6 +1562,23 @@ export function drawStickmanV3(
   const nearHand = o.flip ? pose.lHand : pose.rHand;
   drawHand(ctx, handX, handY, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), handA, true, variant);
   bbTouch(handX, handY, 10);
+  // (P1.3 / audit B13) THE CONTACT RIM — 'touching' is a lighting event.
+  // Where the engaged hand meets its object: a 3px dark junction ellipse
+  // plus a brighter rim on the near hand. This is what makes the pointAt
+  // motif read as physical contact instead of hover or impalement.
+  if (contactTarget) {
+    ctx.save();
+    ctx.fillStyle = rgba('#01040A', 0.42);
+    ctx.beginPath();
+    ctx.ellipse(handX, handY + 2.4 * scale, 7.2 * scale, 2.6 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.5);
+    ctx.lineWidth = Math.max(1, 1.5 * scale);
+    ctx.beginPath();
+    ctx.arc(handX, handY + 2.2 * scale, 6.4 * scale, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.stroke();
+    ctx.restore();
+  }
   if (o.contact?.shadow) {
     ctx.fillStyle = rgba('#01040A', 0.35);
     ctx.beginPath();
@@ -1555,8 +1590,19 @@ export function drawStickmanV3(
   if (o.prop === 'document') {
     const dw = 66 * scale;
     const dh = 46 * scale;
-    const dx = nearArm.hx + 8 * scale * (o.flip ? -1 : 1);
-    const dy = nearArm.hy - dh * 0.45;
+    // (P3.3 / audit B12) THE PROP LAW — the held document never rises
+    // above chest height while an engagement target is live, and when
+    // the near hand engages HIGH (the seal, the numeral) the folder
+    // DOCKS on the ground line beside the figure: the banker sets his
+    // folder down and gestures with a free hand — the display line is
+    // never self-vandalized (frames 27 'FOR', 45 'position'/'unbet one').
+    const docHigh = contactTarget !== null && nearArm.hy < midY + 6 * scale;
+    const docHand = docHigh ? farArm : nearArm;
+    const docFlip = docHigh ? !o.flip : o.flip;
+    const dx = docHand.hx + 8 * scale * (docFlip ? -1 : 1);
+    const dy = docHigh
+      ? groundY0 - dh * 0.45
+      : Math.max(docHand.hy - dh * 0.45, midY + 4 * scale);
     ctx.save();
     ctx.translate(dx, dy);
     ctx.rotate(-0.06);
@@ -1629,11 +1675,47 @@ export function drawStickmanV3(
     lookDeg, lookDX, lookDY, faceDir,
     sway: hemLagFull * 0.05 + acc * 0.5,
   });
+  // (audit B15) report the TRUE drawn head to the scene-level anchors
+  if (o.figureTag) {
+    figureHeadRegistry.set(o.figureTag, {
+      x: headX,
+      y: headY,
+      r: RIG.headRY * scale * skullScale,
+    });
+  }
   bbTouch(headX - RIG.headRX * scale * skullScale, headY - RIG.headRY * scale * skullScale, 8);
   bbTouch(headX + RIG.headRX * scale * skullScale, headY + RIG.headRY * scale * skullScale, 8);
   bbTouch(pelvisX - 28 * scale, groundY0, 6);
 
   ctx.restore();
+
+  // (P3.1 / audit B10) the figure's TRUE drawn footprint goes to the
+  // collision guard as a side effect of drawing — head, torso and every
+  // limb sampled as segments, so the sweep holds the presenter to the
+  // figure-versus-content law: the hand may land ON an edge, the body
+  // may never cover the data. A diagonal arm is charged only for the
+  // pixels it actually crosses. The WALK phase is exempt: a routed
+  // walk-in crosses content BEHIND it by design (the statCards row
+  // paints over him), which is staging, not occlusion.
+  if (o.subject && !o.walkPhase && bb.x1 > bb.x0) {
+    const seg = (id: string, ax: number, ay: number, bx2: number, by2: number, w: number): void =>
+      registerFigureSegment(`${sceneKey}:${id}`, ax, ay, bx2, by2, w);
+    // the head + the torso spine
+    registerFigureZone(`${sceneKey}:head`, headX - RIG.headRX * scale * skullScale * 1.3, headY - RIG.headRY * scale * skullScale * 1.3, RIG.headRX * scale * skullScale * 2.6, RIG.headRY * scale * skullScale * 2.6);
+    seg('torso', pelvisX, pelvisY, neckX, neckY, 44 * scale);
+    // the arms — shoulder → elbow → hand
+    seg('armN', nearShoulder, nearShoulderY, nearArm.ex, nearArm.ey, 11 * scale);
+    seg('armN', nearArm.ex, nearArm.ey, handX, handY, 10 * scale);
+    const farShoulderX2 = o.flip ? shoulderRX : shoulderLX;
+    const farShoulderY2 = o.flip ? shoulderRY : shoulderLY;
+    seg('armF', farShoulderX2, farShoulderY2, farArm.ex, farArm.ey, 11 * scale);
+    seg('armF', farArm.ex, farArm.ey, farArm.hx, farArm.hy, 10 * scale);
+    // the legs — hip → knee → ankle
+    seg('legN', o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.kx, nearLeg.ky, 20 * scale);
+    seg('legN', nearLeg.kx, nearLeg.ky, nearLeg.ax, nearLeg.ay, 16 * scale);
+    seg('legF', o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.kx, farLeg.ky, 20 * scale);
+    seg('legF', farLeg.kx, farLeg.ky, farLeg.ax, farLeg.ay, 16 * scale);
+  }
 
   // the occupancy registration. (U9) subjects register their VISUAL
   // ENVELOPE — the ink bbox plus the halo/gesture margin the audit's

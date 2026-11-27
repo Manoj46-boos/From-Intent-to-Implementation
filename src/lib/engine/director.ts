@@ -22,6 +22,7 @@ import { drawParticles, emitterKindFor } from './particles';
 import { beatAt, chapterAt, type Timeline, type TimelineBeat } from './timeline';
 import { setFrameContext, familyOf, resetOccupancy } from './composition';
 import { collisionGuard, resetGuard, collectViolations, setGuardCaptions } from './collision';
+import { figureHeadRegistry } from './stickman-v3';
 import { drawCaptions, drawChapterCard, drawWatermark, drawProgressBar, drawChapterLabel } from './textfx';
 import { SceneCtx } from './scene-context';
 import { SCENE_TABLE } from './scene-registry';
@@ -215,6 +216,10 @@ export function drawFrame(
     setGuardCaptions(opts.captions !== 'off');
   }
   resetOccupancy();
+  // (audit B15) the drawn-head anchors are per-frame — cleared before the
+  // scenes draw so a scene reading the registry always sees THIS frame's
+  // figures
+  figureHeadRegistry.clear();
 
   const beat = beatAt(tl, t);
   const groups = groupsFor(tl);

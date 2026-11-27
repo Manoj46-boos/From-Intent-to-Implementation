@@ -67,6 +67,7 @@ const { SCRIPT } = require(path.join(BUILD, 'script-data.js'));
 const { splitSentences } = require(path.join(BUILD, 'easing.js'));
 const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
 const { drawFrame } = require(path.join(BUILD, 'director.js'));
+const collision = require(path.join(BUILD, 'collision.js'));
 
 function estWords(text) {
   const words = text.split(/\s+/).filter(Boolean);
@@ -105,7 +106,21 @@ const ctx = canvas.getContext('2d');
 ctx.imageSmoothingQuality = 'high';
 
 function renderFrame(tMs) {
+  collision.resetGuard('frame');
+  collision.resetContrastPairs();
+  collision.collisionGuard.enabled = true;
   drawFrame(ctx, tl, tMs, OPTS);
+  if (flag('guard')) {
+    const v = collision.collectViolations();
+    if (v.length) {
+      for (const vio of v) {
+        console.error(
+          `GUARD VIOLATION @ ${Math.round(tMs)}ms  ${vio.kind}  ${vio.id}  depth ${vio.depth}px  content[${Math.round(vio.pill.x)},${Math.round(vio.pill.y)},${Math.round(vio.pill.w)}x${Math.round(vio.pill.h)}]`
+        );
+      }
+      process.exitCode = 1;
+    }
+  }
 }
 
 function save(p) {

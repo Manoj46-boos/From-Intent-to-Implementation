@@ -59,6 +59,12 @@ export function bigTextScene(g: SceneCtx): void {
     ctx.letterSpacing = '0px';
   }
   // the display lines — engraved serif, one gold
+  // (P3.1 / audit B10) the lines draw CENTERED on the block's axis: the
+  // old draw inherited a left-aligned canvas state, so every line ran
+  // from textCx RIGHTWARD — into the presenter's column, where the
+  // raised hand grazed the line's tail ("position." / "unhedged one.",
+  // frame 45). Centered, the block sits left-of-center as designed and
+  // the registered guard rect matches the glyphs.
   setFont(ctx, FONT_DISPLAY, 84, 600);
   let size = 84;
   for (const ln of lines) {
@@ -66,6 +72,7 @@ export function bigTextScene(g: SceneCtx): void {
   }
   size = Math.max(size, TYPE_FLOOR + 8);
   setFont(ctx, FONT_DISPLAY, size, 600);
+  ctx.textAlign = 'center';
   lines.forEach((ln, i) => {
     const ly = cy + (i - (lines.length - 1) / 2) * size * 1.24;
     const pop = staggerFn(t, i, 190, 760);
@@ -81,7 +88,12 @@ export function bigTextScene(g: SceneCtx): void {
   // the underline rule
   drawRule(ctx, textCx, cy + size * 0.9 + 30, W * 0.16, 0.75);
   ctx.restore();
-  registerText('bigtext-block', textCx - W * 0.31, cy - lines.length * size * 0.72, W * 0.62, lines.length * size * 1.44 + 80);
+  // (P3.1) the guard rect is the MEASURED line width — the old padded
+  // box claimed 0.62W for lines that end short of it
+  setFont(ctx, FONT_DISPLAY, size, 600);
+  let maxLine = 0;
+  for (const ln of lines) maxLine = Math.max(maxLine, ctx.measureText(ln).width);
+  registerText('bigtext-block', textCx - maxLine / 2, cy - lines.length * size * 0.72, maxLine, lines.length * size * 1.44 + 80);
 
   goldMotes(ctx, W, H, t, 0.7);
   // ── the statement-beat rule (3.5) + the interaction motif (3.1): the
@@ -272,9 +284,13 @@ export function auditCardScene(g: SceneCtx): void {
   const questions = (s.questions as { kicker: string; q: string }[]) ?? [];
 
   paintBg(ctx, W, H, t, g.chapterTone);
-  const cardW = W * 0.60;
+  // (P3.2 / audit B10) the save artifact lives INSIDE the 0.72W content
+  // band: the card was centered under the figure's column and the
+  // presenter's body covered question three's text (frame 38). The card
+  // caps at 0.56W centered at 0.44W; the presenter owns 0.85W→1.0W.
+  const cardW = W * 0.56;
   const cardH = H * 0.545;
-  const cx = W * 0.5;
+  const cx = W * 0.44;
   const cy = H * 0.39;
   const px = cx - cardW / 2;
   const py = cy - cardH / 2;
@@ -424,7 +440,7 @@ export function auditCardScene(g: SceneCtx): void {
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1) above the caption band
-    const standX = px + cardW + 96;
+    const standX = W * 0.85; // (P3.2) the presenter column — clear of the card
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -445,16 +461,22 @@ export function auditCardScene(g: SceneCtx): void {
     let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
     let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
     if (t >= 980 && t < 1450) {
-      // the plant — his palm rides the card's settle onto the desk
+      // the plant — his palm rides the card's settle onto the desk (the
+      // palm center one hand-width off the card's right edge, B13)
       const settle = (1 - easeOutExpo(clamp01(t / 500))) * 30;
-      contact = { x: px + cardW + 10, y: py + cardH * 0.5 + settle, hand: 'palm', bend: -1 };
+      contact = { x: px + cardW + 38, y: py + cardH * 0.5 + settle, hand: 'palm', bend: -1 };
     } else if (saveBeat) {
-      // hands the artifact toward camera — the palm opens at the verdict,
-      // ON the banner's right half (A2: the old target sat 434px from the
-      // shoulder — an arm's-length hover)
-      pointAt = { x: cx + 40, y: H * 0.70, w: 340, h: 62, hand: 'palm' };
+      // hands the artifact toward camera — the palm opens ON the verdict
+      // banner's right end: the palm center sits one hand-width past the
+      // banner's edge so the fingertips touch it (B13)
+      setFont(ctx, FONT_UI, 40, 800);
+      const bw2 = ctx.measureText('FAILED 2 OR MORE? THAT\u2019S A GOVERNANCE PROBLEM.').width + 96;
+      pointAt = { x: cx + bw2 / 2 + 24, y: H * 0.71 - 31, w: 14, h: 62, hand: 'palm' };
     } else if (counting) {
-      pointAt = { x: px + 40, y: py + 130, w: cardW - 90, h: rowH * Math.max(1, popped), hand: 'palm' };
+      // (P3.2 / audit B10) the count rides a strip just OUTSIDE the
+      // card's right edge — the fingertips touch the margin beside the
+      // active rows; the question text is never covered (frame 38)
+      pointAt = { x: px + cardW + 28, y: py + 130, w: 14, h: rowH * Math.max(1, popped), hand: 'palm' };
     }
     const gesture = walkPhase !== undefined
       ? 'walkPose'
