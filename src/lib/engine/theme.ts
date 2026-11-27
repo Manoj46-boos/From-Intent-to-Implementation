@@ -765,6 +765,18 @@ export function paintBg(
 
   // 5. the stage world
   drawStageWorld(ctx, W, H, t);
+
+  // 6. (B16 FIX) THE LEDGER DESK — the study's furniture is BACKDROP.
+  // The desk used to be painted in screen space AFTER the camera-scoped
+  // scene, so its walnut surface (0.66H→0.80H) overwrote everything that
+  // sat below the desk line: the figure's legs ("man sunk waist-deep
+  // behind a counter"), the cold open's $100M meter card (cut mid-glyph
+  // in the first 15 seconds), every citation and note that docked on the
+  // surface. The desk now paints HERE — behind every plate, every figure,
+  // every numeral — so the room's content stands ON the walnut instead of
+  // being erased by it. The gold hairline edge at 0.66H keeps its law:
+  // objects land on it, hands rest on it, and now nothing is buried by it.
+  drawChapterRoom(ctx, W, H, chapterFamily, t);
 }
 
 // ── The room rail (the estate's fixed architecture) ─────────────────────────
@@ -799,17 +811,20 @@ export function drawRoomRail(
 }
 
 /**
- * drawChapterRoom — the estate study's own furniture, screen-space, one
- * designed room per chapter family. Drawn after the rail, before captions.
+ * drawChapterRoom — the estate study's own furniture, one designed room
+ * per chapter family. (B16 FIX) painted from paintBg — BEHIND the scene
+ * content — so plates, figures and numerals stand ON the desk instead of
+ * being overwritten by it. The front face below 0.80H is opaque walnut:
+ * shoes and legs that reach the ground line render OVER the wood (B17 —
+ * no more half-erased composite under the translucent front).
  *
  * (U8) THE LEDGER DESK — the single biggest identity upgrade: one warm
  * walnut plane the camera looks over, at 0.66H→0.80H, with the gold
  * hairline edge every data object lands on (bottoms at 0.64–0.66H) and
  * the presenter rests his hands on, a soft contact shadow where objects
  * meet the surface, a lamp sheen across the grain, and the front edge at
- * 0.80H. Drawn AFTER every scene: the presenter stands BEHIND his desk —
- * "banker presenting documents at his desk", not a mascot beside
- * floating boxes.
+ * 0.80H. The presenter stands AT his desk — the banker owns the room
+ * without being buried by its furniture.
  */
 export function drawChapterRoom(
   ctx: CanvasRenderingContext2D,
@@ -826,18 +841,22 @@ export function drawChapterRoom(
   const deskTop = H * 0.66;   // the far edge: objects land here, hands rest here
   const deskFoot = H * 0.80;  // the front edge (the shared stage ground line)
   // the front face — the desk continues below its front edge to the foot
-  // of the frame, grounding the composition under the caption band
+  // of the frame, grounding the composition under the caption band.
+  // (B17 FIX) OPAQUE WALNUT: the old 0.40→0.20 alpha let the figure's
+  // shoes at the 0.80H ground line smear through the wood — a half-erased
+  // composite. The front face is now solid (the lamp falls off toward the
+  // foot), so anything standing at the ground line reads cleanly ON it.
   const fg = ctx.createLinearGradient(0, deskFoot, 0, H);
-  fg.addColorStop(0, rgba('#191320', 0.40));
-  fg.addColorStop(0.5, rgba('#150F1B', 0.28));
-  fg.addColorStop(1, rgba('#110C16', 0.20));
+  fg.addColorStop(0, '#191320');
+  fg.addColorStop(0.5, '#150F1B');
+  fg.addColorStop(1, '#110C16');
   ctx.fillStyle = fg;
   ctx.fillRect(0, deskFoot, W, H - deskFoot);
   // the top surface — warm walnut, flaring toward the camera in
-  // perspective, opaque enough that what stands behind it (the
-  // presenter's legs) reads as BEHIND the desk. The lamp catches the
-  // surface: warm bronze-brown, lightest at the far edge where the key
-  // light strikes, deepening toward the camera.
+  // perspective. The lamp catches the surface: warm bronze-brown,
+  // lightest at the far edge where the key light strikes, deepening
+  // toward the camera. Every plate, numeral and figure paints OVER this
+  // plane (B16) — the content of the film stands ON the desk.
   const g = ctx.createLinearGradient(0, deskTop, 0, deskFoot);
   g.addColorStop(0, rgba('#4A3524', 0.90));
   g.addColorStop(0.4, rgba('#3B2A1D', 0.88));

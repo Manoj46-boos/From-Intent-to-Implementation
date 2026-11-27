@@ -183,8 +183,13 @@ export function hostScene(g: SceneCtx): void {
   const inP = 0.3 + 0.7 * clamp01((t - 150) / 700); // (C2) cut in WITH content
   ctx.globalAlpha = inP;
   ctx.translate(0, (1 - easeOutExpo(clamp01((t - 150) / 700))) * 22);
-  // the kicker chip
-  chip(ctx, tx, H * 0.205, kicker, { tone: 'gold', size: 28 });
+  // the kicker chip — (B21 FIX) lifted into its OWN band above the
+  // headline: the old seat (0.205H) put the chip's rounded foot ON the
+  // first line's Cormorant caps (cap top ≈ 0.245H, chip foot ≈ 0.254H —
+  // the 'ACT VII' chip overlapped the 'T'). The chip now caps at 0.148H
+  // and the headline owns everything below 0.24H — a full designed air
+  // band between the hardware and the type.
+  chip(ctx, tx, H * 0.148, kicker, { tone: 'gold', size: 28 });
   // the headline — engraved serif, last line gold
   const lines = headline.split('\n');
   let hSize = 96;

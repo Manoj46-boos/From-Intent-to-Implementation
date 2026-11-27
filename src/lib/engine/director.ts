@@ -11,7 +11,7 @@
 import { clamp01, easeOutCubic, easeOutExpo, springTo, hash01, hashStr, lerp, drift } from './easing';
 import {
   PALETTE, setChapterFamily, chapterFamilyFor, setWashChapter,
-  getChapterFamily, drawRoomRail, drawChapterRoom, sealWatermark,
+  getChapterFamily, drawRoomRail, sealWatermark,
   vignette, paintBg, type RoomTone,
 } from './theme';
 import {
@@ -321,8 +321,14 @@ export function drawFrame(
     ctx.translate(-960, -540);
   }
 
-  // the scene drawer
+  // the scene drawer — (B22 FIX) during a chapter card's window the film
+  // is BETWEEN chapters: the incoming scene's reveals, its wall furniture
+  // and its presenter used to draw BENEATH the card as stray white panels
+  // floating in the corner of the chapter title. Now the card rides a
+  // QUIET ROOM — the stage world alone (walls, lamplight, desk edge) —
+  // and the scene's own clock starts when the card lifts.
   const drawer = SCENE_TABLE[sceneType] ?? hostSceneFallback;
+  const cardNow = tl.chapterCards.find((c) => t >= c.startMs && t < c.endMs);
   const g: SceneCtx = {
     ctx,
     W: 1920,
@@ -350,7 +356,13 @@ export function drawFrame(
     chapterTone,
   };
   try {
-    drawer(g);
+    if (cardNow) {
+      // (B22) the quiet room under the chapter card — no scene content,
+      // no wall furniture, no figure: the wipe carries only the room.
+      paintBg(ctx, 1920, 1080, t, chapterTone);
+    } else {
+      drawer(g);
+    }
   } catch (err) {
     const sceneId = `ch${chapterIdx + 1}\u00b7${sceneType}@${(t / 1000).toFixed(1)}s`;
     if (!sceneRenderErrors.some((e) => e.scene === sceneId)) {
@@ -363,10 +375,14 @@ export function drawFrame(
   ctx.restore(); // camera
 
   // ── the fixed architecture (screen-space, outside the camera) ──────────
+  // (B16 FIX) the chapter room's desk no longer paints here — it moved
+  // INTO paintBg (behind the scene content), so the walnut surface can
+  // never overwrite the film's own plates, numerals, citations or the
+  // figure's legs again. The rail stays: it is a fixed screen-space band
+  // at the top of the frame that nothing crosses.
   const roomFamily = getChapterFamily();
   if (roomFamily && !['endScreen'].includes(sceneType)) {
     drawRoomRail(ctx, W, H, roomFamily);
-    drawChapterRoom(ctx, W, H, roomFamily, t);
   }
 
   // ── the grade ───────────────────────────────────────────────────────────
@@ -375,7 +391,7 @@ export function drawFrame(
 
   // ── the overlays ────────────────────────────────────────────────────────
   // the chapter card (the silk wipe's passenger)
-  const card = tl.chapterCards.find((c) => t >= c.startMs && t < c.endMs);
+  const card = cardNow;
   if (card) {
     // the silk wipe carries the chapter change
     const wipeDur = Math.min(700, card.endMs - card.startMs);

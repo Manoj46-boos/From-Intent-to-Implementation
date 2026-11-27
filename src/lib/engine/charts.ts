@@ -110,6 +110,13 @@ export function sourceTag(
  * painted over them. Every citation now docks at ONE fixed edge, just
  * above the band, so the caption can never take it. Registers its rect
  * with the guard (B22).
+ *
+ * (B18 FIX) THE SINGLE-SURFACE LAW: a citation must sit on ONE surface
+ * at 4.5:1+ — never straddling a card edge. When `y` seats the dock on
+ * the walnut desk (below the plate bottoms, above the ground line) the
+ * ink switches to warm ivory — dark inkSoft on walnut was 1.2:1. The
+ * statCards row now files its citation on the desk surface, where the
+ * card row cannot reach it.
  */
 export function sourceDock(
   ctx: CanvasRenderingContext2D,
@@ -117,24 +124,28 @@ export function sourceDock(
   H: number,
   text: string,
   alpha = 1,
-  x?: number
+  x?: number,
+  opts: { y?: number; onDesk?: boolean } = {}
 ): void {
   if (!text || alpha <= 0.01) return;
   // (U8) the citation rests ON the ledger desk edge — one fixed line the
   // whole film files its sources on, clear of the desk surface below and
   // the caption band under it
-  const dockY = H * 0.645;
+  const onDesk = opts.onDesk ?? false;
+  const dockY = opts.y ?? (onDesk ? H * 0.718 : H * 0.645);
   const dockX = x ?? W * 0.075;
   ctx.save();
   ctx.globalAlpha = alpha;
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
-  // (gate 4) the dock often sits ON the plate — the ink must clear 4.5:1
-  // on ivory (the old inkFaint landed ~4.0)
-  ctx.fillStyle = PALETTE.inkSoft;
+  // (gate 4) the dock's ink follows its surface: ivory ink on the walnut
+  // desk (6.2:1), inkSoft on the ivory plates (7.4:1) — the old cut ran
+  // dark inkSoft half onto navy / half onto a card and failed its own
+  // 4.5:1 gate on the whole line (B18)
+  ctx.fillStyle = onDesk ? rgba(PALETTE.ivory, 0.82) : PALETTE.inkSoft;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   // one hairline tick marks the dock — the citation reads as filed, not floating
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+  ctx.strokeStyle = rgba(PALETTE.gold, onDesk ? 0.75 : 0.5);
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(dockX, dockY - 22);
@@ -149,7 +160,11 @@ export function sourceDock(
     Math.min(ctx.measureText(text).width + 24, W - dockX - 20),
     30
   );
-  registerTextPair('source-dock', PALETTE.inkSoft, PALETTE.panel);
+  registerTextPair(
+    'source-dock',
+    onDesk ? rgba(PALETTE.ivory, 0.82) : PALETTE.inkSoft,
+    onDesk ? '#3B2A1D' : PALETTE.panel
+  );
 }
 
 // ── Line chart ──────────────────────────────────────────────────────────────

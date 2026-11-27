@@ -9,7 +9,7 @@
 import { clamp, clamp01, easeOutExpo, easeOutCubic, easeOutBack, easeInOutCubic, stagger as staggerFn, hash01, hashStr, lerp, seamArrival, fmtCountUp, wrapWords } from './easing';
 import {
   PALETTE, rgba, hexMix, setFont, fitText, roundRect, drawSeal, cornerTicks,
-  estateCard, chip, chipWidth, paintBg, scenePlate, drawChapterRoom,
+  estateCard, chip, chipWidth, paintBg, scenePlate,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, TONE, CAPTION_ZONE_TOP, PANEL_INK,
 } from './theme';
 import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve, cadencePulse, lampBloom, subjectHalo } from './effects';
@@ -96,9 +96,11 @@ function drawGhostBust(
 
 function deskRoom(g: SceneCtx, family: string): void {
   const { ctx, W, H, t } = g;
+  // (B16 FIX) the desk itself now paints inside paintBg — BEHIND the
+  // scene content — so the room's own furniture never overwrites the
+  // plates, numerals or the figure again.
   paintBg(ctx, W, H, t, g.chapterTone);
   scenePlate(ctx, W, H, g.chapterTone, 0.9, family as any);
-  drawChapterRoom(ctx, W, H, family as any, t);
   // (B20) the cadence rule: one perceptible state change every ~3.6s,
   // sequenced from the engine's own light primitives — no more 20s
   // static plateaus that read as an unfinished slide
@@ -387,9 +389,11 @@ export function statCardsScene(g: SceneCtx): void {
     ctx.letterSpacing = '0px';
     ctx.restore();
   }
-  // (B12) the citation docks at the frame's left edge, above the caption
-  // band — clear of the card row's shadow and the presenter
-  if (source) sourceDock(ctx, W, H, source, clamp01((t - 800) / 500), W * 0.075);
+  // (B18 FIX) the citation files ON THE WALNUT DESK — below the card
+  // row's feet (0.66H), on one single dark surface at 6.2:1 — the old
+  // seat (0.645H, x 0.075W) ran the text half across the left card's
+  // ivory and failed the film's own 4.5:1 gate on both halves at once
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 800) / 500), W * 0.075, { onDesk: true });
   // ── the interaction motif (3.1): the figure WALKS IN BEHIND the card
   // row (he is drawn BEFORE the cards, exactly as the audit's own
   // statCards note prescribes — the row paints over him while he
@@ -490,14 +494,53 @@ export function statCardsScene(g: SceneCtx): void {
     }
     const bigSize = Math.min(128, gw * 0.28);
     displayNumeral(ctx, fmtCountUp(c.big, pop), cx + gw / 2, cy2 + ch * 0.48, bigSize, PALETTE.ink, 'center');
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
-    ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const labelLines = wrapWords((t) => ctx.measureText(t).width, c.label, gw - 56, 3);
-    labelLines.forEach((ln, li) => {
-      ctx.fillText(ln, cx + gw / 2, cy2 + ch * 0.62 + li * 32);
-    });
+    // (B19 FIX) THE LABEL FIT LAW — the label block is MEASURED, shrunk
+    // and (only as a last resort) word-ellipsized to fit the card's foot:
+    // three lines max, 30px leading, the last baseline never crossing
+    // 0.92·ch. The old fixed 28px/32px run could touch the card's foot
+    // and wrapWords silently dropped the overflow — the film's claim
+    // cards shipped with clipped, truncated labels.
+    {
+      const labelBandTop = ch * 0.585;
+      const labelBandFoot = ch * 0.92;
+      const labelW = gw - 56;
+      const fullWords = c.label.split(/\s+/).filter(Boolean);
+      let labelSize = 28;
+      let labelLines: string[] = [];
+      for (const s of [28, 26, 24, 22]) {
+        setFont(ctx, FONT_UI, s, 600);
+        const lines = wrapWords((tt) => ctx.measureText(tt).width, c.label, labelW, 3);
+        const lastBase = labelBandTop + (lines.length - 1) * 30;
+        const keptWords = lines.join(' ').split(/\s+/).filter(Boolean).length;
+        const fits = lines.length <= 3 && lastBase + s * 0.45 <= labelBandFoot && keptWords >= fullWords.length;
+        labelSize = s;
+        labelLines = lines;
+        if (fits) break;
+      }
+      if (labelLines.join(' ').split(/\s+/).filter(Boolean).length < fullWords.length) {
+        // the label never lies: shrink, then word-truncate with an
+        // ellipsis — never a mid-word slice, never a silent drop
+        setFont(ctx, FONT_UI, 22, 600);
+        let words = fullWords.slice();
+        while (words.length > 1) {
+          const lines = wrapWords((tt) => ctx.measureText(tt).width, words.join(' '), labelW, 3);
+          const lastBase = labelBandTop + (lines.length - 1) * 30;
+          if (lines.length <= 3 && lastBase + 10 <= labelBandFoot) { labelLines = lines; break; }
+          words = words.slice(0, -1);
+        }
+        if (words.length < fullWords.length && labelLines.length) {
+          const last = labelLines.length - 1;
+          labelLines[last] = labelLines[last].replace(/\u2026?$/, '') + '\u2026';
+        }
+      }
+      setFont(ctx, FONT_UI, labelSize, 600);
+      ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      labelLines.forEach((ln, li) => {
+        ctx.fillText(ln, cx + gw / 2, cy2 + labelBandTop + labelSize * 0.72 + li * 30);
+      });
+    }
     ctx.restore();
     registerText(`stat-card-${i}`, cx, cy2, gw, ch);
   });
@@ -642,20 +685,36 @@ export function treeCollapseScene(g: SceneCtx): void {
     const rowP = i === 0 ? 1 : clamp01((t - (i === 1 ? swipe1.t0 - 300 : swipe2.t0 - 300)) / 240);
     const pop = i === 0 ? staggerFn(t, i, 550, 700) : rowP;
     const cx1 = clusterX(i);
-    // the connecting lineage — one gold curve, drawn as the row is struck
+    // (B23 FIX) the lineage — one TAPERED gold thread per ancestor→child
+    // pair, drawn as the row is struck: a hairline stroke with a soft
+    // alpha tail and a branch bead at the split. The old single uniform
+    // thread ran through every row like a wire through pearls.
     if (i > 0) {
       ctx.save();
       ctx.globalAlpha = pop;
-      ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(cx1 - rowW / (gens.length - 1), y0 + (i - 1) * rowH + rowH * 0.2);
-      ctx.quadraticCurveTo(cx1 - rowW / (gens.length - 1) * 0.5, y0 + i * rowH - rowH * 0.2, cx1, y0 + i * rowH + rowH * 0.2);
-      ctx.stroke();
+      const parentCount = gens[i - 1]?.count ?? 1;
+      for (let k = 0; k < gen.count; k++) {
+        // each child's thread leaves its PARENT dot (k mod parentCount)
+        const px0 = dotX(i - 1, k % parentCount, parentCount);
+        const py0 = y0 + (i - 1) * rowH + rowH * 0.2;
+        const cx2 = dotX(i, k, gen.count);
+        const cy2 = y0 + i * rowH + rowH * 0.2;
+        ctx.strokeStyle = rgba(PALETTE.gold, 0.62);
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(px0, py0);
+        ctx.quadraticCurveTo((px0 + cx2) / 2, (py0 + cy2) / 2 + 14, cx2, cy2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
     const { tone } = gen;
     const toneHex = tone === 'gold' ? PALETTE.gold : tone === 'fail' ? PALETTE.fail : PALETTE.steel;
+    // (B23 FIX) THE DILUTION READS THROUGH SCALE: the founder's medallion
+    // is the estate seal's own weight; each generation steps down — the
+    // 1→3→9 arithmetic is visible in the NODES THEMSELVES, not just the
+    // count.
+    const genScale = [1, 0.82, 0.66][Math.min(i, 2)];
     for (let k = 0; k < gen.count; k++) {
       const dp = i === 0 ? staggerFn(t, i * 10 + k, 40, 420) : dotPop(i, k);
       const dx = dotX(i, k, gen.count);
@@ -663,22 +722,66 @@ export function treeCollapseScene(g: SceneCtx): void {
       if (dp <= 0.01) continue;
       ctx.save();
       ctx.globalAlpha = dp;
-      const g2 = ctx.createRadialGradient(dx, dy, dotR * 0.2, dx, dy, dotR);
-      g2.addColorStop(0, toneHex);
-      g2.addColorStop(1, hexMix(toneHex, '#0A1322', 0.4));
-      ctx.fillStyle = g2;
+      // the pop overshoot — the node lands with a spring, not a fade
+      const over = 1 + Math.sin(Math.min(1, dp) * Math.PI) * 0.12;
+      const R = dotR * genScale * (0.6 + 0.4 * dp) * over;
+      // the halo — the node's light pool on the room
+      const halo = ctx.createRadialGradient(dx, dy, R * 0.4, dx, dy, R * 2.3);
+      halo.addColorStop(0, rgba(i === 0 ? PALETTE.goldDisplay : toneHex, 0.16));
+      halo.addColorStop(1, rgba(toneHex, 0));
+      ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(dx, dy, dotR * (0.6 + 0.4 * dp), 0, Math.PI * 2);
+      ctx.arc(dx, dy, R * 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      // the medallion core — deep ink, not a flat grey sphere
+      const core = ctx.createRadialGradient(dx - R * 0.3, dy - R * 0.35, R * 0.1, dx, dy, R);
+      core.addColorStop(0, i === 0 ? '#F2D99A' : '#2A3852');
+      core.addColorStop(0.55, i === 0 ? PALETTE.goldDisplay : '#1B2740');
+      core.addColorStop(1, i === 0 ? PALETTE.goldDeep : '#101A2C');
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(dx, dy, R, 0, Math.PI * 2);
+      ctx.fill();
+      // the rim — the estate's gold hardware ring on every node
+      ctx.strokeStyle = rgba(i === 0 ? '#F2D99A' : PALETTE.gold, i === 0 ? 0.95 : 0.7);
+      ctx.lineWidth = Math.max(1.6, R * 0.2);
+      ctx.beginPath();
+      ctx.arc(dx, dy, R * 0.88, 0, Math.PI * 2);
+      ctx.stroke();
+      // the key glint — one specular on the lamp side
+      ctx.fillStyle = rgba('#FFF6DC', 0.8);
+      ctx.beginPath();
+      ctx.arc(dx - R * 0.34, dy - R * 0.4, Math.max(1.4, R * 0.14), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
-    ctx.fillStyle = rgba(PALETTE.ivory, 0.92);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.globalAlpha = i === 0 ? 1 : clamp01((pop - 0.4) / 0.6);
-    ctx.fillText(gen.label.toUpperCase(), cx1 + dotR * gen.count * 3.6 + 22, y0 + i * rowH + rowH * 0.2);
-    ctx.globalAlpha = 1;
+    // (B23 FIX) THE LABEL LAW — every generation's name sits ABOVE its own
+    // cluster, centered on the medallions, with the ARITHMETIC attached:
+    // 100% → 33% EACH → 11% EACH. The old seat ran the label right of the
+    // cluster — off the frame for the nine-node row (the film's central
+    // mechanism presented with a missing label). The nine-node label's
+    // center clamps left of the presenter's stance so his body never
+    // covers it.
+    {
+      const sharePct = Math.round(100 / gen.count);
+      const shareTag = gen.count > 1 ? ` \u00b7 ${sharePct}% EACH` : ' \u00b7 100%';
+      const text = gen.label.toUpperCase() + shareTag;
+      const dotYi = y0 + i * rowH + rowH * 0.2;
+      let labelCx = cx1;
+      if (i === gens.length - 1) {
+        setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+        const halfW = ctx.measureText(text).width / 2;
+        const standLeft = W * 0.76 - 110; // the presenter's held stance's left edge
+        labelCx = Math.min(cx1, Math.max(halfW + 30, standLeft - halfW - 14));
+      }
+      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+      ctx.fillStyle = rgba(PALETTE.ivory, 0.92);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.globalAlpha = i === 0 ? 1 : clamp01((pop - 0.4) / 0.6);
+      ctx.fillText(text, labelCx, dotYi - 38);
+      ctx.globalAlpha = 1;
+    }
   });
   // (gate 2) the hand on the object — the swipe choreography above IS the
   // interaction; the ledger fires through its contact windows
@@ -1843,9 +1946,11 @@ export function threeCircleScene(g: SceneCtx): void {
     chip(ctx, nx, ny, nt.text, { tone: 'gold', size: 26 });
     ctx.restore();
   });
-  // (B12) the Tagiuri & Davis citation docks above the caption band — the
-  // old cut parked it at 80% of frame height, under the pill
-  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1400) / 500), W * 0.08);
+  // (B12/B18) the Tagiuri & Davis citation files ON THE DESK SURFACE —
+  // the old 0.645H seat ran behind the audit-stage presenter's legs once
+  // the desk stopped burying them (B16), so the citation now sits on the
+  // walnut at 0.718H, right of his stance, on one single surface
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1400) / 500), W * 0.295, { onDesk: true });
   // (gate 2) the hand on the object — the presenter frames the three
   // circles: the palm lands ON the FAMILY circle's left rim (B13 —
   // frame 22: the hand stopped between two circles touching neither)
