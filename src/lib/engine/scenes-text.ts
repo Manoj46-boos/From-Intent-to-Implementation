@@ -109,12 +109,16 @@ export function bigTextScene(g: SceneCtx): void {
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
-    if (t < 900) {
+    {
+      // (B24) the landing gates on the walk's OWN clock (walkMs) — the
+      // squash fires on the real footfall, never on a guessed duration
       const w = walkIn(W * 1.04, standX, t, 900);
-      fx = w.x;
-      walkPhase = w.phase;
-    } else if (t < 900 + 226) {
-      landAt = t - 900;
+      if (t < w.walkMs) {
+        fx = w.x;
+        walkPhase = w.phase;
+      } else if (t < w.walkMs + 226) {
+        landAt = t - w.walkMs;
+      }
     }
     const pose = poseAt(t + 200, {
       gesture: walkPhase !== undefined ? 'walkPose' : 'counsel',
@@ -203,6 +207,55 @@ export function quoteCardScene(g: SceneCtx): void {
   drawRule(ctx, px + 90 + 130, py + plateH * 0.86, 110, 0.8);
   ctx.restore();
   goldMotes(ctx, W, H, t, 0.5);
+  // ── (B34) THE PRESENTER OWNS THE HOLD: quoteCard ran 15-45s holds on
+  // text alone in an empty room — the film's own presence rule was
+  // bypassed exactly on its longest static holds. The Counselor now
+  // walks into the right column and PRESENTS the quotation: his palm
+  // rides the plate's right edge, the room keeps its speaker.
+  {
+    const rig = 2.6; // (U9) the scale floor
+    const ground = stageGroundY(H); // (C1)
+    const standX = W * 0.87;
+    let fx = standX;
+    let walkPhase: number | undefined;
+    let landAt: number | undefined;
+    {
+      // (B24) the landing gates on the walk's OWN clock (walkMs)
+      const w = walkIn(W * 1.05, standX, t, 950);
+      if (t < w.walkMs) {
+        fx = w.x;
+        walkPhase = w.phase;
+      } else if (t < w.walkMs + 226) {
+        landAt = t - w.walkMs;
+      }
+    }
+    const pose = poseAt(t + 200, {
+      gesture: walkPhase !== undefined ? 'walkPose' : 'presentL',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, H * 0.43, W * 0.15, 0.9);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.4,
+      flip: true,
+      walkPhase,
+      landAt,
+      pointAt: t > 1150
+        ? { x: px + plateW + 24, y: py + plateH * 0.55, w: 14, h: plateH * 0.42, hand: 'palm' as const }
+        : undefined,
+    });
+  }
 }
 
 // ── stampCard — the verdict stamp ───────────────────────────────────────────
@@ -267,6 +320,59 @@ export function stampCardScene(g: SceneCtx): void {
       ctx.textBaseline = 'middle';
       ctx.fillText(sub, W / 2, H * 0.60);
     }
+  }
+  // ── (B34) THE VERDICT HAS A WITNESS: stampCard ran its 15-45s verdict
+  // hold on text alone — the presence rule's longest bypass. The
+  // Counselor walks the right column, watches the stamp come down, and
+  // on the slam his palm presents the verdict (the gesture answers the
+  // beat: counsel while it is in the air, present on the slam).
+  {
+    const rig = 2.6; // (U9) the scale floor
+    const ground = stageGroundY(H); // (C1)
+    const standX = W * 0.86;
+    let fx = standX;
+    let walkPhase: number | undefined;
+    let landAt: number | undefined;
+    {
+      // (B24) the landing gates on the walk's OWN clock (walkMs)
+      const w = walkIn(W * 1.05, standX, t, 900);
+      if (t < w.walkMs) {
+        fx = w.x;
+        walkPhase = w.phase;
+      } else if (t < w.walkMs + 226) {
+        landAt = t - w.walkMs;
+      }
+    }
+    // the stamp's right edge — measured like the stamp draws it
+    setFont(ctx, FONT_UI, 86, 800);
+    const stampW = ctx.measureText(text).width;
+    const stampEdge = W / 2 + Math.max(stampW / 2 + 44, W * 0.13);
+    const pose = poseAt(t + 200, {
+      gesture: walkPhase !== undefined ? 'walkPose' : (age > 0 ? 'presentL' : 'counsel'),
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, H * 0.43, W * 0.15, 0.9);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.4,
+      flip: true,
+      walkPhase,
+      landAt,
+      pointAt: t > 1050 && age > 0
+        ? { x: stampEdge + 22, y: H * 0.46 - 58, w: 14, h: 116, hand: 'palm' as const }
+        : undefined,
+    });
   }
 }
 // ── auditCard — the five-question audit (the save artifact) ─────────────────
@@ -444,12 +550,15 @@ export function auditCardScene(g: SceneCtx): void {
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
-    if (t < 900) {
+    {
+      // (B24) the landing gates on the walk's OWN clock (walkMs)
       const w = walkIn(W * 1.04, standX, t, 900);
-      fx = w.x;
-      walkPhase = w.phase;
-    } else if (t < 900 + 226) {
-      landAt = t - 900;
+      if (t < w.walkMs) {
+        fx = w.x;
+        walkPhase = w.phase;
+      } else if (t < w.walkMs + 226) {
+        landAt = t - w.walkMs;
+      }
     }
     // how many questions have popped — the count glyph tracks the VO
     let popped = 0;

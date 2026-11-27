@@ -84,8 +84,13 @@ interface VariantSpec {
 
 const VARIANTS: Record<FigureVariant, VariantSpec> = {
   principal: {
-    coat: ['#141F36', '#22355A', '#1B2A44'],
-    coatRim: rgba(PALETTE.gold, 0.5),
+    // (B30) THE COAT LEAVES THE WALL: the old coat ink #1B2A44 sat on the
+    // wall #13273F at ~1.1:1 — near-zero separation, so on mobile bitrate
+    // the presenter read as a floating head and hands. The coat drops a
+    // full value step below the wall register and the gold rim rises to
+    // a 0.9 alpha silhouette edge: the figure now carries his own light.
+    coat: ['#0C1526', '#182647', '#0F1930'],
+    coatRim: rgba(PALETTE.gold, 0.9),
     lapel: rgba(PALETTE.gold, 0.6),
     gild: { top: '#D9B25F', mid: '#C39D48', bot: '#8A6A24', rim: '#F2D99A' },
     limbRim: PALETTE.gold, limbRimAlpha: 0.62,
@@ -96,14 +101,15 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     pocket: rgba(PALETTE.goldDisplay, 0.9),
     build: 1,
     shoulderSlope: 1,
-    trousers: '#152036',
+    trousers: '#101A2C',
   },
   skeptic: {
     // (B8) a full VALUE STEP below the Principal — the old skeptic coat
     // sat one shade off navy and the duo read as one man talking to his
     // mirror. Charcoal-slate, bulk build, square cut, steel tie.
-    coat: ['#101828', '#1B2740', '#141D30'],
-    coatRim: rgba(PALETTE.steel, 0.55),
+    // (B30) the skeptic's cut drops below the wall too, rim to 0.8.
+    coat: ['#0A1220', '#131D33', '#0C1424'],
+    coatRim: rgba(PALETTE.steel, 0.8),
     lapel: rgba(PALETTE.steel, 0.62),
     gild: { top: '#9CAECF', mid: '#7187AE', bot: '#48597D', rim: '#C6D4EA' },
     limbRim: PALETTE.steel, limbRimAlpha: 0.55,
@@ -115,11 +121,11 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     build: 1.14,
     shoulderSlope: 0.45,
     tie: '#9DAFD0',
-    trousers: '#0F1828',
+    trousers: '#0D1522',
   },
   heir: {
     coat: ['#2C3C5C', '#40567C', '#354868'],
-    coatRim: rgba('#D9C08A', 0.5),
+    coatRim: rgba('#EBD9AE', 0.75),
     lapel: rgba('#D9C08A', 0.55),
     gild: { top: '#D9C08A', mid: '#BFA468', bot: '#8B7440', rim: '#EBD9AE' },
     limbRim: '#D9C08A', limbRimAlpha: 0.5,
@@ -1040,21 +1046,28 @@ export function drawStickmanV3(
     if (cxMax > cxMin) cx0 = clamp(cx0, cxMin, cxMax);
   }
 
-  // ── the body takes the classic principles (B5): the land-squash —
+  // ── the body takes the classic principles (B5 + B25): the land-squash —
   // pelvis drops, knees fold — was applied to panels and props but never
   // to the figure. landAt is ms-since-landing; landPulse is 0 outside
-  // the 226ms window, so standing figures are untouched.
+  // the 300ms window, so standing figures are untouched.
+  // (B25) THE WEIGHT ARRIVES: the old squash (a 5px·scale root drop and
+  // an 18° knee fold in 226ms) measured ~2% of the figure's height at
+  // the data rigs — a twitch under the perceptual floor, not weight
+  // arriving. The landing now sinks the PELVIS ~5.5% of the figure
+  // (a 38px drop at rig 2.7) through a 34° knee fold, pitches the torso
+  // into the impact and drops the shoulder — while the FEET STAY
+  // PLANTED (the old root drop pushed the shoes below the floor line).
   const land = o.landAt !== undefined ? landPulse(o.landAt) : 0;
   if (land > 0) {
-    // (U17) the squash above the perception floor: the root drop runs
-    // 5px·scale (the old 2.4 was sub-visible at data rigs) and the knees
-    // fold 18° — the landing now READS as weight arriving
     pose = {
       ...pose,
-      lLL: pose.lLL + land * 18,
-      rLL: pose.rLL + land * 18,
-      lLU: pose.lLU + land * 3.4,
-      rLU: pose.rLU + land * 3.4,
+      lLL: pose.lLL + land * 34,
+      rLL: pose.rLL + land * 34,
+      lLU: pose.lLU + land * 6.5,
+      rLU: pose.rLU + land * 6.5,
+      lean: pose.lean + land * 3.2,
+      shoulderDrop: pose.shoulderDrop + land * 5.5,
+      headTilt: pose.headTilt + land * 2.4,
     };
   }
 
@@ -1088,7 +1101,10 @@ export function drawStickmanV3(
     : Math.sin((t / 5200) * Math.PI * 2 + 1.2) + followSpring * 0.35 * flipS;
   const hemSwayX = Math.sin(hemClock * 1.2 * D2R) * RIG.spineLen * scale * 0.42;
   const px = cx0;
-  const py = groundY0 + pose.rootY * scale + land * 5 * scale;   // (U17) the root drop 2.4 → 5px·scale
+  // (B25) the feet STAY PLANTED on the ground line through the squash —
+  // the old `land * 5 * scale` root drop sank the shoes below the floor
+  // while the pelvis never moved; the pelvis now sinks instead (below).
+  const py = groundY0 + pose.rootY * scale;
   // (U19) the figure weight shift — 1.5% of the body's height on the
   // cadence clock: the room's one breath moves the banker with it (the
   // shift rides rootY BEFORE the pelvis solves, so the feet stay planted)
@@ -1101,7 +1117,7 @@ export function drawStickmanV3(
   const reachR = legReach(pose.rLU, pose.rLL) - pose.rLift;
   const pelvisAllowance = walk
     ? RIG.upperLeg + RIG.lowerLeg - 4
-    : clamp(Math.max(reachL, reachR), 78, 96);
+    : clamp(Math.max(reachL, reachR), 78, 96) - land * 14;   // (B25) the pelvis sinks to the planted feet
   const pelvisY = py - pelvisAllowance * scale;
   const pelvisX = px;
   // (B8) the variant's build — the Skeptic stands wider at the hips
@@ -1367,6 +1383,16 @@ export function drawStickmanV3(
   ctx.moveTo(pelvisX - 14 * scale * bulk - hemLagFull * 0.3, hemY);
   ctx.quadraticCurveTo(pelvisX - 18 * scale * bulk, mix(pelvisY, neckY, 0.55), shoulderLX - 3.4 * scale, shoulderLY + 2.4 * scale);
   ctx.stroke();
+  // (B30) the shadow-side rim — a cool sliver tracing the FAR edge so
+  // the coat separates from the navy wall on BOTH silhouettes. The old
+  // rim lit only the lamp side; on the shadow side the coat ink melted
+  // straight into the wall and the torso vanished at mobile bitrate.
+  ctx.strokeStyle = rgba('#8FA6C9', 0.5);
+  ctx.lineWidth = Math.max(1.2, 1.7 * scale);
+  ctx.beginPath();
+  ctx.moveTo(pelvisX + 14 * scale * bulk + hemLagFull * 0.3, hemY);
+  ctx.quadraticCurveTo(pelvisX + 18 * scale * bulk, mix(pelvisY, neckY, 0.55), shoulderRX + 3.4 * scale, shoulderRY + 2 * scale);
+  ctx.stroke();
   // (B8) the tie — the Skeptic's chest hardware, drawn under the lapel
   if (spec.tie) {
     ctx.fillStyle = spec.tie;
@@ -1513,52 +1539,74 @@ export function drawStickmanV3(
   // the accent smear — a translucent ghost of the arm on word strikes
   // (B7: acc/followAge are hoisted above the torso — the coat's settle
   // and the arm's strike share one clock)
+  // (B29) THE SMEAR IS ON SCREEN: the old ghost drew at 0.24 alpha in a
+  // cool steel tone against navy — at YouTube bitrates it vanished, and
+  // the film's one fast-motion cue was wasted. The trail is now a warm
+  // parchment tone (it separates from BOTH the navy wall and the coat),
+  // two ghosts deep along the motion arc at 0.50/0.24 alpha — visible
+  // at 480p, gone in a blink at full speed.
   if (o.smear && acc > 0.2) {
     ctx.save();
+    const gsx1 = nearShoulder - 6, gsy1 = nearShoulderY;
+    const gsx2 = nearArm.ex - 9, gsy2 = nearArm.ey - 3;
+    const gsx3 = nearArm.hx - 12, gsy3 = nearArm.hy - 4;
+    ctx.globalAlpha = alpha * 0.5 * acc;
+    taperStroke(ctx, gsx1 - 8, gsy1 - 2, gsx2 - 8, gsy2 - 2, 7 * scale, 6 * scale, { tone: '#E3D2A8' });
+    taperStroke(ctx, gsx2 - 8, gsy2 - 2, gsx3 - 8, gsy3 - 2, 6 * scale, 5 * scale, { tone: '#E3D2A8' });
     ctx.globalAlpha = alpha * 0.24 * acc;
-    taperStroke(ctx, nearShoulder - 6, nearShoulderY, nearArm.ex - 9, nearArm.ey - 3, 7 * scale, 6 * scale, { tone: '#8FA3C8' });
-    taperStroke(ctx, nearArm.ex - 9, nearArm.ey - 3, nearArm.hx - 12, nearArm.hy - 4, 6 * scale, 5 * scale, { tone: '#8FA3C8' });
+    taperStroke(ctx, gsx1 - 18, gsy1 - 3, gsx2 - 18, gsy2 - 3, 6 * scale, 5 * scale, { tone: '#E3D2A8' });
+    taperStroke(ctx, gsx2 - 18, gsy2 - 3, gsx3 - 18, gsy3 - 3, 5 * scale, 4 * scale, { tone: '#E3D2A8' });
     ctx.restore();
   }
   const nsx = nearShoulder;
   const nsy = nearShoulderY;
   // ── the strike stretch (3.3): on a word-onset strike the striking limb
-  // extends 1.06 along its own axis for 90ms — squash and stretch ON the
-  // body, not just on panels. Pure in (t, followAge).
-  // (U17) the strike stretch above the perception floor: 1.09 extension
-  // (the old 1.06 was invisible) HELD for 3 frames (100ms) before the
-  // fall — the hold is what makes the stretch read as an acceleration
-  const strikeP = !contactTarget && acc > 0.25 && followAge < 190
-    ? (followAge < 100 ? 1 : 1 - (followAge - 100) / 90)
+  // extends along its own axis — squash and stretch ON the body, not
+  // just on panels. Pure in (t, followAge).
+  // (B26) NO MORE GLITCH POP: the old cue snapped to 1.09, HELD the
+  // stretch 100ms and released in a hard 90ms fall — the arm visibly
+  // SNAPPED longer for a frame on every word onset. The stretch is now
+  // one smooth sine pulse across the whole 260ms window at 1.06, scaled
+  // by the accent itself — the limb ACCELERATES out of the strike and
+  // eases back, reading as force through the arm instead of a one-frame
+  // error. Gated off on planted hands (a push does not stretch).
+  const strikeP = !contactTarget && acc > 0.25 && followAge < 260
+    ? Math.sin(clamp01(followAge / 260) * Math.PI) * Math.min(1, acc + 0.15)
     : 0;
   const fDx0 = nearArm.hx - nearArm.ex;
   const fDy0 = nearArm.hy - nearArm.ey;
   const fLen0 = Math.max(1, Math.hypot(fDx0, fDy0));
-  const strikeEndX = nearArm.hx + (fDx0 / fLen0) * fLen0 * 0.09 * strikeP;
-  const strikeEndY = nearArm.hy + (fDy0 / fLen0) * fLen0 * 0.09 * strikeP;
+  const strikeEndX = nearArm.hx + (fDx0 / fLen0) * fLen0 * 0.06 * strikeP;
+  const strikeEndY = nearArm.hy + (fDy0 / fLen0) * fLen0 * 0.06 * strikeP;
   // the near arm — the variant's gild; the Skeptic's rolled sleeve puts
   // the forearm in shirt ivory instead of metal (B4)
   const sleeveTone = spec.sleeve === 'rolled' ? '#EFE3C8' : undefined;
   taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 6.4 * scale, 5.2 * scale, { rim: true, gild: spec.gild });
-  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 5.2 * scale, 4.4 * scale * (1 + 0.09 * strikeP), { rim: true, gild: spec.gild, tone: sleeveTone });
+  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 5.2 * scale, 4.4 * scale * (1 + 0.05 * strikeP), { rim: true, gild: spec.gild, tone: sleeveTone });
   // (B4) the near elbow cap — gilded, with the rim sliver
   // (U11d) + the normal bridge across the two segment normals
   jointCap(ctx, nearArm.ex, nearArm.ey, 4.8 * scale, spec.gild.mid, rgba(spec.gild.rim, 0.55));
   jointBridge(ctx, nearArm.ex, nearArm.ey, nsx, nsy, strikeEndX, strikeEndY, 5.2 * scale, 4.4 * scale, spec.gild.mid);
 
-  // ── the wrist follow-through (B5): the hand is the last joint on the
-  // whip — it lags the forearm, overshoots, and settles. Keyed to the
+  // ── the wrist follow-through (B5 + B27): the hand is the last joint on
+  // the whip — it lags the forearm, overshoots, and settles. Keyed to the
   // word-onset accent, pure in t; disabled while the hand is planted on
   // a contact/pointAt target (a pointing hand does not wobble).
+  // (B27) THE WRIST SETTLES, IT DOES NOT WOBBLE: the old 5.5px·scale
+  // overshoot on a 170ms/12 spring read as a balloon wobbling on a
+  // string. The lag now runs 3.2px·scale (≈8px at the data rigs — above
+  // the floor, under the jitter) on a slower, softer spring (210ms,
+  // damping 10), and the hand's angle answers at 5° not 9° — the hand
+  // arrives like a wrist, not like a tethered ball.
   const follow = !contactTarget
-    ? springTo(0, acc, Math.max(0, followAge), 170, 12)
+    ? springTo(0, acc, Math.max(0, followAge), 210, 10)
     : 0;
   const fArmDx = nearArm.hx - nearArm.ex;
   const fArmDy = nearArm.hy - nearArm.ey;
   const fArmLen = Math.max(1, Math.hypot(fArmDx, fArmDy));
-  const handX = nearArm.hx + (fArmDx / fArmLen) * follow * 5.5 * scale;
-  const handY = nearArm.hy + (fArmDy / fArmLen) * follow * 5.5 * scale;
-  const handA = nearArm.handA + follow * 9 * flipS;
+  const handX = nearArm.hx + (fArmDx / fArmLen) * follow * 3.2 * scale;
+  const handY = nearArm.hy + (fArmDy / fArmLen) * follow * 3.2 * scale;
+  const handA = nearArm.handA + follow * 5 * flipS;
   const nearHand = o.flip ? pose.lHand : pose.rHand;
   drawHand(ctx, handX, handY, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), handA, true, variant);
   bbTouch(handX, handY, 10);

@@ -34,17 +34,36 @@ import { drawStickmanV3 } from './stickman-v3';
  * hair silhouette per ancestor (the rig's own hairstyle bank), a collar
  * line, and a small gold name plate — a salon hang, not placeholders.
  */
+/**
+ * (B32) THE LINEAGE IS PAINTED, NOT PLACEHOLDED. The old salon hang was
+ * four hair-shape variants on plain ivory busts at 0.34 alpha under
+ * BLANK gold plates — the film's emotional seed rendered as generic
+ * avatar clip-art. Each ancestor is now a painted portrait: a shaded
+ * ivory bust with brow, nose, cheek and jaw modelling, period dress per
+ * generation (the Commodore's high collar and cravat, the son's stock
+ * tie and watch chain, the grandchildren's open collars, the matriarch's
+ * brooch), grey-flecked hair on the elders, an oval varnish vignette,
+ * and the plates are ENGRAVED with the lineage they carry.
+ */
 function drawGhostBust(
   ctx: CanvasRenderingContext2D,
   bx: number, by: number, br: number,
   i: number, dim: number
 ): void {
-  const alpha = 0.34 * dim;
+  const alpha = 0.72 * dim;
   ctx.save();
+  // the varnish vignette — the oval field every oil portrait sits in
+  const vg = ctx.createRadialGradient(bx, by - br * 0.2, br * 0.4, bx, by, br * 2.5);
+  vg.addColorStop(0, rgba('#2E3E5E', 0.55 * dim));
+  vg.addColorStop(1, rgba('#18233B', 0.10 * dim));
   ctx.globalAlpha = alpha;
-  // the bust mass — head + shoulders filled, lamp-shaded
+  ctx.fillStyle = vg;
+  ctx.beginPath();
+  ctx.ellipse(bx, by + br * 0.3, br * 1.85, br * 2.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // the bust mass — head + shoulders, lamp-shaded parchment
   const g = ctx.createLinearGradient(bx, by - br * 2.2, bx, by + br * 1.8);
-  g.addColorStop(0, '#EFE3C8');
+  g.addColorStop(0, '#F4EAD2');
   g.addColorStop(1, '#B7A87F');
   ctx.fillStyle = g;
   ctx.beginPath();
@@ -56,17 +75,116 @@ function drawGhostBust(
   ctx.quadraticCurveTo(bx + br * 1.42, by + br * 0.72, bx + br * 1.55, by + br * 2.35);
   ctx.closePath();
   ctx.fill();
-  // the collar notch — the coat the ancestors wear
-  ctx.strokeStyle = rgba('#1B2A44', 0.55 * dim);
-  ctx.lineWidth = Math.max(1.4, br * 0.13);
+  // the face modelling — brow shade, nose shadow, cheek plane, jaw
+  const ink = rgba('#3D3428', 0.62 * dim);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = Math.max(1.2, br * 0.075);
+  // the brow line
   ctx.beginPath();
-  ctx.moveTo(bx - br * 0.34, by + br * 0.78);
-  ctx.lineTo(bx, by + br * 1.3);
-  ctx.lineTo(bx + br * 0.34, by + br * 0.78);
+  ctx.moveTo(bx - br * 0.42, by - br * 0.28);
+  ctx.quadraticCurveTo(bx - br * 0.18, by - br * 0.40, bx - br * 0.02, by - br * 0.30);
+  ctx.moveTo(bx + br * 0.42, by - br * 0.28);
+  ctx.quadraticCurveTo(bx + br * 0.18, by - br * 0.40, bx + br * 0.02, by - br * 0.30);
   ctx.stroke();
-  // the hair — silhouettes from the film's own style bank
-  ctx.globalAlpha = 0.85 * dim;
-  ctx.fillStyle = '#18233B';
+  // the nose — one shadow plane
+  ctx.beginPath();
+  ctx.moveTo(bx, by - br * 0.22);
+  ctx.quadraticCurveTo(bx + br * 0.10, by + br * 0.02, bx + br * 0.04, by + br * 0.10);
+  ctx.stroke();
+  // the cheek shade — the light comes from the key side
+  ctx.fillStyle = rgba('#8A7A55', 0.28 * dim);
+  ctx.beginPath();
+  ctx.ellipse(bx + br * 0.52, by + br * 0.05, br * 0.30, br * 0.42, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  // the jaw / mouth hint
+  ctx.strokeStyle = ink;
+  ctx.beginPath();
+  ctx.moveTo(bx - br * 0.16, by + br * 0.42);
+  ctx.quadraticCurveTo(bx, by + br * 0.50, bx + br * 0.16, by + br * 0.42);
+  ctx.stroke();
+  // the period dress — per generation
+  const dress = i % 4;
+  ctx.globalAlpha = alpha;
+  if (dress === 0) {
+    // the Commodore's generation — high dark collar + white cravat
+    ctx.fillStyle = rgba('#141F36', 0.85 * dim);
+    ctx.beginPath();
+    ctx.moveTo(bx - br * 0.62, by + br * 0.66);
+    ctx.quadraticCurveTo(bx, by + br * 0.86, bx + br * 0.62, by + br * 0.66);
+    ctx.quadraticCurveTo(bx + br * 0.5, by + br * 1.05, bx, by + br * 1.02);
+    ctx.quadraticCurveTo(bx - br * 0.5, by + br * 1.05, bx - br * 0.62, by + br * 0.66);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = rgba('#EFE7D3', 0.9 * dim);
+    ctx.beginPath();
+    ctx.moveTo(bx - br * 0.20, by + br * 0.70);
+    ctx.lineTo(bx, by + br * 0.98);
+    ctx.lineTo(bx + br * 0.20, by + br * 0.70);
+    ctx.closePath();
+    ctx.fill();
+  } else if (dress === 1) {
+    // the second generation — stock tie + watch chain
+    ctx.fillStyle = rgba('#1B2A44', 0.8 * dim);
+    ctx.beginPath();
+    ctx.moveTo(bx - br * 0.55, by + br * 0.70);
+    ctx.quadraticCurveTo(bx, by + br * 0.88, bx + br * 0.55, by + br * 0.70);
+    ctx.lineTo(bx + br * 0.75, by + br * 1.3);
+    ctx.lineTo(bx - br * 0.75, by + br * 1.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = rgba('#EFE7D3', 0.85 * dim);
+    ctx.beginPath();
+    ctx.ellipse(bx, by + br * 0.80, br * 0.17, br * 0.10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // the watch chain — the wealth made visible
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.75 * dim);
+    ctx.lineWidth = Math.max(1.2, br * 0.06);
+    ctx.beginPath();
+    ctx.moveTo(bx - br * 0.30, by + br * 1.0);
+    ctx.quadraticCurveTo(bx + br * 0.15, by + br * 1.22, bx + br * 0.52, by + br * 1.05);
+    ctx.stroke();
+  } else if (dress === 2) {
+    // the matriarch — lace collar + brooch
+    ctx.fillStyle = rgba('#2A2334', 0.72 * dim);
+    ctx.beginPath();
+    ctx.moveTo(bx - br * 0.60, by + br * 0.72);
+    ctx.quadraticCurveTo(bx, by + br * 0.92, bx + br * 0.60, by + br * 0.72);
+    ctx.lineTo(bx + br * 0.8, by + br * 1.3);
+    ctx.lineTo(bx - br * 0.8, by + br * 1.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = rgba('#EFE7D3', 0.8 * dim);
+    ctx.lineWidth = Math.max(1.4, br * 0.09);
+    ctx.beginPath();
+    ctx.arc(bx, by + br * 0.78, br * 0.26, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.9 * dim);
+    ctx.beginPath();
+    ctx.arc(bx, by + br * 0.92, br * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // the grandchildren — open collar, lapels
+    ctx.fillStyle = rgba('#22355A', 0.8 * dim);
+    ctx.beginPath();
+    ctx.moveTo(bx - br * 0.58, by + br * 0.70);
+    ctx.quadraticCurveTo(bx, by + br * 0.90, bx + br * 0.58, by + br * 0.70);
+    ctx.lineTo(bx + br * 0.78, by + br * 1.3);
+    ctx.lineTo(bx - br * 0.78, by + br * 1.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.5 * dim);
+    ctx.lineWidth = Math.max(1.2, br * 0.06);
+    ctx.beginPath();
+    ctx.moveTo(bx - br * 0.24, by + br * 0.72);
+    ctx.lineTo(bx - br * 0.36, by + br * 1.1);
+    ctx.moveTo(bx + br * 0.24, by + br * 0.72);
+    ctx.lineTo(bx + br * 0.36, by + br * 1.1);
+    ctx.stroke();
+  }
+  // the hair — silhouettes from the film's own style bank, grey-flecked
+  // on the elders (generations 0-1), dark on the young
+  ctx.globalAlpha = 0.92 * dim;
+  ctx.fillStyle = i <= 1 ? '#4A4238' : '#18233B';
   ctx.beginPath();
   if (i % 4 === 0) {
     // swept — the Commodore's line
@@ -91,8 +209,27 @@ function drawGhostBust(
     ctx.arc(bx + br * 0.34, by - br * 0.7, br * 0.5, Math.PI * 1.1, Math.PI * 2.3);
   }
   ctx.fill();
+  // the sideburn shading on the elders — the grey temples read as AGE
+  if (i <= 1) {
+    ctx.fillStyle = rgba('#8A8272', 0.5 * dim);
+    ctx.beginPath();
+    ctx.arc(bx - br * 0.82, by - br * 0.1, br * 0.16, 0, Math.PI * 2);
+    ctx.arc(bx + br * 0.82, by - br * 0.1, br * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
+
+/** (B32) the salon's engraved plates — the lineage the film is about. */
+const PORTRAIT_PLATES = [
+  'CORNELIUS VANDERBILT',
+  'WILLIAM H. VANDERBILT',
+  'THE THIRD GENERATION',
+  'THE FOURTH GENERATION',
+  'THE HEIRS',
+  'THE FAMILY',
+  'THE LINE \u00b7 1973',
+];
 
 function deskRoom(g: SceneCtx, family: string): void {
   const { ctx, W, H, t } = g;
@@ -100,7 +237,8 @@ function deskRoom(g: SceneCtx, family: string): void {
   // scene content — so the room's own furniture never overwrites the
   // plates, numerals or the figure again.
   paintBg(ctx, W, H, t, g.chapterTone);
-  scenePlate(ctx, W, H, g.chapterTone, 0.9, family as any);
+  // (B31) the wall re-dresses per scene — the hang keys off the scene key
+  scenePlate(ctx, W, H, g.chapterTone, 0.9, family as any, { seed: String(g.beat.scene.sceneKey ?? family) });
   // (B20) the cadence rule: one perceptible state change every ~3.6s,
   // sequenced from the engine's own light primitives — no more 20s
   // static plateaus that read as an unfinished slide
@@ -169,7 +307,7 @@ export function portraitWallScene(g: SceneCtx): void {
   const figX = phase === 'legacy' ? W * 0.74 : W * 0.26;
 
   paintBg(ctx, W, H, t, 'gold');
-  scenePlate(ctx, W, H, 'gold', 0.9, 'estate');
+  scenePlate(ctx, W, H, 'gold', 0.9, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'c0-reunion') });
   // the portrait wall — a salon hang: 7 frames, different sizes
   const frameN = 7;
   const spans = [0.115, 0.085, 0.135, 0.10, 0.085, 0.115, 0.09];
@@ -204,12 +342,35 @@ export function portraitWallScene(g: SceneCtx): void {
     const by = fy + fh * 0.42;
     const br = fw * 0.17;
     drawGhostBust(ctx, bx, by, br, i, dim);
-    // the salon's name plate — the lineage is NAMED
+    // the salon's name plate — the lineage is NAMED (B32): engraved
+    // brass with the generation it carries, sized to the frame
     ctx.save();
     ctx.globalAlpha = pop * dim;
-    ctx.fillStyle = rgba(PALETTE.gold, 0.85);
-    roundRect(ctx, bx - fw * 0.3, fy + fh - Math.max(13, fh * 0.085), fw * 0.6, Math.max(13, fh * 0.085), 3);
+    const plW = fw * 0.78;
+    const plH = Math.max(16, fh * 0.095);
+    const plY = fy + fh - plH - Math.max(6, fh * 0.035);
+    ctx.fillStyle = rgba(PALETTE.gold, 0.9);
+    roundRect(ctx, bx - plW / 2, plY, plW, plH, 3);
     ctx.fill();
+    ctx.strokeStyle = rgba('#7A5C16', 0.7);
+    ctx.lineWidth = 1;
+    roundRect(ctx, bx - plW / 2 + 1.5, plY + 1.5, plW - 3, plH - 3, 2);
+    ctx.stroke();
+    // the engraving — dark ink on brass, fitted
+    setFont(ctx, FONT_UI, Math.max(11, plH * 0.52), 700);
+    const label = PORTRAIT_PLATES[i % PORTRAIT_PLATES.length];
+    let eSize = Math.max(11, plH * 0.52);
+    setFont(ctx, FONT_UI, eSize, 700);
+    while (ctx.measureText(label).width > plW - 12 && eSize > 8) {
+      eSize -= 1;
+      setFont(ctx, FONT_UI, eSize, 700);
+    }
+    ctx.fillStyle = '#1B2438';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.letterSpacing = '1px';
+    ctx.fillText(label, bx, plY + plH / 2 + 0.5);
+    ctx.letterSpacing = '0px';
     ctx.restore();
     ctx.restore();
     fx += fw + W * 0.022;
@@ -255,10 +416,13 @@ export function portraitWallScene(g: SceneCtx): void {
     // mid-sentence. The walk clock runs 900ms AHEAD of the beat so
     // frame 0 (the hover-preview surface) catches him a third of the
     // way in, mid-stride, instead of an empty navy wall.
+    // (B24) the landing gates on the walk's OWN clock (walkMs): the
+    // footfall squash fires at the real arrival, not a guessed offset.
     const w = walkIn(-W * 0.04, figX, t + 900, 2400);
     hx = w.x;
     walkPhase = w.phase;
-    if (t >= 1500 && t < 1500 + 226) landAt = t - 1500;
+    const landT = w.walkMs - 900; // walkMs is in the shifted clock
+    if (t >= landT && t < landT + 226) landAt = t - landT;
   }
   const figPose = poseAt(t + 200, {
     gesture: walkPhase !== undefined
@@ -412,12 +576,15 @@ export function statCardsScene(g: SceneCtx): void {
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
-    if (t < walkDur) {
+    {
+      // (B24) the landing gates on the walk's OWN clock (walkMs)
       const w = walkIn(W * 1.04, standX, t, walkDur);
-      fx = w.x;
-      walkPhase = w.phase;
-    } else if (t < walkDur + 226) {
-      landAt = t - walkDur;
+      if (t < w.walkMs) {
+        fx = w.x;
+        walkPhase = w.phase;
+      } else if (t < w.walkMs + 226) {
+        landAt = t - w.walkMs;
+      }
     }
     const settle = (1 - staggerFn(t, n - 1, 200, 720)) * 26;
     const pushT0 = walkDur + 40;
@@ -1061,12 +1228,15 @@ export function gapBarsScene(g: SceneCtx): void {
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
-    if (t < walkDur) {
+    {
+      // (B24) the landing gates on the walk's OWN clock (walkMs)
       const w = walkIn(W * 1.04, standX, t, walkDur);
-      fx = w.x;
-      walkPhase = w.phase;
-    } else if (t < walkDur + 226) {
-      landAt = t - walkDur;
+      if (t < w.walkMs) {
+        fx = w.x;
+        walkPhase = w.phase;
+      } else if (t < w.walkMs + 226) {
+        landAt = t - w.walkMs;
+      }
     }
     const pushT0 = Math.max(walkDur, 1100);
     const pushT1 = 1700;
@@ -2521,70 +2691,154 @@ export function tailChartScene(g: SceneCtx): void {
     x: W * 0.055,
     w: W * 0.72,
   });
-  // the return distribution — two curves: ungoverned (long tail) vs governed
+  // ── (B35) THE CURVE IS DRAWN, NOT PLOTTED: the old cut rendered two
+  // flat gaussian fills from 60 lineTo samples — the default matplotlib
+  // silhouette, no axis grammar, no emphasis, its legend chips colliding.
+  // The distribution now DRAWS like the film's other documents: the axis
+  // rules first, the curves are smooth bezels over the same skew-bell
+  // math, the ungoverned tail runs as a warm fail wash, the governed
+  // tail truncates at a deliberate cliff with hatch rules and a gold
+  // premium flag, and the two-curve legend keys cleanly.
   const gx = plate.x + plate.w * 0.10;
   const gy = plate.y + plate.h * 0.72;
   const gw = plate.w * 0.80;
   const gh = plate.h * 0.40;
-  const drawCurve = (skew: number, color: string, trunc: boolean, pop: number) => {
+  // 1. the axis — the baseline strikes first with its ticks (B35)
+  const axisP = clamp01(t / 350);
+  ctx.save();
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.5 * axisP);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy + 4);
+  ctx.lineTo(gx + gw * axisP, gy + 4);
+  ctx.stroke();
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.35 * axisP);
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i <= 4; i++) {
+    const tx = gx + (gw * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(tx, gy + 4);
+    ctx.lineTo(tx, gy + 11);
+    ctx.stroke();
+  }
+  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
+  ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9 * axisP);
+  ctx.textAlign = 'left';
+  ctx.fillText('RUIN', gx, gy + 34);
+  ctx.textAlign = 'right';
+  ctx.fillText('FORTUNE', gx + gw, gy + 34);
+  ctx.restore();
+  // 2. the curve engine — the same skew-bell, drawn as a smooth bezel
+  const bell = (u: number, sigma: number, trunc: boolean): number => {
+    const mu = 0.62;
+    let y = Math.exp(-((u - mu) ** 2) / (2 * sigma * sigma));
+    if (trunc && u < 0.30) y = 0.06;
+    return y;
+  };
+  const drawCurve = (sigma: number, color: string, trunc: boolean, pop: number) => {
+    if (pop <= 0.01) return;
+    const N = 48;
+    const pt = (i: number): [number, number] => {
+      const u = i / N;
+      return [gx + gw * u, gy - gh * bell(u, sigma, trunc) * 0.92];
+    };
     ctx.save();
     ctx.globalAlpha = pop;
+    // the area — a gradient wash, deepest at the peak
+    const g2 = ctx.createLinearGradient(0, gy - gh, 0, gy);
+    g2.addColorStop(0, rgba(color, 0.30));
+    g2.addColorStop(1, rgba(color, 0.05));
+    ctx.fillStyle = g2;
     ctx.beginPath();
     ctx.moveTo(gx, gy);
-    const N = 60;
-    for (let i = 0; i <= N; i++) {
-      const u = i / N;
-      // a skewed bell: peak at 0.62
-      const mu = 0.62;
-      const sigma = skew;
-      let y = Math.exp(-((u - mu) ** 2) / (2 * sigma * sigma));
-      if (trunc && u < 0.30) y = 0.06;
-      const px = gx + gw * u;
-      const py = gy - gh * y * 0.92;
-      ctx.lineTo(px, py);
-    }
+    for (let i = 0; i <= N; i++) { const [px2, py2] = pt(i); ctx.lineTo(px2, py2); }
     ctx.lineTo(gx + gw, gy);
     ctx.closePath();
-    ctx.fillStyle = rgba(color, 0.14);
     ctx.fill();
+    // the stroke — smooth through the samples
     ctx.strokeStyle = color;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4.4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    for (let i = 1; i <= N; i++) {
+      const [px0, py0] = pt(i - 1);
+      const [px1, py1] = pt(i);
+      ctx.quadraticCurveTo(px0, py0, (px0 + px1) / 2, (py0 + py1) / 2);
+    }
     ctx.stroke();
+    // the truncation cliff — the governed tail's deliberate edge
+    if (trunc) {
+      const [cx0, cy0] = pt(Math.round(0.30 * N));
+      ctx.strokeStyle = rgba(color, 0.85);
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(cx0, cy0);
+      ctx.lineTo(cx0, gy - gh * 0.06 * 0.92);
+      ctx.stroke();
+      // the hatch rules — the removed region is HATCHED, not silent
+      ctx.strokeStyle = rgba(color, 0.30);
+      ctx.lineWidth = 1.4;
+      const hx0 = gx;
+      const hx1 = cx0;
+      for (let hx = hx0 + 8; hx < hx1; hx += 13) {
+        ctx.beginPath();
+        ctx.moveTo(hx, gy - 2);
+        ctx.lineTo(hx + 7, gy - gh * 0.055 * 0.92 - 3);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
   };
   const popA = clamp01(t / 700);
   drawCurve(0.24, PALETTE.fail, false, popA);
   const popB = clamp01((t - 700) / 700);
   drawCurve(0.20, PALETTE.endure, true, popB);
-  // the axis
-  ctx.save();
-  ctx.strokeStyle = rgba(PALETTE.ink, 0.4);
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(gx, gy + 4);
-  ctx.lineTo(gx + gw, gy + 4);
-  ctx.stroke();
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
-  ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9);
-  ctx.textAlign = 'left';
-  ctx.fillText('RUIN', gx, gy + 30);
-  ctx.textAlign = 'right';
-  ctx.fillText('FORTUNE', gx + gw, gy + 30);
-  ctx.restore();
-  // the legend — (B15) the two chips were drawn at the label-floor size
-  // (32px, chip() enforces it) starting at 58% of the plate width, so the
-  // red chip crossed the plate's right edge and its last word clipped at
-  // the frame border ("...STAYS LIV"). Now: two-word legends, stacked
-  // INSIDE the plate at size 26.
+  // 3. the premium — the gold flag where the tails diverge: the film's
+  // number is the DIFFERENCE between the two curves
+  if (popB > 0.6) {
+    const flagP = clamp01((t - 1200) / 500);
+    const ux = 0.30;
+    const pyA = gy - gh * bell(ux, 0.24, false) * 0.92;
+    const pyB = gy - gh * bell(ux, 0.20, true) * 0.92;
+    ctx.save();
+    ctx.globalAlpha = flagP;
+    // the divergence seam — one gold rule between the two curves
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    ctx.moveTo(gx + gw * ux, pyA);
+    ctx.lineTo(gx + gw * ux, pyB);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // the milestone dots — the two curves' states at the cliff
+    ctx.fillStyle = PALETTE.fail;
+    ctx.beginPath();
+    ctx.arc(gx + gw * ux, pyA, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba('#F2EBDB', 0.9);
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.endure;
+    ctx.beginPath();
+    ctx.arc(gx + gw * ux, pyB, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  // 4. the legend — two chips, keyed, vertically SPACED (the old pair
+  // collided at the label-floor chip height)
   const lgP = clamp01((t - 1100) / 600);
   if (lgP > 0) {
     ctx.save();
     ctx.globalAlpha = lgP;
     const lx = plate.x + plate.w * 0.60;
-    chip(ctx, lx, plate.y + plate.h * 0.17, 'UNGOVERNED TAIL', { tone: 'fail', size: 26, align: 'left', allowSmall: true });
-    chip(ctx, lx, plate.y + plate.h * 0.17 + 52, 'GOVERNED TAIL', { tone: 'endure', size: 26, align: 'left', allowSmall: true });
+    chip(ctx, lx, plate.y + plate.h * 0.13, 'UNGOVERNED TAIL', { tone: 'fail', size: 26, align: 'left', allowSmall: true });
+    chip(ctx, lx, plate.y + plate.h * 0.13 + 88, 'GOVERNED TAIL', { tone: 'endure', size: 26, align: 'left', allowSmall: true });
     ctx.restore();
-    registerText('tail-legend', lx, plate.y + plate.h * 0.17, plate.w * 0.34, 110);
+    registerText('tail-legend', lx, plate.y + plate.h * 0.13, plate.w * 0.34, 160);
   }
   // (B12) the note docks above the caption band, attached to the plate
   if (note) sourceDock(ctx, W, H, note, clamp01((t - 1400) / 500), plate.x + 40);

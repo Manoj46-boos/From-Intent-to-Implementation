@@ -197,8 +197,14 @@ export function subjectHalo(
 ): void {
   // (C3) the presenter's stage light rises into the perceptible band
   // (U15) and now 0.20/0.13 — the figure VISIBLY catches the lamp
-  glowPool(ctx, cx, cy, r, PALETTE.key, 0.20 * strength);
-  glowPool(ctx, cx, cy - r * 0.34, r * 0.5, '#FFEFC9', 0.13 * strength);
+  // (B30) THE FIGURE CARRIES HIS OWN LIGHT: a wide wall wash lifts the
+  // navy BEHIND the presenter so the coat's silhouette separates against
+  // a lit patch, not against the raw wall; the key pool and the hot core
+  // ride on top. The floating-head-and-hands read is a LIGHTING failure,
+  // not a palette failure — the wall answers it.
+  glowPool(ctx, cx, cy, r * 1.55, PALETTE.key, 0.11 * strength);
+  glowPool(ctx, cx, cy, r, PALETTE.key, 0.30 * strength);
+  glowPool(ctx, cx, cy - r * 0.34, r * 0.5, '#FFEFC9', 0.18 * strength);
 }
 
 // ── The estate seal ring ────────────────────────────────────────────────────

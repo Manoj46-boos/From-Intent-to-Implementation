@@ -213,6 +213,9 @@ export const PRESENCE_FLOOR_PCT = 40;
 export const FIGURE_STAGED_TYPES = new Set([
   'host', 'duoCounsel', 'reckoning',
   'portraitWall', 'bigText', 'purposeSentence', 'gapBars', 'statCards',
+  // (B34) the statement holds stopped bypassing the presence rule — the
+  // quotation and verdict plates now stage the presenter (scenes-text)
+  'quoteCard', 'stampCard',
   // the 3.1 interaction pass — every data register now carries the
   // presenter (hand on the object, gate 2)
   'proverbRow', 'citeCollapse', 'treeCollapse', 'failureBars',

@@ -93,7 +93,8 @@ export function hostScene(g: SceneCtx): void {
 
   // the room
   paintBg(ctx, W, H, t, g.chapterTone);
-  scenePlate(ctx, W, H, g.chapterTone, 1, 'estate');
+  // (B31) the wall re-dresses per scene
+  scenePlate(ctx, W, H, g.chapterTone, 1, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'host') });
   // the host's stage light
   subjectHalo(ctx, W * 0.30, H * 0.42, W * 0.20, 1);
   // the faint editorial column rules
@@ -127,13 +128,14 @@ export function hostScene(g: SceneCtx): void {
   let walkPhase: number | undefined;
   let landAt: number | undefined;
   if (entry === 'walk') {
-    if (t < 1500) {
-      const w = walkIn(W * 0.08, targetX, t, 1500);
+    // (B24) the landing gates on the walk's OWN clock (walkMs)
+    const w = walkIn(W * 0.08, targetX, t, 1500);
+    if (t < w.walkMs) {
       hx = w.x;
       walkPhase = w.phase;
-    } else if (t < 1500 + 240) {
+    } else if (t < w.walkMs + 240) {
       // the entrance lands: body squash + knee fold (B5)
-      landAt = t - 1500;
+      landAt = t - w.walkMs;
     }
   } else if (blockIdx !== prevIdx) {
     const sT = g.sentenceT ?? BLOCK_MOVE_MS + 1;
@@ -251,7 +253,7 @@ export function duoCounselScene(g: SceneCtx): void {
   const talking = g.speaking;
 
   paintBg(ctx, W, H, t, g.chapterTone);
-  scenePlate(ctx, W, H, g.chapterTone, 1, 'heirs');
+  scenePlate(ctx, W, H, g.chapterTone, 1, 'heirs', { seed: String(g.beat.scene.sceneKey ?? 'heirs') });
 
   const poseHost = poseAt(t + 400, {
     // (A2) once the document has crossed the table, the founder's hands
@@ -653,12 +655,15 @@ export function commentPromptScene(g: SceneCtx): void {
   let fx = figX;
   let walkPhase: number | undefined;
   let landAt: number | undefined;
-  if (t < 950) {
+  {
+    // (B24) the landing gates on the walk's OWN clock (walkMs)
     const w = walkIn(W * 0.95, figX, t, 950);
-    fx = w.x;
-    walkPhase = w.phase;
-  } else if (t < 950 + 226) {
-    landAt = t - 950;
+    if (t < w.walkMs) {
+      fx = w.x;
+      walkPhase = w.phase;
+    } else if (t < w.walkMs + 226) {
+      landAt = t - w.walkMs;
+    }
   }
   const pose = poseAt(t + 200, {
     gesture: walkPhase !== undefined ? 'walkPose' : 'presentL',

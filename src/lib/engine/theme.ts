@@ -18,7 +18,7 @@
  *      Gold is the ONE bright mass per frame; ink on ivory is the dark.
  */
 
-import { clamp01, drift, hash01, mix } from './easing';
+import { clamp01, drift, hash01, hashStr, mix } from './easing';
 import { drawStageWorld } from './stage';
 
 // ── Palette ─────────────────────────────────────────────────────────────────
@@ -582,9 +582,21 @@ export function deskPlate(
 }
 
 /**
- * scenePlate — the per-family room furniture: the framed ledger wall,
- * the low console, the desk surface. Larger-area, low-alpha, screen-space
+ * scenePlate — the per-family room furniture: the framed wall piece, the
+ * low console, the desk surface. Larger-area, low-alpha, screen-space
  * structure that makes every scene a ROOM.
+ *
+ * (B31) THE WALL OWNS ESTATE ARCHITECTURE, NOT A PLACEHOLDER CARD: the
+ * old piece was one generic gold frame at the same 0.845W seat in every
+ * scene — a gold rectangle with 3-4 grey lines inside, reading as an
+ * unfinished UI card (visible in 12+ frames). The wall piece is now
+ * ARCHITECTURE: a double-mat frame with an inner bevel and an engraved
+ * brass caption plaque, hung at a scene-keyed seat (three hang points,
+ * two scales — the room re-dresses per scene), with a smaller companion
+ * frame beside it on a hash gate, and a real family interior — the
+ * ledger's ruled columns with a wax seal, the case's chained scales, the
+ * system's dimensioned blueprint, the heirs' grafted tree, the estate's
+ * engraved founder plate.
  */
 export function scenePlate(
   ctx: CanvasRenderingContext2D,
@@ -593,38 +605,71 @@ export function scenePlate(
   tone: RoomTone,
   strength: number,
   family: ChapterFamily,
-  opts: { furniture?: boolean } = {}
+  opts: { furniture?: boolean; seed?: string | number } = {}
 ): void {
-  const { furniture = true } = opts;
+  const { furniture = true, seed } = opts;
   deskPlate(ctx, W, H, tone, strength);
   if (!furniture || !family) return;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // the wall object — the family's framed piece, right flank
-  // (C4) the furniture was painted at alpha 0.14/0.34 — invisible. The
-  // room's architecture must be ON the screen at mobile bitrate.
-  const wx = W * 0.845, wy = H * 0.20, ww = W * 0.10, wh = H * 0.24;
-  const frameInk = rgba(PALETTE.ivory, 0.26);
-  ctx.fillStyle = rgba(PALETTE.bgMid, 0.55);
+  // the scene-keyed hang — three seats, two scales, deterministic per seed
+  const h1 = hashStr(String(seed ?? family));
+  const h2 = hashStr(String(seed ?? family) + '\u00b7y');
+  const h3 = hashStr(String(seed ?? family) + '\u00b7s');
+  const seatX = [0.845, 0.825, 0.865][Math.floor(h1 * 3) % 3];
+  const seatY = 0.185 + (h2 - 0.5) * 0.06;
+  const scaleK = 0.9 + h3 * 0.3;
+  const wx = W * seatX, wy = H * seatY, ww = W * 0.10 * scaleK, wh = H * 0.24 * scaleK;
+  // the companion frame — a salon wall, not a lone card
+  const hasMate = h3 > 0.45;
+  if (hasMate) {
+    const mx = wx - ww * 0.78, my = wy + wh * (0.35 + h1 * 0.2);
+    const mw = ww * 0.5, mh = wh * 0.52;
+    ctx.fillStyle = rgba(PALETTE.bgMid, 0.6);
+    roundRect(ctx, mx, my, mw, mh, 5);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.4);
+    ctx.lineWidth = 1.8;
+    roundRect(ctx, mx, my, mw, mh, 5);
+    ctx.stroke();
+    // the companion's engraving — three ledger rules
+    ctx.strokeStyle = rgba(PALETTE.ivory, 0.20);
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      const ry = my + mh * (0.3 + i * 0.2);
+      ctx.beginPath();
+      ctx.moveTo(mx + mw * 0.18, ry);
+      ctx.lineTo(mx + mw * 0.82, ry);
+      ctx.stroke();
+    }
+  }
+  // the frame — the double mat: outer gilded band, inner bevel, canvas
+  ctx.fillStyle = rgba(PALETTE.bgMid, 0.62);
   roundRect(ctx, wx, wy, ww, wh, 6);
   ctx.fill();
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.62);
+  ctx.lineWidth = 3.2;
   roundRect(ctx, wx, wy, ww, wh, 6);
   ctx.stroke();
-  // the family's own engraving inside the frame
-  ctx.strokeStyle = frameInk;
+  // the inner bevel — the mat's shadow line
+  ctx.strokeStyle = rgba('#060B14', 0.5);
+  ctx.lineWidth = 2.4;
+  roundRect(ctx, wx + 7, wy + 7, ww - 14, wh - 14, 4);
+  ctx.stroke();
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.3);
+  ctx.lineWidth = 1.2;
+  roundRect(ctx, wx + 9.5, wy + 9.5, ww - 19, wh - 19, 3);
+  ctx.stroke();
+  // the family's own engraving inside the mat
+  ctx.strokeStyle = rgba(PALETTE.ivory, 0.3);
   ctx.lineWidth = 3;
   const cx = wx + ww / 2, cy = wy + wh / 2;
   if (family === 'estate') {
-    // the portrait — an ENGRAVED ghost bust (A4): the old stroked arc +
-    // shoulder line was the universal "image not loaded" glyph. A filled
-    // silhouette with a hair mass and a collar line reads as a plate
-    // etching in the estate's own language.
+    // the founder's engraved plate — bust, name cartouche, ribbon
     const g2 = ctx.createLinearGradient(cx, cy - ww * 0.16, cx, cy + wh * 0.26);
-    g2.addColorStop(0, rgba(PALETTE.ivory, 0.30));
-    g2.addColorStop(1, rgba(PALETTE.ivory, 0.14));
+    g2.addColorStop(0, rgba(PALETTE.ivory, 0.34));
+    g2.addColorStop(1, rgba(PALETTE.ivory, 0.15));
     ctx.fillStyle = g2;
     ctx.beginPath();
     ctx.arc(cx, cy - wh * 0.055, ww * 0.15, 0, Math.PI * 2);
@@ -635,48 +680,86 @@ export function scenePlate(
     ctx.quadraticCurveTo(cx + ww * 0.2, cy + wh * 0.03, cx + ww * 0.24, cy + wh * 0.245);
     ctx.closePath();
     ctx.fill();
-    // the hair mass — the silhouette hook
-    ctx.fillStyle = rgba(PALETTE.ivory, 0.20);
+    ctx.fillStyle = rgba(PALETTE.ivory, 0.22);
     ctx.beginPath();
     ctx.arc(cx, cy - wh * 0.115, ww * 0.145, Math.PI * 1.02, Math.PI * 2.05);
     ctx.quadraticCurveTo(cx + ww * 0.1, cy - wh * 0.09, cx - ww * 0.1, cy - wh * 0.075);
     ctx.closePath();
     ctx.fill();
-    // the collar notch
-    ctx.strokeStyle = rgba(PALETTE.bgMid, 0.65);
-    ctx.lineWidth = 2;
+    // the ribbon cartouche under the bust — the plate reads as ENGRAVED
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(cx - ww * 0.055, cy + wh * 0.045);
-    ctx.lineTo(cx, cy + wh * 0.105);
-    ctx.lineTo(cx + ww * 0.055, cy + wh * 0.045);
+    ctx.moveTo(cx - ww * 0.22, cy + wh * 0.30);
+    ctx.lineTo(cx + ww * 0.22, cy + wh * 0.30);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - ww * 0.22, cy + wh * 0.30);
+    ctx.lineTo(cx - ww * 0.26, cy + wh * 0.345);
+    ctx.moveTo(cx + ww * 0.22, cy + wh * 0.30);
+    ctx.lineTo(cx + ww * 0.26, cy + wh * 0.345);
     ctx.stroke();
   } else if (family === 'ledger' || family === 'court') {
-    // the ruled ledger
+    // the ruled ledger — columns, a margin rule, the wax seal, the brass rail
+    ctx.strokeStyle = rgba(PALETTE.ivory, 0.16);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(wx + ww * 0.30, wy + wh * 0.14);
+    ctx.lineTo(wx + ww * 0.30, wy + wh * 0.86);
+    ctx.stroke();
     for (let i = 0; i < 4; i++) {
       const ry = wy + wh * (0.24 + i * 0.18);
+      ctx.strokeStyle = rgba(PALETTE.ivory, 0.28);
       ctx.beginPath();
       ctx.moveTo(wx + ww * 0.16, ry);
       ctx.lineTo(wx + ww * 0.84, ry);
       ctx.stroke();
     }
+    // the wax seal — the ledger is EXECUTED
+    ctx.strokeStyle = rgba('#C26253', 0.55);
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(wx + ww * 0.74, wy + wh * 0.74, ww * 0.09, 0, Math.PI * 2);
+    ctx.stroke();
   } else if (family === 'case') {
-    // the scale of justice — a beam and two pans
+    // the scale of justice — beam, chains, pans, the case plaque
+    ctx.strokeStyle = rgba(PALETTE.ivory, 0.30);
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(cx - ww * 0.24, cy - wh * 0.12);
     ctx.lineTo(cx + ww * 0.24, cy - wh * 0.12);
     ctx.stroke();
+    // the chains
+    ctx.lineWidth = 1.4;
+    for (const [pxx, pxx2] of [[cx - ww * 0.24, cx - ww * 0.24], [cx + ww * 0.24, cx + ww * 0.24]] as [number, number][]) {
+      ctx.beginPath();
+      ctx.moveTo(pxx, cy - wh * 0.12);
+      ctx.lineTo(pxx2, cy - wh * 0.02);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(cx, cy - wh * 0.12);
     ctx.lineTo(cx, cy + wh * 0.14);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx - ww * 0.24, cy - wh * 0.04, ww * 0.08, 0, Math.PI);
+    ctx.arc(cx - ww * 0.24, cy - wh * 0.02, ww * 0.08, 0, Math.PI);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx + ww * 0.24, cy - wh * 0.04, ww * 0.08, 0, Math.PI);
+    ctx.arc(cx + ww * 0.24, cy - wh * 0.02, ww * 0.08, 0, Math.PI);
     ctx.stroke();
   } else if (family === 'system') {
-    // the blueprint — three nodes joined
+    // the blueprint — dimensioned nodes on a grid
+    ctx.strokeStyle = rgba(PALETTE.ivory, 0.14);
+    ctx.lineWidth = 1.2;
+    for (let i = 1; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(wx + ww * 0.12, wy + wh * (0.12 + i * 0.19));
+      ctx.lineTo(wx + ww * 0.88, wy + wh * (0.12 + i * 0.19));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = rgba(PALETTE.ivory, 0.32);
+    ctx.lineWidth = 2.6;
     const nodes: [number, number][] = [
       [cx - ww * 0.2, cy + wh * 0.14], [cx + ww * 0.2, cy + wh * 0.14], [cx, cy - wh * 0.16],
     ];
@@ -689,22 +772,43 @@ export function scenePlate(
       ctx.arc(nx, ny, 5, 0, Math.PI * 2);
       ctx.stroke();
     }
-  } else if (family === 'heirs') {
-    // the ladder — four rungs
+    // the dimension tick — the blueprint is MEASURED
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.45);
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(cx - ww * 0.14, cy - wh * 0.22);
-    ctx.lineTo(cx - ww * 0.14, cy + wh * 0.26);
-    ctx.moveTo(cx + ww * 0.14, cy - wh * 0.22);
-    ctx.lineTo(cx + ww * 0.14, cy + wh * 0.26);
+    ctx.moveTo(cx - ww * 0.2, cy + wh * 0.20);
+    ctx.lineTo(cx + ww * 0.2, cy + wh * 0.20);
     ctx.stroke();
-    for (let i = 0; i < 4; i++) {
-      const ry = cy - wh * 0.14 + i * wh * 0.12;
+  } else if (family === 'heirs') {
+    // the grafted tree — trunk, three branches, leaf clusters
+    ctx.strokeStyle = rgba(PALETTE.ivory, 0.30);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + wh * 0.26);
+    ctx.quadraticCurveTo(cx + ww * 0.02, cy, cx, cy - wh * 0.10);
+    ctx.stroke();
+    ctx.lineWidth = 2.2;
+    for (const [dx, dy] of [[-0.18, -0.20], [0.18, -0.20], [0, -0.30]] as [number, number][]) {
       ctx.beginPath();
-      ctx.moveTo(cx - ww * 0.14, ry);
-      ctx.lineTo(cx + ww * 0.14, ry);
+      ctx.moveTo(cx, cy - wh * 0.08);
+      ctx.quadraticCurveTo(cx + ww * dx * 0.5, cy + wh * dy * 0.5, cx + ww * dx, cy + wh * dy);
       ctx.stroke();
+      ctx.fillStyle = rgba(PALETTE.endure, 0.30);
+      ctx.beginPath();
+      ctx.arc(cx + ww * dx, cy + wh * dy - 4, ww * 0.075, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
+  // the engraved brass caption plaque — the piece is LABELLED architecture
+  const plaqueW = ww * 0.62;
+  const plaqueY = wy + wh + 8;
+  ctx.fillStyle = rgba(PALETTE.gold, 0.16);
+  roundRect(ctx, cx - plaqueW / 2, plaqueY, plaqueW, 16, 3);
+  ctx.fill();
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.42);
+  ctx.lineWidth = 1.2;
+  roundRect(ctx, cx - plaqueW / 2, plaqueY, plaqueW, 16, 3);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -790,19 +894,20 @@ export function drawRoomRail(
   ctx: CanvasRenderingContext2D,
   W: number,
   H: number,
-  family: ChapterFamily
+  family: ChapterFamily,
+  alphaK = 1
 ): void {
-  if (!family) return;
+  if (!family || alphaK <= 0.02) return;
   ctx.save();
   const y = H * 0.052;
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.34);
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.34 * alphaK);
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(W * 0.17, y);
   ctx.lineTo(W * 0.86, y);
   ctx.stroke();
   // the rail's end rosettes
-  ctx.fillStyle = rgba(PALETTE.gold, 0.55);
+  ctx.fillStyle = rgba(PALETTE.gold, 0.55 * alphaK);
   ctx.beginPath();
   ctx.arc(W * 0.17, y, 3, 0, Math.PI * 2);
   ctx.arc(W * 0.86, y, 3, 0, Math.PI * 2);
@@ -962,14 +1067,16 @@ export function sealWatermark(
   W: number,
   H: number,
   t: number,
-  channelName: string
+  channelName: string,
+  alphaK = 1
 ): void {
+  if (alphaK <= 0.02) return;
   const s = 30;
   const x = W - 52;
   const y = H - 52;
-  drawSeal(ctx, x, y, s, 0.5);
+  drawSeal(ctx, x, y, s, 0.5 * alphaK);
   ctx.save();
-  ctx.globalAlpha = 0.55;
+  ctx.globalAlpha = 0.55 * alphaK;
   ctx.fillStyle = PALETTE.ivoryFaint;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
@@ -977,7 +1084,7 @@ export function sealWatermark(
   ctx.fillText(channelName.toUpperCase(), x - s - 14, y);
   // the breathing dot — the only animated thing in the lockup
   const p = 0.5 + 0.5 * Math.sin(t / 2400);
-  ctx.fillStyle = rgba(PALETTE.gold, 0.35 + 0.3 * p);
+  ctx.fillStyle = rgba(PALETTE.gold, (0.35 + 0.3 * p) * alphaK);
   ctx.beginPath();
   ctx.arc(x - s - 14 - ctx.measureText(channelName.toUpperCase()).width - 14, y, 3.4, 0, Math.PI * 2);
   ctx.fill();

@@ -380,9 +380,19 @@ export function drawFrame(
   // never overwrite the film's own plates, numerals, citations or the
   // figure's legs again. The rail stays: it is a fixed screen-space band
   // at the top of the frame that nothing crosses.
+  // (B33) THE CHROME BUDGET — five fixed furniture layers (the room rail,
+  // the seal watermark, the progress rail, the caption pill, the corner
+  // monogram) drew at full strength on every frame regardless of scene
+  // density; on the data beats the chrome out-weighed the content's
+  // breathing room. The chrome now RECEDES on the data register — the
+  // rail and the watermark step down to a whisper while the document
+  // owns the frame — and returns at full strength on the host and
+  // statement beats, where the room carries the performance. The caption
+  // pill and the progress rail never dim (accessibility + orientation).
   const roomFamily = getChapterFamily();
+  const chromeK = familyOf(sceneType) === 'data' ? 0.34 : 1;
   if (roomFamily && !['endScreen'].includes(sceneType)) {
-    drawRoomRail(ctx, W, H, roomFamily);
+    drawRoomRail(ctx, W, H, roomFamily, chromeK);
   }
 
   // ── the grade ───────────────────────────────────────────────────────────
@@ -410,7 +420,7 @@ export function drawFrame(
   }
   // the watermark + the progress rail
   if (opts.watermark !== false) {
-    sealWatermark(ctx, W, H, t, opts.channelName ?? 'The Estate Ledger');
+    sealWatermark(ctx, W, H, t, opts.channelName ?? 'The Estate Ledger', chromeK);
   }
   if (opts.progressBar !== false) {
     drawProgressBar(ctx, W, H, t, tl.durationMs, tl.chapters.map((c) => ({ startMs: c.startMs, index: c.index })));

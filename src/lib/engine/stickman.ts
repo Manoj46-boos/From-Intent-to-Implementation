@@ -9,7 +9,7 @@
  * all timing is a pure function of t (scrub-safe).
  */
 
-import { clamp, clamp01, lerp, mix, hashStr, hash01, easeOutCubic, easeOutBack, easeInOutSine, springTo, drift } from './easing';
+import { clamp, clamp01, lerp, mix, hashStr, hash01, easeOutCubic, easeOutBack, easeInOutSine, easeInOutCubic, springTo, drift } from './easing';
 
 const D2R = Math.PI / 180;
 
@@ -363,19 +363,47 @@ export function walkArrival(base: Pose, phase: number, remain01: number): Pose {
 
 /**
  * walkIn — position + stride phase for an entrance/exit walk.
- * Returns (x, walkPhase | undefined). Distance-keyed stride: 620px/s.
+ * Returns (x, phase | undefined, walkMs).
+ *
+ * (B24) THE GAIT LAWS — the old walk keyed its stride phase to RAW
+ * distance (distance/155) while x followed an eased curve, so the feet
+ * skated under every entrance: the body arrived where the phase clock
+ * guessed it would be. And at 155px of ground per cycle and ~620px/s the
+ * cadence ran ~4 cycles a second — a march, not the boardroom pace the
+ * register promises. Two laws now hold:
+ *
+ *   THE SKATE LAW — phase keys to the ACTUAL eased displacement |x−x0|,
+ *   so the feet plant exactly where the body is, every frame.
+ *
+ *   THE CADENCE LAW — the gait clock locks to the boardroom cadence
+ *   (~1.1s per full cycle, ~1.7 steps/s) and the cycle count comes from
+ *   the walk's own duration; the stride stretches to the distance the
+ *   scene allots, the way a longer walk lengthens the stride.
  */
+const WALK_CYCLE_GROUND = 320;   // px of ground per full gait cycle — the boardroom stride
+const WALK_CYCLE_MS = 1100;      // ms per full gait cycle — the boardroom cadence
+
 export function walkIn(
   x0: number, x1: number, t: number, dur: number
-): { x: number; phase?: number } {
-  if (t <= 0) return { x: x0, phase: 0 };
-  if (t >= dur) return { x: x1 };
-  const p = clamp01(t / dur);
+): { x: number; phase?: number; walkMs: number } {
+  if (t <= 0) return { x: x0, phase: 0, walkMs: dur };
+  if (t >= dur) return { x: x1, walkMs: dur };
+  const dist = Math.abs(x1 - x0);
+  // the cycle count: the walk's duration expressed at the boardroom
+  // cadence, never a raw distance÷155 march
+  const cycles = Math.max(1,
+    Math.round(Math.min(dur, Math.max(WALK_CYCLE_MS, (dist / WALK_CYCLE_GROUND) * WALK_CYCLE_MS)) / WALK_CYCLE_MS));
+  const walkMs = Math.min(dur, cycles * WALK_CYCLE_MS);
+  const p = clamp01(t / walkMs);
   const eased = p < 0.92 ? p : 0.92 + (p - 0.92) * (1 - (p - 0.92) * 8); // mild settle
-  const x = lerp(x0, x1, easeOutCubic(Math.min(1, eased)));
-  const distance = Math.abs(x1 - x0) * p;
-  const phase = (distance / 155) % 1;
-  return { x, phase };
+  // the boardroom ease: a gentle start and a settled arrival — the old
+  // easeOutCubic launched at 3× average speed (the lurch the audit read
+  // as a hurry); easeInOutCubic peaks at 1.5× and lands on a foot plant
+  const x = lerp(x0, x1, easeInOutCubic(Math.min(1, eased)));
+  // THE SKATE LAW — the phase reads the feet's real ground, not a clock
+  const stride = Math.max(WALK_CYCLE_GROUND * 0.45, dist / cycles);
+  const phase = (Math.abs(x - x0) / stride) % 1;
+  return { x, phase, walkMs };
 }
 
 // ── The sentence-driven host ────────────────────────────────────────────────
@@ -434,20 +462,24 @@ export function poseAt(t: number, o: PoseOpts): Pose {
     const headPose = blendPose(base, target, blendLag);
     pose = { ...pose, headTilt: headPose.headTilt, headYaw: headPose.headYaw };
   }
-  // ── the anticipation (B5): 120ms of counter-motion BEFORE every
-  // gesture change — the body dips and counter-leans opposite the coming
-  // move, then springs into it. The classic principle the old body had
-  // none of. Pure in t; deterministic per sentence clock.
-  const preWin = 120 / cycle;
+  // ── the anticipation (B5 + B28): the pre-gesture coil. The old cut
+  // dipped lean by 0.26×dLean and the root by 1.8px in a 120ms window —
+  // invisible at rig 2.6+ under the 4.2px breathing sine running on top
+  // of it. The classic anticipation the panel asked for was CODED but
+  // could not be SEEN. The coil now runs a 260ms window and sinks the
+  // root 7.5px (nearly 2× the breath), counter-leans 0.72×dLean, drops
+  // the shoulder 6.5px and nods the head — a real weight-shift wind-up
+  // the eye reads at any rig, then the gesture springs out of it.
+  const preWin = 260 / cycle;
   if (cycleT > 0.72 - preWin && cycleT < 0.72) {
     const preP = easeInOutSine(clamp01((cycleT - (0.72 - preWin)) / preWin));
     const dLean = target.lean - base.lean;
     pose = {
       ...pose,
-      lean: pose.lean - dLean * 0.26 * preP,
-      rootY: pose.rootY + 1.8 * preP,
-      shoulderDrop: pose.shoulderDrop - 2.2 * preP,
-      headTilt: pose.headTilt - 1.6 * preP * Math.sign(dLean || 1),
+      lean: pose.lean - dLean * 0.72 * preP,
+      rootY: pose.rootY + 7.5 * preP,
+      shoulderDrop: pose.shoulderDrop - 6.5 * preP,
+      headTilt: pose.headTilt - 4.6 * preP * Math.sign(dLean || 1),
     };
   }
   // ── the follow-through settle (B5): as the gesture lands, the body

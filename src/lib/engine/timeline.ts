@@ -53,7 +53,13 @@ export interface AudioManifest {
 
 const SENTENCE_GAP = 130;
 const BEAT_LEAD_IN = 80;
-const CHAPTER_CARD_DUR = 1400;
+// (B36) THE MAP IS READABLE: the old chapter card held 1400ms behind a
+// 700ms silk wipe — the title was legible for under a second on a
+// 26.5-minute film whose chapters are its structure; viewers never
+// learned the map. The card now holds 2800ms: the wipe still lands in
+// 700ms, the plate is fully seated at ~460ms, and the title owns ~2.3
+// seconds of legible screen time before the beat cuts in.
+const CHAPTER_CARD_DUR = 2800;
 const END_SCREEN_HOLD = 6800;
 
 /**

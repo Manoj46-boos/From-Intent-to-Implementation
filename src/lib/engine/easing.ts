@@ -234,7 +234,7 @@ export function settleSquash(dt: number): { sy: number; sx: number } {
   return { sy: 1 - 0.05 * p, sx: 1 + 0.03 * p };
 }
 
-export function landPulse(dt: number, riseMs = 66, decayMs = 160): number {
+export function landPulse(dt: number, riseMs = 70, decayMs = 230): number {
   if (dt < 0 || dt > riseMs + decayMs) return 0;
   if (dt <= riseMs) return 1 - easeOutCubic(dt / riseMs) * 0.22;
   return (1 - easeInOutSine((dt - riseMs) / decayMs)) * 0.78;

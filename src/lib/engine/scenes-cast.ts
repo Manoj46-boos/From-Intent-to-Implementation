@@ -106,11 +106,14 @@ function reachRoute(
   const halfEst = (RIG.upperArm + RIG.lowerArm + 64) * rig;
   const rawStand = facesLeft ? target.x + target.w + standoff : target.x - standoff;
   const standX = clamp(rawStand, 22 + halfEst, W - 22 - halfEst);
-  const dur = clamp(Math.abs(standX - cx) / 0.62, 480, 1500);
+  // (B24) THE BOARDROOM PACE — the route allots time at the walk law's
+  // cadence (~0.29px/ms: one 320px stride per 1.1s), not the old
+  // 0.62px/ms march; the floor keeps short hops readable
+  const dur = clamp(Math.abs(standX - cx) / 0.29, 600, 2400);
   if (t >= dur) {
     return { x: standX, engaged: true, standX, dur };
   }
-  // the walk — the stride law runs at 620px/s (walkIn's coded stride)
+  // the walk — the stride phase follows the eased displacement (walkIn)
   const w = walkIn(cx, standX, t, dur);
   return { x: w.x, walkPhase: w.phase, engaged: false, standX, dur };
 }

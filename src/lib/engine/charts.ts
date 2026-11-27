@@ -197,13 +197,39 @@ export function lineChart(ctx: CanvasRenderingContext2D, o: LineChartOpts): void
   const prog = clamp01(o.progress ?? Math.min(1, entry / 1400));
   ctx.save();
   ctx.globalAlpha = alpha;
+  // ── (B35) THE AXIS CHOREOGRAPHY — the document draws the way a ledger
+  // is RULED: the baseline strikes first (0-250ms), the gridline hairlines
+  // and the tick marks rule in behind it (150-600ms), and only then does
+  // the ink of the data arrive. The old cut stamped a finished frame —
+  // bare strokes on paper with no axis grammar at all.
+  const baseP = clamp01(entry / 250);
+  const gridP = clamp01((entry - 150) / 450);
+  // the baseline — the chart's first mark
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.5 * baseP);
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x + w * baseP, y + h);
+  ctx.stroke();
+  // the tick marks — five hairlines off the baseline
+  if (baseP > 0.4) {
+    ctx.strokeStyle = rgba(PALETTE.ink, 0.4 * gridP);
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i <= 4; i++) {
+      const tx = x + (w * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(tx, y + h);
+      ctx.lineTo(tx, y + h + 7);
+      ctx.stroke();
+    }
+  }
   // the ink frame — one hairline box, the document's plot area
-  ctx.strokeStyle = rgba(PALETTE.grid, 0.55);
+  ctx.strokeStyle = rgba(PALETTE.grid, 0.55 * gridP);
   ctx.lineWidth = 1.4;
   ctx.strokeRect(x, y, w, h);
   // the grid — quarter rules
   if (o.grid !== false) {
-    ctx.strokeStyle = rgba(PALETTE.grid, 0.30);
+    ctx.strokeStyle = rgba(PALETTE.grid, 0.30 * gridP);
     ctx.lineWidth = 1;
     for (let i = 1; i < 4; i++) {
       const gy = y + (h / 4) * i;
@@ -234,7 +260,12 @@ export function lineChart(ctx: CanvasRenderingContext2D, o: LineChartOpts): void
 
   // the draw-on reveal
   const drawP = easeOutCubic(prog);
-  for (const s of o.series) {
+  // (B35) THE EMPHASIS STATE — the last series is the HERO: it draws last
+  // under a warm glow, its end dot carries a halo, and a gold value flag
+  // pins the number the viewer must leave with. The old chart gave every
+  // series the same weight — no emphasis state beyond color.
+  const heroIdx = o.series.length - 1;
+  o.series.forEach((s, si) => {
     const n = s.points.length;
     const pts = s.points;
     const vis = 1 + (n - 1) * drawP;
@@ -243,10 +274,16 @@ export function lineChart(ctx: CanvasRenderingContext2D, o: LineChartOpts): void
     const li = whole;
     const frac = lastIdx - li;
     ctx.save();
+    const hero = si === heroIdx && o.series.length > 1;
+    if (hero) {
+      ctx.shadowColor = rgba(PALETTE.gold, 0.55);
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 0;
+    }
     // area fill
     if (s.fill) {
       const g = ctx.createLinearGradient(0, y, 0, y + h);
-      g.addColorStop(0, rgba(s.color, 0.16));
+      g.addColorStop(0, rgba(s.color, hero ? 0.22 : 0.16));
       g.addColorStop(1, rgba(s.color, 0.02));
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -263,7 +300,7 @@ export function lineChart(ctx: CanvasRenderingContext2D, o: LineChartOpts): void
     }
     // the line — ink over the paper, in the series tone
     ctx.strokeStyle = s.color;
-    ctx.lineWidth = s.width ?? 5;
+    ctx.lineWidth = s.width ?? (hero ? 6 : 5);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     if (s.dashed) ctx.setLineDash([12, 9]);
@@ -276,18 +313,42 @@ export function lineChart(ctx: CanvasRenderingContext2D, o: LineChartOpts): void
     }
     ctx.stroke();
     ctx.setLineDash([]);
-    // the end dot
+    ctx.shadowBlur = 0;
+    // the end dot + the hero's halo + value flag
     if (o.endDot !== false && prog >= 0.999) {
+      const ex = px(n - 1, n - 1);
+      const ey = py(pts[n - 1]);
+      if (hero) {
+        ctx.fillStyle = rgba(PALETTE.gold, 0.22);
+        ctx.beginPath();
+        ctx.arc(ex, ey, 15, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = s.color;
       ctx.beginPath();
-      ctx.arc(px(n - 1, n - 1), py(pts[n - 1]), 7, 0, Math.PI * 2);
+      ctx.arc(ex, ey, 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = rgba('#F2EBDB', 0.9);
       ctx.lineWidth = 3;
       ctx.stroke();
+      if (hero) {
+        // the gold value flag — the number pinned at the line's end
+        const label = `${Math.round(pts[n - 1] * 10) / 10}`;
+        setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 700);
+        const fw = ctx.measureText(label).width + 18;
+        const fxp = Math.min(ex + 14, x + w - fw);
+        const fyp = clamp(ey - 12, y, y + h - 22);
+        ctx.fillStyle = rgba(PALETTE.ink, 0.88);
+        roundRect(ctx, fxp, fyp, fw, 24, 5);
+        ctx.fill();
+        ctx.fillStyle = PALETTE.goldDisplay;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, fxp + 9, fyp + 12.5);
+      }
     }
     ctx.restore();
-  }
+  });
   // labels
   if (o.labels) {
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
@@ -357,7 +418,7 @@ export function barRow(
     roundRect(ctx, bx, y + h * 0.18, bw, h * 0.64, h * 0.32);
     ctx.fill();
   }
-  // the bar — ink fill with a gold value head
+  // the bar — ink fill with a gold value head + the machined top edge
   const target = bw * clamp01(value / Math.max(0.0001, max));
   const bwc = target * grow;
   const g = ctx.createLinearGradient(bx, 0, bx + bwc, 0);
@@ -366,6 +427,27 @@ export function barRow(
   ctx.fillStyle = g;
   roundRect(ctx, bx, y + h * 0.18, Math.max(2, bwc), h * 0.64, h * 0.32);
   ctx.fill();
+  // (B35) the machined edge — a highlight line on the bar's crown and a
+  // tick rule the value stops at: the bar reads as a drawn OBJECT, not a
+  // flat rectangle pasted on the paper
+  if (bwc > 8) {
+    ctx.strokeStyle = rgba('#FFFFFF', 0.30);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(bx + h * 0.18, y + h * 0.24);
+    ctx.lineTo(bx + Math.max(2, bwc) - h * 0.18, y + h * 0.24);
+    ctx.stroke();
+  }
+  // the measure ticks under the track — the bar's own ruler
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.22);
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i <= 4; i++) {
+    const tx = bx + (bw * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(tx, y + h * 0.86);
+    ctx.lineTo(tx, y + h * 0.86 + 6);
+    ctx.stroke();
+  }
   // the value
   setFont(ctx, FONT_UI, opts.big ? 44 : 34, 800);
   ctx.fillStyle = PALETTE.ink;
@@ -462,6 +544,18 @@ export function gauge(
   const a0 = Math.PI * 0.78;
   const a1 = Math.PI * 2.22;
   ctx.save();
+  // (B35) THE DIAL CHOREOGRAPHY — the fail zone rules in first (the
+  // threshold the needle must clear), then the track, then the ticks
+  // stagger around the dial, then the value arc sweeps under a warm glow.
+  // The old dial was a flat arc with no zone, no glow, no grammar.
+  const zoneP = clamp01(entry / 400);
+  // the fail zone — the band below 40% the gauge warns about
+  ctx.strokeStyle = rgba(PALETTE.fail, 0.30 * zoneP);
+  ctx.lineWidth = r * 0.16;
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, a0, a0 + (a1 - a0) * 0.4 * zoneP);
+  ctx.stroke();
   // the track
   ctx.strokeStyle = rgba(PALETTE.ink, 0.10);
   ctx.lineWidth = r * 0.16;
@@ -469,22 +563,39 @@ export function gauge(
   ctx.beginPath();
   ctx.arc(cx, cy, r, a0, a1);
   ctx.stroke();
-  // the value arc
-  ctx.strokeStyle = tone;
-  ctx.lineWidth = r * 0.16;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, a0, a0 + (a1 - a0) * clamp01(value) * sweep);
-  ctx.stroke();
-  // the ticks
+  // the ticks — staggered around the dial
+  const tickP = clamp01((entry - 250) / 450);
   ctx.strokeStyle = rgba(PALETTE.ink, 0.45);
   ctx.lineWidth = 2.4;
-  for (let i = 0; i <= 10; i++) {
+  const tickN = Math.round(10 * tickP);
+  for (let i = 0; i <= tickN; i++) {
     const ta = a0 + ((a1 - a0) * i) / 10;
     const r0 = r * 0.82;
     const r1 = r * (i % 5 === 0 ? 0.72 : 0.78);
     ctx.beginPath();
     ctx.moveTo(cx + Math.cos(ta) * r0, cy + Math.sin(ta) * r0);
     ctx.lineTo(cx + Math.cos(ta) * r1, cy + Math.sin(ta) * r1);
+    ctx.stroke();
+  }
+  // the value arc — under a warm glow, with the needle head
+  ctx.shadowColor = rgba(tone, 0.6);
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = tone;
+  ctx.lineWidth = r * 0.16;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, a0, a0 + (a1 - a0) * clamp01(value) * sweep);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  // the needle head — the dial's moving part
+  if (sweep > 0.15) {
+    const na = a0 + (a1 - a0) * clamp01(value) * sweep;
+    ctx.fillStyle = tone;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(na) * r, cy + Math.sin(na) * r, r * 0.075, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba('#F2EBDB', 0.9);
+    ctx.lineWidth = 2.4;
     ctx.stroke();
   }
   // the numeral
