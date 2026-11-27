@@ -122,6 +122,27 @@ function drawGhostBust(
     ctx.lineTo(bx + br * 0.20, by + br * 0.70);
     ctx.closePath();
     ctx.fill();
+    // (P1.4) THE GOLD ACCESSORY — the Commodore's medal: a ribbon bar
+    // under the cravat's knot and a stamped gold disc, the one bright
+    // point on the darkest bust. Every ancestor carries exactly one gold
+    // accessory — the lineage reads as ONE family's hardware.
+    ctx.fillStyle = rgba('#8C2B3B', 0.85 * dim);
+    ctx.beginPath();
+    ctx.moveTo(bx + br * 0.16, by + br * 0.74);
+    ctx.lineTo(bx + br * 0.30, by + br * 0.74);
+    ctx.lineTo(bx + br * 0.27, by + br * 0.94);
+    ctx.lineTo(bx + br * 0.19, by + br * 0.94);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.92 * dim);
+    ctx.beginPath();
+    ctx.arc(bx + br * 0.23, by + br * 1.0, br * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba('#5C4A1E', 0.6 * dim);
+    ctx.lineWidth = Math.max(0.8, br * 0.02);
+    ctx.beginPath();
+    ctx.arc(bx + br * 0.23, by + br * 1.0, br * 0.055, 0, Math.PI * 2);
+    ctx.stroke();
   } else if (dress === 1) {
     // the second generation — stock tie + watch chain
     ctx.fillStyle = rgba('#1B2A44', 0.8 * dim);
@@ -384,7 +405,11 @@ export function portraitWallScene(g: SceneCtx): void {
   const mw = W * 0.30;
   const mh = H * 0.155;
   const mx = W / 2 - mw / 2;
-  const my = H * 0.56;
+  // (P0.6) THE $100M CARD CLEARS THE DESK — the card's bottom lifts to
+  // 0.64H, two points clear of the desk's gold edge line: with the
+  // presenter staged at the far edge, the card can never be bisected by
+  // the desk again (the cold open's number owns its full glyph).
+  const my = H * 0.485;
   estateCard(ctx, mx, my, mw, mh, { tone: phase === 'dim' ? 'fail' : 'gold', shadow: 0.5 });
   setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 6), 800);
   // (C7) the kicker's ink: goldDeep on ivory measured 2.99:1 — below the
@@ -1919,9 +1944,10 @@ export function h51LockScene(g: SceneCtx): void {
   // inserts a key (contact), turns the wrist on the lock line — and the
   // ring completes its arc only as the wrist turns. (A1) rig 2.8 on the
   // audit floor, one half-step right so the bulk clears the ring's arc.
+  // (P0.6) the ground answers the desk law like every other staging.
   {
     const rig = 2.8;
-    const ground = H * 0.775;
+    const ground = stageGroundY(H);
     const standX = W * 0.545; // (P3.2) clear of the ring's arc (B10)
     let fx = standX;
     let walkPhase: number | undefined;

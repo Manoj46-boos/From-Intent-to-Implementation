@@ -19,7 +19,8 @@ import { declareHostContact } from './collision';
 import { POSES, poseAt, walkIn } from './stickman';
 import { drawStickmanV3, RIG } from './stickman-v3';
 import { subjectHalo } from './effects';
-import { PALETTE, rgba, drawSeal } from './theme';
+import { PALETTE, rgba, drawSeal, deskEdgeY } from './theme';
+import { stageGroundY } from './scenes-host';
 import { clamp01, clamp, easeOutCubic } from './easing';
 
 export interface PresenterOpts {
@@ -64,8 +65,11 @@ export function presenterStage(
 ): { x: number; groundY: number; rig: number } {
   return {
     x: side === 'left' ? W * 0.115 : W * 0.845,
-    // (C1/E5) the shared ground law — 0.80H, above the caption band
-    groundY: H * 0.80,
+    // (C1/E5 → P0.6) the shared ground law — the DESK LAW: the visible
+    // ground is the desk's far edge (0.66H); the rig draws in the
+    // footwell below it and the rig's footwell pass hides the feet BY
+    // THE DESK. One constant, every presenter.
+    groundY: stageGroundY(H),
     rig: 2.7,
   };
 }
@@ -171,7 +175,9 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
   const deskRest = !pointAt && !walkPhase && restable
     ? {
         x: cx + (facesLeft ? -1 : 1) * 30 * rig,
-        y: H * 0.66,
+        // (P0.6) the palm rests ON the desk's gold edge — a hand-clearance
+        // above the edge line, fingertips kissing the hairline.
+        y: deskEdgeY(H) - 10,
         hand: 'palm' as const,
         bend: (facesLeft ? -1 : 1) as 1 | -1,
       }

@@ -16,6 +16,7 @@ import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drif
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
+  deskEdgeY,
 } from './theme';
 import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse } from './effects';
 import { SceneCtx } from './scene-context';
@@ -37,17 +38,29 @@ const BLOCK_MOVE_MS = 620;
 /** (C1/E5) THE BOTTOM-BAND LAW: the caption pill owns the band below
  *  0.85H; the stage ground sits at 0.80H so every figure's feet and
  *  shoes stay above the karaoke pill with real air. Every host-family
- *  scene reads this one constant — no per-scene ground lines. */
+ *  scene reads this one constant — no per-scene ground lines.
+ *
+ *  (P0.6) THE DESK LAW — RESOLVED, OPTION (a). The presenter stages at
+ *  THE DESK'S FAR EDGE: the VISIBLE ground is the gold edge (0.66H);
+ *  the rig draws at the footwell (edge + 0.046H) so the stride lifts,
+ *  the shoe extents and the floor shadow stay sunk below the desk
+ *  plane, which the rig's own footwell pass repaints over the legs —
+ *  FEET HIDDEN BY DESIGN, hands working ON the gold edge via contact.
+ *  The banker owns his desk; the desk never bisects the content (the
+ *  $100M card bottoms lift to 0.64H, clear of the edge line). */
 export function stageGroundY(H: number): number {
-  return H * 0.80;
+  return deskEdgeY(H) + H * 0.046;
 }
 
 function hostGroundY(H: number): number {
   return stageGroundY(H);
 }
 
-/** The host's rig scale: makes the figure own the host-family floor. */
-const HOST_RIG = 3.1;
+/** The host's rig scale: makes the figure own the host-family floor.
+ *  (P0.6) at the desk-edge ground the rig sits at 2.72 — the hair crest
+ *  keeps ~0.15H of air under the room rail, and the figure + gestures
+ *  still clear the 8.5% host area floor. */
+const HOST_RIG = 2.72;
 
 function drawHost(
   g: SceneCtx,
@@ -319,7 +332,11 @@ export function duoCounselScene(g: SceneCtx): void {
   // viewer always knows WHO is talking — the duo's most human beats stop
   // being two cut-outs flanking a PowerPoint box.
   const speaker2 = speakerIsSecond(g, mode);
-  const hostRig = HOST_RIG * (speaker2 ? 1.0 : 1.035);
+  // (P0.6) the duo rigs sit a step under the solo host rig: the speaker
+  // step-forward and the desk staging must clear the top-band caption
+  // plate (the plate's foot sits at 0.18H — the speaker's hair crest
+  // keeps ~35px of air under it at the desk edge ground).
+  const hostRig = 2.78 * (speaker2 ? 1.0 : 1.035);
   const heirRigFinal = heirRig * (speaker2 ? 1.035 : 1.0);
 
   // the host — near, key-lit
@@ -339,17 +356,19 @@ export function duoCounselScene(g: SceneCtx): void {
     // the document's near edge (ON the object), releasing only after the
     // heir's grip is seated. Before the hand-off his hand RESTS ON the
     // desk edge (the banker at his desk — no arm reaching into void).
+    // (P0.6) the desk-edge rests sit a hand-clearance ABOVE the gold
+    // edge: the palm lies ON the desk's far edge, fingertips kissing it.
     contact: mode === 'defer'
       ? (t >= 2400 && handoffP < 0.62
           ? { x: handoffDocX - 26, y: handoffDocY, hand: 'palm', bend: 1 }
           : t < 2400
-            ? { x: W * 0.285 + 30 * hostRig, y: H * 0.66, hand: 'palm', bend: 1 }
+            ? { x: W * 0.285 + 30 * hostRig, y: deskEdgeY(H) - 10, hand: 'palm', bend: 1 }
             : undefined)
       : mode === 'leave'
         // (B14) in leave the founder's hand stays ON the desk — the
         // walking heir's swing can never overlap it (frame 33: two hands
         // meeting at one point over nothing)
-        ? { x: W * 0.285 + 30 * hostRig, y: H * 0.66, hand: 'palm', bend: 1 }
+        ? { x: W * 0.285 + 30 * hostRig, y: deskEdgeY(H) - 10, hand: 'palm', bend: 1 }
         : undefined,
   });
   // the second figure — the Heir / the Skeptic, in THEIR material.

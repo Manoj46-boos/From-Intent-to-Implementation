@@ -298,7 +298,9 @@ export function talkAt(t: number, wordTimes: number[], words?: string[]): number
       // (B4 FIX) the envelope peaks at 0.58, not 0.92 — with the damped
       // viseme spread and the 0.5-alpha fill, the mouth SPEAKS: syllabic
       // opens and closes on the word clock, never a held gasp.
-      const env = Math.sin(Math.min(1, p * 1.35) * Math.PI) * 0.58;
+      // (P0.3) the openness CAPS at 0.5 — the report's mouth law: speech
+      // reads on the motion, and the oval stays a third of the face.
+      const env = Math.sin(Math.min(1, p * 1.35) * Math.PI) * 0.5;
       open = Math.max(open, env * (0.78 + hash01(wt * 0.77) * 0.22));
     }
   }

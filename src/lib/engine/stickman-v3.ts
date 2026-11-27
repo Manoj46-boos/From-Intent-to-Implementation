@@ -14,7 +14,7 @@
  */
 
 import { clamp, clamp01, lerp, mix, hash01, landPulse, springTo } from './easing';
-import { PALETTE, rgba, hexMix } from './theme';
+import { PALETTE, rgba, hexMix, drawDeskFootwell, snapshotDeskBand } from './theme';
 import {
   type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt, walkPoseAt,
 } from './stickman';
@@ -36,8 +36,14 @@ export const RIG = {
   // shoulder line made the skull two-thirds of the shoulder span — a
   // puppet on a stick. Premium figures carry the head at ~half the
   // shoulder span with a V-taper: 12.6×15.4 on 25.5.
+  // (P0.4) THE PROPORTION PASS — the tailored banker's frame. The head
+  // runs at 0.85 of the old design scale at every staged rig (the adult
+  // skull; see the faceTotal law below) and the shoulder line widens 12%
+  // to carry it: headRX 12.6·0.85 = 10.7 against a 28.5 half-shoulder —
+  // the head sits at ~38% of the shoulder span, the V-taper of a
+  // tailored coat, not a puppet on a stick.
   headRX: 12.6, headRY: 15.4,
-  shoulderX: 25.5,   // half shoulder width (B5: the V-taper)
+  shoulderX: 28.5,   // half shoulder width (P0.4: +12% — the tailored coat)
   hipX: 12,          // half hip width
   upperArm: 45, lowerArm: 41,
   // (B2 FIX) the hand hangs off the WRIST, not an independent radius:
@@ -295,6 +301,25 @@ function jointBridge(
   ctx.fill();
 }
 
+/**
+ * (P0.1) THE ELBOW LAW — one bend rule for the whole rig, enforced
+ * where the arm is solved: the elbow hangs BELOW the shoulder→hand
+ * line (the forearm RISES to the hand), and the elbow's own bend caps
+ * at 130°. A pose that solves with the elbow crowning the reach — the
+ * crane arm the audit caught on frames 03/07/08/09/12/14/18/26/39/43 —
+ * is mirrored back under the line before it can paint.
+ */
+function elbowUnderHandLine(
+  sx: number, sy: number, ex: number, ey: number, hx: number, hy: number
+): boolean {
+  const dx = hx - sx;
+  const dy = hy - sy;
+  // a near-vertical reach has no meaningful "below the line" — pass it
+  if (Math.abs(dx) < 6) return true;
+  const lineY = sy + (dy / dx) * (ex - sx);
+  return ey >= lineY - 0.5;
+}
+
 /** Two-bone IK solve: returns the elbow/knee joint for a target. */
 function solveIK(
   x0: number, y0: number, x1: number, y1: number,
@@ -315,178 +340,225 @@ function solveIK(
   };
 }
 
+// (P0.1) the runtime arm ledger — drawStickmanV3 reports each staged
+// figure's shoulder/elbow/hand as a side effect of drawing, so the
+// elbow-law sweep (tools/elbow-sweep.mjs) can REJECT any rendered frame
+// where the elbow leaves the underside of the hand line on a present
+// pose. Keyed by figureTag.
+export const figureArmRegistry = new Map<string, {
+  sx: number; sy: number; ex: number; ey: number; hx: number; hy: number;
+}>();
+
 // ── hand glyphs ─────────────────────────────────────────────────────────────
 /**
- * drawHand (B7) — the two-shape mitt: a palm ellipse plus ONE explicit
- * finger wedge for point/pinch, so the hand reads as a hand at rig scale,
- * not a gold lamp. The far hand takes the variant's dark ink tone with a
- * faint metal rim — it must stop reading as a glowing ball.
+ * drawHand (P0.2) — THE HAND, BUILT OFF THE WRIST. The old mitt was a
+ * free-floating ellipse on an absolute 14.5px floor with a 2.4/rig
+ * compensation — a balloon that ignored the arm it hung on (and, at the
+ * last pass, a shrunken nub smaller than the forearm's end). The new
+ * construction:
+ *
+ *   · the palm is a TRAPEZOID MITT whose width is wrist × 1.15 —
+ *     wrist-derived, no absolute floor, and capped by the forearm's own
+ *     width so the hand can never exceed the arm it hangs on;
+ *   · two short finger lines notch the knuckle edge;
+ *   · a thumb nub rides the near edge;
+ *   · the point wedge caps at 0.8 × headRX — a finger, never a spike.
+ *
+ * Local frame: the wrist sits at (0, 0), the hand extends along −y
+ * (the fingers lead), rotated by the arm's own terminal angle.
  */
 function drawHand(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, scale: number,
   glyph: string, angleDeg: number, near: boolean,
-  variant: FigureVariant = 'principal'
+  variant: FigureVariant = 'principal',
+  wristW = 4.4 * scale,     // (P0.2) the forearm's terminal HALF-width
+  capW = 5.2 * scale        // (P0.2) the forearm's widest HALF-width
 ): void {
   const spec = VARIANTS[variant];
-  // (B2 FIX) THE HAND, REBUILT OFF THE WRIST. The old floor (14.5/12px)
-  // plus the 2.4/rig compensation ballooned the mitt to ~2× the wrist
-  // width at the data rigs — a gold balloon on the end of a broken pipe,
-  // with the point wedge a giant triangle. The compensation now tops at
-  // 1.1, the palm is a 1.7×-wrist oval, and every glyph carries a real
-  // finger mass plus a thumb: the hand reads as a HAND at YouTube scale,
-  // at every rig the film stages.
-  const handScale = clamp(2.2 / scale, 1, 1.1);
-  const r = Math.max(RIG.handR * scale * handScale, near ? 8.2 : 7);
+  // the mitt's half-width: wrist × 1.15, never wider than the forearm
+  const mw = Math.min(wristW * 1.15, capW * 0.98);
+  // the palm's length rides the mitt (anatomically ~1.2× its width)
+  const palmLen = mw * 1.22;
   const far = !near;
   const palmTop = far ? spec.farHand : spec.gild.top;
   const palmBot = far ? hexMix(spec.farHand, '#0E1830', 0.5) : spec.gild.bot;
   const edge = far ? rgba(spec.gild.rim, 0.28) : rgba('#7A5D1E', 0.85);
+  const inkEdge = far ? rgba('#060B14', 0.85) : rgba('#141F36', 0.9);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angleDeg * D2R);
-  // the ink under-shadow — tight, hugging the new palm
-  ctx.fillStyle = rgba(PALETTE.shadow, 0.45);
+  // the ink under-shadow — tight, hugging the new mitt
+  ctx.fillStyle = rgba(PALETTE.shadow, 0.4);
   ctx.beginPath();
-  ctx.ellipse(1.4, 2, r * 1.06, r * 0.88, 0, 0, Math.PI * 2);
+  ctx.ellipse(mw * 0.08, mw * 0.16, mw * 1.06, palmLen * 0.92, 0, 0, Math.PI * 2);
   ctx.fill();
-  // the palm — an oval, wider than tall, not a coin
-  const g = ctx.createLinearGradient(0, -r, 0, r);
+  // the palm gradient
+  const g = ctx.createLinearGradient(0, -palmLen, 0, palmLen * 0.5);
   g.addColorStop(0, palmTop);
   g.addColorStop(1, palmBot);
-  const palmFill = (): void => {
-    ctx.fillStyle = g;
+  // THE TRAPEZOID MITT — narrow at the wrist, flaring to the knuckles,
+  // the knuckle edge softly convex (the ridge that holds the fingers)
+  const palmPath = (): void => {
     ctx.beginPath();
-    ctx.ellipse(r * 0.04, r * 0.12, r, r * 0.72, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(-wristW * 0.86, palmLen * 0.30);
+    ctx.quadraticCurveTo(-wristW * 0.95, -palmLen * 0.18, -mw, -palmLen * 0.78);
+    ctx.quadraticCurveTo(0, -palmLen * 1.04, mw, -palmLen * 0.78);
+    ctx.quadraticCurveTo(wristW * 0.98, -palmLen * 0.1, wristW * 0.86, palmLen * 0.30);
+    ctx.quadraticCurveTo(0, palmLen * 0.52, -wristW * 0.86, palmLen * 0.30);
+    ctx.closePath();
   };
-  // the palm's knuckle relief — one facet so the mass isn't a flat coin
+  // the thumb nub — the second mass that kills the balloon read; its tip
+  // clears the palm's near edge so it reads as a thumb, not a bump
+  const thumb = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(mw * 0.34, -palmLen * 0.30);
+    ctx.quadraticCurveTo(mw * 0.96, -palmLen * 0.52, mw * 1.02, -palmLen * 0.86);
+    ctx.quadraticCurveTo(mw * 1.04, -palmLen * 1.0, mw * 0.82, -palmLen * 0.94);
+    ctx.quadraticCurveTo(mw * 0.42, -palmLen * 0.68, mw * 0.26, -palmLen * 0.16);
+    ctx.closePath();
+    ctx.fillStyle = palmTop;
+    ctx.fill();
+    ctx.strokeStyle = inkEdge;
+    ctx.lineWidth = Math.max(1, mw * 0.13);
+    ctx.stroke();
+  };
+  // the point/index wedge — a tapered finger capped at 0.8 × headRX
+  const pointWedge = (): void => {
+    const tip = Math.min(palmLen * 1.05, 0.8 * RIG.headRX * scale);
+    ctx.beginPath();
+    ctx.moveTo(-mw * 0.16, -palmLen * 0.72);
+    ctx.lineTo(mw * 0.02, -palmLen * 0.78 - tip);
+    ctx.lineTo(mw * 0.22, -palmLen * 0.70);
+    ctx.closePath();
+    ctx.fillStyle = palmTop;
+    ctx.fill();
+    ctx.strokeStyle = inkEdge;
+    ctx.lineWidth = Math.max(1, mw * 0.13);
+    ctx.stroke();
+  };
+  // the two finger lines — the separation the eye needs to read FINGERS
+  const fingerLines = (depth = 1): void => {
+    ctx.strokeStyle = rgba('#141F36', far ? 0.5 : 0.62);
+    ctx.lineWidth = Math.max(1, mw * 0.11);
+    ctx.lineCap = 'round';
+    const fl = palmLen * 0.42 * depth;
+    ctx.beginPath();
+    ctx.moveTo(-mw * 0.36, -palmLen * 0.92);
+    ctx.quadraticCurveTo(-mw * 0.40, -palmLen * 0.92 + fl * 0.5, -mw * 0.34, -palmLen * 0.92 + fl);
+    ctx.moveTo(mw * 0.30, -palmLen * 0.98);
+    ctx.quadraticCurveTo(mw * 0.26, -palmLen * 0.98 + fl * 0.5, mw * 0.32, -palmLen * 0.98 + fl);
+    ctx.stroke();
+  };
+  // the knuckle relief — one facet so the mass isn't a flat board
   const knuckleRelief = (): void => {
     ctx.strokeStyle = edge;
-    ctx.lineWidth = r * 0.2;
+    ctx.lineWidth = Math.max(1, mw * 0.16);
     ctx.beginPath();
-    ctx.arc(-r * 0.14, -r * 0.12, r * 0.5, Math.PI * (near ? 0.75 : 1.25), Math.PI * (near ? 1.45 : 1.95));
+    ctx.arc(-mw * 0.2, -palmLen * 0.24, mw * 0.52, Math.PI * (near ? 0.72 : 1.22), Math.PI * (near ? 1.42 : 1.92));
     ctx.stroke();
   };
-  // the finger wedge — a tapered finger, not a noodle, not a triangle
-  const wedge = (bx: number, by: number, tx: number, ty: number, halfW: number): void => {
-    halfW = Math.max(halfW, 2.6);   // (A3) the finger never thins to a hair
-    const dx = tx - bx;
-    const dy = ty - by;
-    const l = Math.max(1, Math.hypot(dx, dy));
-    const nx = -dy / l;
-    const ny = dx / l;
-    ctx.beginPath();
-    ctx.moveTo(bx + nx * halfW, by + ny * halfW);
-    ctx.lineTo(tx, ty);
-    ctx.lineTo(bx - nx * halfW, by - ny * halfW);
-    ctx.closePath();
-    ctx.fillStyle = palmTop;
+  const mittFill = (): void => {
+    palmPath();
+    ctx.fillStyle = g;
     ctx.fill();
-    // (U13) the ink edge — a dark outline that keeps the wedge's silhouette
-    // readable wherever it crosses an ivory document
-    ctx.strokeStyle = far ? rgba('#060B14', 0.85) : rgba('#141F36', 0.9);
-    ctx.lineWidth = Math.max(1, r * 0.14);
+    ctx.strokeStyle = inkEdge;
+    ctx.lineWidth = Math.max(1, mw * 0.12);
     ctx.stroke();
-  };
-  // the thumb — the second shape that kills the balloon read (B2); its
-  // tip clears the palm's edge so it reads as a thumb, not a bump
-  const thumb = (): void => {
-    wedge(r * 0.42, r * 0.3, r * 1.04, -r * 0.3, r * 0.2);
-  };
-  // (B2 refinement) THE FINGER MASS — at data rigs the hand is ~20px;
-  // individual outlined fingers collapse into claw spikes there. The
-  // elite construction: fingers are ONE rounded block emerging from
-  // under the palm, notched to suggest the separation, with individual
-  // index fingers reserved for point/count1 where a single finger
-  // carries the gesture.
-  const fingerMass = (notches: number, tipScale = 1): void => {
-    const fmL = -r * 0.52;
-    const fmR = r * 0.46;
-    const fmTip = -r * 1.3 * tipScale;
-    const fmBase = -r * 0.2;
-    const rr = r * 0.18;
-    ctx.beginPath();
-    ctx.moveTo(fmL, fmBase);
-    ctx.lineTo(fmL, fmTip + rr);
-    ctx.quadraticCurveTo(fmL, fmTip, fmL + rr, fmTip);
-    ctx.lineTo(fmR - rr, fmTip);
-    ctx.quadraticCurveTo(fmR, fmTip, fmR, fmTip + rr);
-    ctx.lineTo(fmR, fmBase);
-    ctx.closePath();
-    ctx.fillStyle = palmTop;
-    ctx.fill();
-    ctx.strokeStyle = far ? rgba('#060B14', 0.85) : rgba('#141F36', 0.9);
-    ctx.lineWidth = Math.max(1, r * 0.13);
-    ctx.stroke();
-    // the separation notches
-    ctx.strokeStyle = rgba('#141F36', 0.62);
-    ctx.lineWidth = Math.max(1, r * 0.1);
-    for (let i = 1; i <= notches; i++) {
-      const nx = fmL + ((fmR - fmL) * i) / (notches + 1);
-      ctx.beginPath();
-      ctx.moveTo(nx, fmTip + r * 0.12);
-      ctx.lineTo(nx, fmTip + r * 0.5);
-      ctx.stroke();
-    }
   };
   if (glyph === 'point') {
-    wedge(-r * 0.04, -r * 0.42, r * 0.06, -r * 1.9, r * 0.26);   // the index — a finger, not a fan
+    pointWedge();
     thumb();
-    palmFill();
+    mittFill();
     knuckleRelief();
   } else if (glyph === 'palm') {
-    // the open hand: the finger mass, not claws (B2)
     thumb();
-    fingerMass(2);
-    palmFill();
+    mittFill();
+    fingerLines();
     knuckleRelief();
   } else if (glyph === 'pinch') {
-    wedge(-r * 0.14, -r * 0.3, r * 0.24, -r * 1.3, r * 0.24);
+    pointWedge();
     thumb();
-    palmFill();
+    mittFill();
     knuckleRelief();
   } else if (glyph === 'count1' || glyph === 'count2' || glyph === 'count3') {
-    if (glyph === 'count1') {
-      wedge(-r * 0.06, -r * 0.36, r * 0.0, -r * 1.44, r * 0.24);
-    } else {
-      const n = glyph === 'count2' ? 2 : 3;
+    if (glyph === 'count1') pointWedge();
+    else {
       thumb();
-      fingerMass(n - 1, glyph === 'count3' ? 1.06 : 1);
+      fingerLines(glyph === 'count3' ? 1.15 : 0.85);
     }
-    palmFill();
+    mittFill();
     knuckleRelief();
   } else {
-    palmFill();
+    thumb();
+    mittFill();
     knuckleRelief();
     if (glyph === 'fist') {
       ctx.strokeStyle = far ? rgba('#0A1220', 0.9) : rgba('#6E541B', 0.9);
-      ctx.lineWidth = r * 0.16;
+      ctx.lineWidth = mw * 0.15;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.55, Math.PI * 0.15, Math.PI * 0.95);
+      ctx.arc(0, -palmLen * 0.34, mw * 0.5, Math.PI * 0.15, Math.PI * 0.95);
       ctx.stroke();
     }
   }
   // the far hand's faint rim — enough to read the form in the dark
   if (far) {
     ctx.strokeStyle = rgba(spec.gild.rim, 0.22);
-    ctx.lineWidth = Math.max(1, r * 0.16);
+    ctx.lineWidth = Math.max(1, mw * 0.14);
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.86, Math.PI * 1.05, Math.PI * 1.65);
+    ctx.arc(0, -palmLen * 0.3, mw * 0.84, Math.PI * 1.05, Math.PI * 1.65);
     ctx.stroke();
   }
   // the watch — the near wrist only, the estate's hardware
   if (near) {
     ctx.strokeStyle = spec.gild.top;
-    ctx.lineWidth = r * 0.3;
+    ctx.lineWidth = wristW * 0.34;
     ctx.beginPath();
-    ctx.arc(0, r * 1.16, r * 0.68, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.arc(0, wristW * 1.02, wristW * 0.62, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
     ctx.fillStyle = spec.gild.rim;
     ctx.beginPath();
-    ctx.arc(0, r * 0.98, r * 0.22, 0, Math.PI * 2);
+    ctx.arc(0, wristW * 0.86, wristW * 0.2, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
+}
+
+/**
+ * cuffHairlines (P1.2) — the tailored cuff: two short lines across the
+ * sleeve's end, perpendicular to the forearm, just before the hand —
+ * the coat cuff's edge and the shirt hint beneath it. The mark that
+ * says the sleeve was CONSTRUCTED, at both wrists.
+ */
+function cuffHairlines(
+  ctx: CanvasRenderingContext2D,
+  scale: number,
+  ex: number, ey: number, hx: number, hy: number,
+  wHalf: number, inkTone: string, rimTone: string
+): void {
+  const dx = hx - ex;
+  const dy = hy - ey;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+  const cx0 = hx - ux * 2.1 * scale;
+  const cy0 = hy - uy * 2.1 * scale;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1, 1.25 * scale);
+  ctx.strokeStyle = inkTone;
+  ctx.beginPath();
+  ctx.moveTo(cx0 + nx * wHalf, cy0 + ny * wHalf);
+  ctx.lineTo(cx0 - nx * wHalf, cy0 - ny * wHalf);
+  ctx.stroke();
+  ctx.lineWidth = Math.max(0.8, 0.95 * scale);
+  ctx.strokeStyle = rimTone;
+  ctx.beginPath();
+  ctx.moveTo(cx0 + nx * wHalf * 0.88 - ux * 1.7 * scale, cy0 + ny * wHalf * 0.88 - uy * 1.7 * scale);
+  ctx.lineTo(cx0 - nx * wHalf * 0.88 - ux * 1.7 * scale, cy0 - ny * wHalf * 0.88 - uy * 1.7 * scale);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -700,8 +772,10 @@ function drawHead(
   const blink = pose.blinkT ?? blinkAt(t, opts.talk > 0 ? 3 : 0);
   const eyeOpen = 1 - clamp01(blink);
   // brows (B9: the travel range is doubled — expression must survive scale)
+  // (P0.3) the brow line weight rises 20% — the expression registers at
+  // thumbnail size without redrawing the face.
   ctx.strokeStyle = ink;
-  ctx.lineWidth = Math.max(1.9, rx * (spec.face.browHeavy ? 0.17 : 0.13) * featureK);
+  ctx.lineWidth = Math.max(2.3, rx * (spec.face.browHeavy ? 0.204 : 0.156) * featureK);
   ctx.lineCap = 'round';
   const browY = eyeY - ry * 0.34 + pose.browRaise * ry * 0.28;
   const bA = pose.browAngle * D2R;
@@ -726,9 +800,12 @@ function drawHead(
     ctx.fillStyle = '#F8F1E0';
     ctx.fill();
     // the pupil — shifted toward the look-at target (the eye leads the head)
+    // (P0.3) THE PUPILS RIDE CENTER — the old lookDX × 0.12 shift put
+    // the iris at the almond's inner corner (the startled cross-eyed
+    // read). At ×0.06 the gaze stays centered with a whisper of intent.
     ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.arc(ex + rx * 0.03 + (opts.lookDX ?? 0) * rx * 0.12, eyeY + eh * 0.12 + (opts.lookDY ?? 0) * ry * 0.1, Math.max(2.1, rx * 0.078 * featureK), 0, Math.PI * 2);
+    ctx.arc(ex + rx * 0.03 + (opts.lookDX ?? 0) * rx * 0.06, eyeY + eh * 0.12 + (opts.lookDY ?? 0) * ry * 0.06, Math.max(2.1, rx * 0.078 * featureK), 0, Math.PI * 2);
     ctx.fill();
     // the hard upper lid
     ctx.strokeStyle = ink;
@@ -773,17 +850,17 @@ function drawHead(
     ctx.moveTo(-eyeGap + lensR, eyeY - rx * 0.04);
     ctx.quadraticCurveTo(0, eyeY - rx * 0.14, eyeGap - lensR, eyeY - rx * 0.04);
     ctx.stroke();
-    // (B3 FIX) THE TEMPLES — short arms from the lens to the EAR, angled
-    // down to the ear line and half the old weight. The old strokes ran
+    // (P0.3) THE TEMPLES END AT THE EAR ARC — x = ±rx × 0.80, angled
+    // down to the ear line at half the old weight. The old strokes ran
     // to ±0.94rx at eye height and, stacked over the two full-height rim
     // arcs and the hair edge, read as headphone wires running past the
-    // jaw. They now land ON the ear hints like real spectacles.
+    // jaw. They land ON the ear hints like real spectacles.
     ctx.lineWidth = Math.max(1.5, rx * 0.055);
     ctx.beginPath();
     ctx.moveTo(-eyeGap - lensR * 0.92, eyeY - ry * 0.02);
-    ctx.lineTo(-rx * 0.82, ry * 0.1);
+    ctx.lineTo(-rx * 0.80, ry * 0.1);
     ctx.moveTo(eyeGap + lensR * 0.92, eyeY - ry * 0.02);
-    ctx.lineTo(rx * 0.82, ry * 0.1);
+    ctx.lineTo(rx * 0.80, ry * 0.1);
     ctx.stroke();
     // the lens glint — the lamp in the glass
     ctx.strokeStyle = rgba('#F8F1E0', 0.5);
@@ -823,7 +900,9 @@ function drawHead(
     const tall = v === 'A' ? 0.72 : v === 'B' ? 0.4 : v === 'C' ? 0.55 : v === 'D' ? 0.5 : 0.62;
     ctx.beginPath();
     ctx.ellipse(rx * 0.05, mouthY + open * ry * 0.03, rx * 0.125 * wide, ry * 0.085 * tall * open, 0, 0, Math.PI * 2);
-    ctx.fillStyle = rgba('#2A1E28', 0.5);
+    // (P0.3) the fill alpha settles at 0.6 — the mouth reads as speech
+    // without the gasp-black hole.
+    ctx.fillStyle = rgba('#2A1E28', 0.6);
     ctx.fill();
     ctx.stroke();
   }
@@ -965,6 +1044,9 @@ export interface StickmanV3Opts {
   figureTag?: string;
   subjectGroup?: string;
   contact?: { x: number; y: number; hand?: string; bend?: 1 | -1; shadow?: boolean; easeAt?: number };
+  /** (P0.6) force the desk-footwell compositing (default: auto — on
+   *  whenever the ground sits below the desk's gold edge). */
+  deskStage?: boolean;
   pointAt?: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm'; bend?: 1 | -1; strength?: number; enforce?: boolean };
   sit?: boolean;
   /** ms since the figure landed (walk arrival) — drives the body land-squash (B5) */
@@ -1002,6 +1084,10 @@ export function drawStickmanV3(
 ): void {
   const alpha = o.alpha ?? 1;
   if (alpha <= 0.004) return;
+  // (P0.6) the footwell snapshot — captured at the TOP of the figure
+  // draw: the band's pixels right now (backdrop, halos, scene content)
+  // are what the desk law will restore over the staged legs.
+  snapshotDeskBand(ctx, ctx.canvas.width, ctx.canvas.height);
   const sceneKey = (o.figureTag ?? 'figure') + '@' + Math.round(cx0);
   bbReset(sceneKey);
   const variant: FigureVariant = o.variant ?? 'principal';
@@ -1090,6 +1176,11 @@ export function drawStickmanV3(
   // Convention (matching the pose library): limbs measured from vertical-
   // down at their root; + = forward (+x). Knee/elbow bend adds forward.
   const flipS = o.flip ? -1 : 1;
+  // (P0.6) the desk law gate — computed early so the floor shadow can
+  // answer it: a figure staged in the desk footwell casts NO floor
+  // shadow (the desk's own contact shadow band at the gold edge takes
+  // over; a floor ellipse would poke out around the footwell plane).
+  const deskStageLaw = o.deskStage ?? (groundY0 > ctx.canvas.height * 0.66 + 24);
   // (B7) the hem sway — flipped figures trail their cloth the other way
   const hemLag = -walkSwing * 3.2 * scale + followSpring * 2.4 * scale * flipS;
   // (U16) the weight pass — the coat hem's ANGULAR sway: ±1.2° at the
@@ -1203,24 +1294,49 @@ export function drawStickmanV3(
   // glasses and eyes keep their weight.
   const faceTotal = (o.faceScale ?? 1)
     * (scale < 2.4 ? Math.max(1.1, Math.min(1.22, 2.1 / scale)) : 1);
-  const skullScale = 1 + (faceTotal - 1) * 0.4;
-  // (B9 FIX) the head hangs on a VISIBLE NECK: the jaw underside is
-  // pinned 7px·scale above the collar line at every rig and face scale —
-  // the throat, its cast shadow and the shirt collar live in that band.
-  // The old center-off-(neckLen + 0.85·head) formula let the inflated
-  // face sink INTO the collar: the pin-head read.
-  const headY = neckY - (2.6 + 7.0 + RIG.headRY * skullScale * 0.96) * scale;
+  // (P0.4) THE ADULT SKULL — at rig ≥ 2.4 (every rig the film stages)
+  // the head runs at 0.85 of the design scale, REPLACING the face-floor
+  // inflation: no damped share, no boost — the skull is simply adult,
+  // and the features ride the same frame (identity without the bobble).
+  // Below 2.4 the old damped floor still protects the identity at the
+  // walk-in distances.
+  const skullScale = scale < 2.4 ? 1 + (faceTotal - 1) * 0.4 : 0.85;
+  const featureScale = scale < 2.4
+    ? Math.max(1, faceTotal / skullScale)
+    : Math.max(1, o.faceScale ?? 1);
+  // (B9 FIX + P0.4) the head hangs on a VISIBLE NECK: the jaw underside is
+  // pinned above the collar line at every rig and face scale — the
+  // throat, its cast shadow and the shirt collar live in that band.
+  // (P0.4) the band gains 2 design px of neck-wedge height so the
+  // smaller 0.85 skull keeps its tailored throat.
+  const headY = neckY - (2.6 + 9.0 + RIG.headRY * skullScale * 0.96) * scale;
 
   const armSolve = (
     sx: number, sy: number, upperDeg: number, elbowDeg: number
   ): { ex: number; ey: number; hx: number; hy: number; handA: number } => {
-    const a = upperDeg * D2R;
-    const ex = sx + Math.sin(a) * RIG.upperArm * scale * flipS;
-    const ey = sy + Math.cos(a) * RIG.upperArm * scale;
-    const b = (upperDeg + elbowDeg) * D2R;
-    const hx = ex + Math.sin(b) * RIG.lowerArm * scale * flipS;
-    const hy = ey + Math.cos(b) * RIG.lowerArm * scale;
-    return { ex, ey, hx, hy, handA: upperDeg + elbowDeg };
+    // (P0.1) THE ELBOW LAW — cap the bend at 130°, then enforce the one
+    // bend rule: the elbow stays BELOW the shoulder→hand line. For the
+    // pose library's convention a violated reach (the crane arm) mirrors
+    // its bend sign so the forearm RISES to the hand; the 130° cap keeps
+    // the mirrored reach inside a human elbow's range.
+    const bend = clamp(elbowDeg, -130, 130);
+    const solve = (bd: number) => {
+      const a = upperDeg * D2R;
+      const ex2 = sx + Math.sin(a) * RIG.upperArm * scale * flipS;
+      const ey2 = sy + Math.cos(a) * RIG.upperArm * scale;
+      const b = (upperDeg + bd) * D2R;
+      const hx2 = ex2 + Math.sin(b) * RIG.lowerArm * scale * flipS;
+      const hy2 = ey2 + Math.cos(b) * RIG.lowerArm * scale;
+      return { ex: ex2, ey: ey2, hx: hx2, hy: hy2, handA: upperDeg + bd };
+    };
+    const first = solve(bend);
+    if (elbowUnderHandLine(sx, sy, first.ex, first.ey, first.hx, first.hy)) {
+      return first;
+    }
+    // the crane mirror — flip the bend sign for the raised reach
+    const mirrored = solve(-bend);
+    return elbowUnderHandLine(sx, sy, mirrored.ex, mirrored.ey, mirrored.hx, mirrored.hy)
+      ? mirrored : first;
   };
 
   // the near-arm IK override (contact / pointAt)
@@ -1243,11 +1359,37 @@ export function drawStickmanV3(
     // reach, mirrored when the figure is flipped — the forearm always
     // RISES toward the hand. Scene bend hints are no longer trusted
     // for the side.
-    const j = solveIK(nearShoulder, nearShoulderY, contactTarget.x, contactTarget.y, RIG.upperArm * scale, RIG.lowerArm * scale, -flipS);
+    // (P0.1) THE BEND CAP IN IK — a contact target closer than the 130°
+    // -bend reach folds the elbow past human range (the harness caught
+    // bends of 162° on the presenter's desk rests). The hand parks at
+    // the cap's own distance along the SAME direction: the finger stays
+    // on the object's face, the elbow stays human.
+    const capBendRad = 130 * D2R;
+    const minReach = Math.sqrt(
+      RIG.upperArm * RIG.upperArm + RIG.lowerArm * RIG.lowerArm
+      - 2 * RIG.upperArm * RIG.lowerArm * Math.cos(Math.PI - capBendRad)
+    ) * scale;
+    let tgtX = contactTarget.x;
+    let tgtY = contactTarget.y;
+    const d0x = tgtX - nearShoulder;
+    const d0y = tgtY - nearShoulderY;
+    const d0 = Math.hypot(d0x, d0y);
+    if (d0 < minReach) {
+      const k = d0 > 0.5 ? minReach / d0 : 1;
+      tgtX = nearShoulder + d0x * k;
+      tgtY = nearShoulderY + d0y * k;
+    }
+    const j = solveIK(nearShoulder, nearShoulderY, tgtX, tgtY, RIG.upperArm * scale, RIG.lowerArm * scale, -flipS);
+    // (P0.1) the IK elbow answers to the same law: if the solved joint
+    // ever crowns the reach, the bend sign flips and re-solves.
+    const j2 = elbowUnderHandLine(nearShoulder, nearShoulderY, j.jx, j.jy, tgtX, tgtY)
+      ? j
+      : solveIK(nearShoulder, nearShoulderY, tgtX, tgtY, RIG.upperArm * scale, RIG.lowerArm * scale, flipS);
+    const jf = elbowUnderHandLine(nearShoulder, nearShoulderY, j2.jx, j2.jy, tgtX, tgtY) ? j2 : j;
     nearArm = {
-      ex: j.jx, ey: j.jy,
-      hx: contactTarget.x, hy: contactTarget.y,
-      handA: Math.atan2(contactTarget.x - nearShoulder, -(contactTarget.y - nearShoulderY)) / D2R * flipS,
+      ex: jf.jx, ey: jf.jy,
+      hx: tgtX, hy: tgtY,
+      handA: Math.atan2(tgtX - nearShoulder, -(tgtY - nearShoulderY)) / D2R * flipS,
     };
   }
 
@@ -1265,7 +1407,9 @@ export function drawStickmanV3(
   // skipped it entirely: figures floated with no floor relationship).
   // Drawn under the figure at the feet midpoint with the lean skew, the
   // shadow alpha raised 0.5 → 0.55 so the contact reads at mobile bitrate.
-  if ((o.shadow ?? 0) > 0) {
+  // (P0.6) EXCEPT in the desk footwell — the banker behind his desk
+  // casts no floor shadow onto the walnut in front of him.
+  if ((o.shadow ?? 0) > 0 && !deskStageLaw) {
     const shadowA = (o.shadow ?? 0.5) * 1.1;
     groundShadowV3(ctx, (legL.ax + legR.ax) / 2, groundY0, scale, Math.min(0.62, shadowA), pose.lean * 3.2);
   }
@@ -1275,7 +1419,11 @@ export function drawStickmanV3(
   // (B4) the far elbow cap + (U11d) the normal bridge
   jointCap(ctx, farArm.ex, farArm.ey, 4.2 * scale, '#22314E');
   jointBridge(ctx, farArm.ex, farArm.ey, o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY, farArm.hx, farArm.hy, 4.8 * scale, 4.2 * scale, '#22314E');
-  drawHand(ctx, farArm.hx, farArm.hy, scale, o.flip ? pose.rHand : pose.lHand, farArm.handA, false, variant);
+  // (P0.2) the far hand takes the far forearm's OWN terminal widths —
+  // wrist 4.2·scale, forearm cap 4.8·scale — the mitt is built off them.
+  // (P1.2) the far cuff hairlines ride in just before the hand.
+  cuffHairlines(ctx, scale, farArm.ex, farArm.ey, farArm.hx, farArm.hy, 4.3 * scale, rgba('#060B14', 0.72), rgba(spec.gild.rim, 0.32));
+  drawHand(ctx, farArm.hx, farArm.hy, scale, o.flip ? pose.rHand : pose.lHand, farArm.handA, false, variant, 4.2 * scale, 4.8 * scale);
   bbTouch(farArm.hx, farArm.hy, 10);
 
   // the far leg
@@ -1376,6 +1524,22 @@ export function drawStickmanV3(
   ctx.beginPath();
   ctx.arc(capRX, capRY2, capR * 0.66, Math.PI * 1.05, Math.PI * 1.55);
   ctx.stroke();
+  // (P1.2) THE UNDER-ARM SHADOW WEDGE — the dark wedge tucked into each
+  // armpit where the sleeve meets the body: the fourth tailoring mark
+  // that makes flat vector cloth read as constructed garment.
+  ctx.fillStyle = rgba('#04070E', 0.34);
+  ctx.beginPath();
+  ctx.moveTo(capLX - capR * 0.4, capLY + capR * 0.7);
+  ctx.quadraticCurveTo(capLX - capR * 1.15, capLY + capR * 2.5, capLX - capR * 0.55, capLY + capR * 3.4);
+  ctx.quadraticCurveTo(capLX + capR * 0.3, capLY + capR * 2.2, capLX + capR * 0.75, capLY + capR * 0.55);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(capRX + capR * 0.4, capRY2 + capR * 0.7);
+  ctx.quadraticCurveTo(capRX + capR * 1.15, capRY2 + capR * 2.5, capRX + capR * 0.55, capRY2 + capR * 3.4);
+  ctx.quadraticCurveTo(capRX - capR * 0.3, capRY2 + capR * 2.2, capRX - capR * 0.75, capRY2 + capR * 0.55);
+  ctx.closePath();
+  ctx.fill();
   // the coat's rim light — the lamp side, in the variant's metal
   ctx.strokeStyle = spec.coatRim;
   ctx.lineWidth = Math.max(1.6, 2.6 * scale);
@@ -1412,41 +1576,57 @@ export function drawStickmanV3(
     ctx.closePath();
     ctx.fill();
   }
-  // (B7 FIX) THE LAPELS ARE A TAILORED V, not two parallel stripes that
-  // stop mid-torso. Both sides sweep from the shoulder with the roll's
-  // outward bow and MEET at the button stance; a notch breaks each side
-  // a third of the way down; a low-alpha inner line carries the roll;
-  // and the coat's closure seam finishes the front below the V — the
-  // chest reads as a buttoned jacket, not an unbuttoned sack with two
-  // random gold strips.
+  // (P0.5) THE LAPEL IS A FILLED NOTCH SHAPE, not two open stripes. Each
+  // side is a filled quad — the outer edge sweeps from the shoulder with
+  // the roll's bow, the inner edge returns parallel — and the two quads
+  // MEET in a V at the button stance. The notch breaks the outer edge a
+  // third of the way down as a real notch (a small wedge cut into the
+  // fill); the gold line rides only the outer edge; the closure seam
+  // finishes the front below the V. Flat vector cloth now reads as
+  // tailoring, not suspenders.
   const stanceY = pelvisY - 24 * scale;
   const stanceX = 2.4 * scale;
   const lapelRX0 = shoulderRX - 7 * scale;
   const lapelRY0 = shoulderRY + 6 * scale;
   const lapelLX0 = shoulderLX + 7 * scale;
   const lapelLY0 = shoulderLY + 6 * scale;
-  ctx.strokeStyle = spec.lapel;
-  ctx.lineWidth = Math.max(1.2, 1.8 * scale);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(lapelRX0, lapelRY0);
-  ctx.quadraticCurveTo(pelvisX + 10.5 * scale, pelvisY - 30 * scale, pelvisX + stanceX, stanceY);
-  ctx.moveTo(lapelLX0, lapelLY0);
-  ctx.quadraticCurveTo(pelvisX - 10.5 * scale, pelvisY - 30 * scale, pelvisX - stanceX, stanceY);
-  ctx.stroke();
-  // the notch — the tailored break a third down each side
-  {
-    const nX = mix(lapelRX0, pelvisX + stanceX, 0.38);
-    const nY = mix(lapelRY0, stanceY, 0.38);
-    const fX = mix(lapelLX0, pelvisX - stanceX, 0.38);
-    const fY = mix(lapelLY0, stanceY, 0.38);
-    ctx.lineWidth = Math.max(1.0, 1.4 * scale);
+  const lapelInX = 5.2 * scale;   // the inner edge's inset from the outer
+  const lapelFill = hexMix(spec.coat[1], '#050A14', 0.34);
+  const lapelOuter = (topX: number, topY: number, vX: number, vY: number, bow: number): void => {
     ctx.beginPath();
-    ctx.moveTo(nX + 2.2 * scale, nY + 1.2 * scale);
-    ctx.lineTo(nX - 1.4 * scale, nY + 3.0 * scale);
-    ctx.moveTo(fX - 2.2 * scale, fY + 1.2 * scale);
-    ctx.lineTo(fX + 1.4 * scale, fY + 3.0 * scale);
+    ctx.moveTo(topX, topY);
+    ctx.quadraticCurveTo(vX + bow, mix(topY, vY, 0.42), vX, vY);
+    ctx.lineTo(vX - Math.sign(bow) * lapelInX * 0.55, vY - 2.2 * scale);
+    ctx.quadraticCurveTo(vX + bow * 0.62 - Math.sign(bow) * lapelInX * 0.5, mix(topY, vY, 0.44), topX - Math.sign(bow) * lapelInX, topY + 2.6 * scale);
+    ctx.closePath();
+    ctx.fillStyle = lapelFill;
+    ctx.fill();
+    // the gold edge rides the OUTER sweep only
+    ctx.strokeStyle = spec.lapel;
+    ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(topX, topY);
+    ctx.quadraticCurveTo(vX + bow, mix(topY, vY, 0.42), vX, vY);
     ctx.stroke();
+  };
+  lapelOuter(lapelRX0, lapelRY0, pelvisX + stanceX, stanceY, 10.5 * scale);
+  lapelOuter(lapelLX0, lapelLY0, pelvisX - stanceX, stanceY, -10.5 * scale);
+  // the notch — a small wedge cut into each outer edge, a third down
+  {
+    const cut = (topX: number, topY: number, vX: number, vY: number, bow: number): void => {
+      const nX = mix(topX, vX, 0.38) + bow * 0.34;
+      const nY = mix(topY, vY, 0.38);
+      ctx.fillStyle = hexMix(lapelFill, '#02060C', 0.5);
+      ctx.beginPath();
+      ctx.moveTo(nX, nY);
+      ctx.lineTo(nX + Math.sign(bow) * 3.4 * scale, nY + 2.2 * scale);
+      ctx.lineTo(nX - Math.sign(bow) * 1.6 * scale, nY + 4.4 * scale);
+      ctx.closePath();
+      ctx.fill();
+    };
+    cut(lapelRX0, lapelRY0, pelvisX + stanceX, stanceY, 10.5 * scale);
+    cut(lapelLX0, lapelLY0, pelvisX - stanceX, stanceY, -10.5 * scale);
   }
   // the lapel roll — the low-alpha inner line, one coat-width inside
   ctx.save();
@@ -1465,43 +1645,48 @@ export function drawStickmanV3(
   ctx.moveTo(pelvisX + stanceX, stanceY);
   ctx.quadraticCurveTo(pelvisX + 3.4 * scale, pelvisY - 12 * scale, pelvisX + 2.6 * scale, pelvisY + 1 * scale);
   ctx.stroke();
-  // (B6 FIX) THE POCKET SQUARE LIVES IN A BREAST POCKET. The welt is
-  // drawn FIRST — a dark slit with the variant's metal rim, seated at
-  // the chest line just under the lapel's V — and the folded square
-  // rises OUT of it with its flutter. The old square was a gold sticker
-  // glued to the sternum with no pocket geometry under it (frames 03,
-  // 13 close-ups).
+  // (P0.5) THE POCKET SQUARE IS ANCHORED. The chest pocket hairline is
+  // drawn FIRST (the welt slit plus its metal rim), then the folded
+  // square seats ON it at 60% of the pocket's width, tilt clamped to
+  // 8° — a silk fold rising out of a real welt, not a sticker floating
+  // on the sternum.
   const pocketX = pelvisX + 8.6 * scale;
   const pocketY = pelvisY - 19 * scale;
+  const pocketHalfW = 4.8 * scale;
   // the welt slit
   ctx.fillStyle = rgba('#0D1626', 0.92);
   ctx.beginPath();
-  ctx.moveTo(pocketX - 4.8 * scale, pocketY);
-  ctx.lineTo(pocketX + 4.8 * scale, pocketY);
-  ctx.lineTo(pocketX + 3.9 * scale, pocketY + 2.4 * scale);
-  ctx.lineTo(pocketX - 3.9 * scale, pocketY + 2.4 * scale);
+  ctx.moveTo(pocketX - pocketHalfW, pocketY);
+  ctx.lineTo(pocketX + pocketHalfW, pocketY);
+  ctx.lineTo(pocketX + pocketHalfW * 0.82, pocketY + 2.4 * scale);
+  ctx.lineTo(pocketX - pocketHalfW * 0.82, pocketY + 2.4 * scale);
   ctx.closePath();
   ctx.fill();
-  // the welt's metal rim
+  // the welt's metal rim — the chest pocket hairline
   ctx.strokeStyle = rgba(spec.gild.rim, 0.4);
   ctx.lineWidth = Math.max(0.9, 1.1 * scale);
   ctx.beginPath();
-  ctx.moveTo(pocketX - 4.8 * scale, pocketY);
-  ctx.lineTo(pocketX + 4.8 * scale, pocketY);
+  ctx.moveTo(pocketX - pocketHalfW, pocketY);
+  ctx.lineTo(pocketX + pocketHalfW, pocketY);
   ctx.stroke();
-  // the folded square — a two-peak silk fold rising from the welt
+  // the folded square — seated on the welt at 60% of its width, tilt ≤ 8°
   ctx.save();
   ctx.translate(pocketX, pocketY);
-  ctx.rotate(hemLagFull * 0.012 + acc * 0.05 * flipS);
+  ctx.rotate(clamp(hemLagFull * 0.012 + acc * 0.05 * flipS, -8 * D2R, 8 * D2R));
+  const sqW = pocketHalfW * 0.6;   // (P0.5) 60% of the pocket width
   ctx.fillStyle = spec.pocket;
   ctx.beginPath();
-  ctx.moveTo(-3.6 * scale, 0.3 * scale);
-  ctx.lineTo(-1.4 * scale, -4.4 * scale - acc * 1.6);
-  ctx.lineTo(0.4 * scale, -1.1 * scale);
-  ctx.lineTo(2.1 * scale, -3.9 * scale - acc * 1.6);
-  ctx.lineTo(3.5 * scale, 0.3 * scale);
+  ctx.moveTo(-sqW * 0.95, 0.3 * scale);
+  ctx.lineTo(-sqW * 0.38, -sqW * 1.15 - acc * 1.6);
+  ctx.lineTo(sqW * 0.1, -sqW * 0.3);
+  ctx.lineTo(sqW * 0.58, -sqW * 1.02 - acc * 1.6);
+  ctx.lineTo(sqW * 0.95, 0.3 * scale);
   ctx.closePath();
   ctx.fill();
+  // the fold's ink edge — the silk reads against the coat
+  ctx.strokeStyle = rgba('#141F36', 0.5);
+  ctx.lineWidth = Math.max(0.8, 1.0 * scale);
+  ctx.stroke();
   ctx.restore();
   // ── the trouser yoke (B2): the pelvis block that joins both thighs —
   // the tailored seat. The old coat hem ended above two sticks springing
@@ -1523,6 +1708,134 @@ export function drawStickmanV3(
   ctx.moveTo(pelvisX, pelvisY + 2 * scale);
   ctx.lineTo(pelvisX, pelvisY + 26 * scale);
   ctx.stroke();
+  // (P1.2) THE HEM STEP — the coat's front opening meets the hem in a
+  // 2px step at center: the read of a buttoned coat's finished hem, not
+  // a tube.
+  {
+    const stepX = pelvisX + 2.6 * scale;
+    ctx.strokeStyle = rgba('#0A1424', 0.75);
+    ctx.lineWidth = Math.max(1.2, 2 * scale);
+    ctx.beginPath();
+    ctx.moveTo(stepX, hemY - 3.2 * scale);
+    ctx.lineTo(stepX, hemY);
+    ctx.lineTo(stepX - 2.6 * scale, hemY + 0.6 * scale);
+    ctx.stroke();
+  }
+  // ── (P1.1) THE CASTING ACCESSORIES — one silhouette hook per figure,
+  // planted on the cadence clock the room already runs: the Principal's
+  // gold-headed cane (his weight shifts onto it on cadenceWeightShift),
+  // the Skeptic's ledger satchel, the Heir's document tube. The casting
+  // reads at thumbnail size — customize the figure, own the frame.
+  const cadence = cadenceWeightShift(t);
+  if (variant === 'principal') {
+    // THE CANE — planted at the ground on the far-hand side; the gold
+    // head seats under the far hand whenever the hand hangs near it, and
+    // the shaft leans into the weight on the cadence clock.
+    const caneSide = -flipS;
+    const plantX = pelvisX + caneSide * 30 * scale;
+    const handleY = pelvisY + 2 * scale;
+    const dxf = farArm.hx - plantX;
+    const dyf = farArm.hy - handleY;
+    const dist = Math.hypot(dxf, dyf);
+    const attachK = clamp01(1 - dist / (30 * scale));
+    const headX_c = farArm.hx + (plantX - farArm.hx) * (1 - attachK);
+    const headY_c = farArm.hy + (handleY - farArm.hy) * (1 - attachK) + cadence * 2.2;
+    const plantY = groundY0;
+    // the weight passes into the shaft whenever the figure breathes —
+    // the cadence clock the room already runs (U19); the head seats
+    // under the far hand when the hand hangs near it.
+    const leanCane = cadence * 0.032 * caneSide;
+    // the shaft — the dark walnut stick with its ink shadow
+    taperStroke(ctx, headX_c + leanCane * 60 * scale, headY_c, plantX, plantY, 1.9 * scale, 2.4 * scale, { ink: true, rim: true, rimTone: spec.gild.rim, rimAlpha: 0.4 });
+    // the ferrule — the gold foot
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+    ctx.lineWidth = Math.max(1.2, 1.6 * scale);
+    ctx.beginPath();
+    ctx.arc(plantX, plantY - 2.6 * scale, 2.6 * scale, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.stroke();
+    // THE GOLD HEAD — the knob the hand actually owns
+    ctx.fillStyle = spec.gild.top;
+    ctx.beginPath();
+    ctx.arc(headX_c, headY_c - 2.2 * scale, 3.1 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.8);
+    ctx.lineWidth = Math.max(1, 1.1 * scale);
+    ctx.beginPath();
+    ctx.arc(headX_c, headY_c - 2.2 * scale, 3.1 * scale, Math.PI * 1.05, Math.PI * 1.75);
+    ctx.stroke();
+    // the cane's contact shadow — it stands on the floor too
+    ctx.fillStyle = rgba('#01040A', 0.3);
+    ctx.beginPath();
+    ctx.ellipse(plantX + 2 * scale, plantY + 1.5, 7 * scale, 2.2 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    bbTouch(plantX - 8 * scale, plantY - 4, 8);
+  } else if (variant === 'skeptic') {
+    // THE LEDGER SATCHEL — strap over the far shoulder, the box at the
+    // near hip: the man who audits for a living carries the ledger.
+    const strapFromX = o.flip ? shoulderRX : shoulderLX;
+    const strapFromY = o.flip ? shoulderRY : shoulderLY;
+    const boxX = pelvisX + flipS * 15 * scale;
+    const boxY = pelvisY + 16 * scale;
+    ctx.strokeStyle = '#191309';
+    ctx.lineWidth = Math.max(1.6, 2.3 * scale);
+    ctx.beginPath();
+    ctx.moveTo(strapFromX, strapFromY + 2 * scale);
+    ctx.quadraticCurveTo(pelvisX - flipS * 6 * scale, pelvisY - 14 * scale, boxX - flipS * 3 * scale, boxY - 6 * scale);
+    ctx.stroke();
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.35);
+    ctx.lineWidth = Math.max(0.8, 1.0 * scale);
+    ctx.beginPath();
+    ctx.moveTo(strapFromX + flipS * 2.2 * scale, strapFromY + 3.4 * scale);
+    ctx.quadraticCurveTo(pelvisX - flipS * 4 * scale, pelvisY - 12 * scale, boxX - flipS * 1.2 * scale, boxY - 4.6 * scale);
+    ctx.stroke();
+    // the box — flat leather with the brass clasp
+    ctx.fillStyle = '#221A10';
+    ctx.beginPath();
+    ctx.moveTo(boxX - 8.5 * scale, boxY - 5 * scale);
+    ctx.lineTo(boxX + 8.5 * scale, boxY - 6.5 * scale);
+    ctx.lineTo(boxX + 9.5 * scale, boxY + 6.5 * scale);
+    ctx.lineTo(boxX - 7.5 * scale, boxY + 8 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+    ctx.lineWidth = Math.max(0.9, 1.1 * scale);
+    ctx.stroke();
+    ctx.fillStyle = rgba(PALETTE.gold, 0.85);
+    ctx.beginPath();
+    ctx.arc(boxX - flipS * 3 * scale, boxY + 1 * scale, 1.7 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    bbTouch(boxX - 10 * scale, boxY - 8 * scale, 8);
+  } else {
+    // THE DOCUMENT TUBE — slung at the far hip, gold caps: the heir
+    // carries the estate's paperwork he has not read yet.
+    const strapFromX = o.flip ? shoulderRX : shoulderLX;
+    const strapFromY = o.flip ? shoulderRY : shoulderLY;
+    const tubeX = pelvisX - flipS * 16 * scale;
+    const tubeY = pelvisY + 14 * scale;
+    ctx.strokeStyle = '#1A140D';
+    ctx.lineWidth = Math.max(1.4, 2.0 * scale);
+    ctx.beginPath();
+    ctx.moveTo(strapFromX, strapFromY + 2 * scale);
+    ctx.quadraticCurveTo(pelvisX - flipS * 2 * scale, pelvisY - 16 * scale, tubeX, tubeY - 9 * scale);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(tubeX, tubeY);
+    ctx.rotate((-18 * flipS) * D2R);
+    const tg = ctx.createLinearGradient(-3 * scale, 0, 3 * scale, 0);
+    tg.addColorStop(0, '#3A4C6E');
+    tg.addColorStop(0.5, '#4E6488');
+    tg.addColorStop(1, '#283852');
+    ctx.fillStyle = tg;
+    ctx.fillRect(-3.2 * scale, -11 * scale, 6.4 * scale, 22 * scale);
+    ctx.fillStyle = spec.gild.top;
+    ctx.fillRect(-3.6 * scale, -12.6 * scale, 7.2 * scale, 2.6 * scale);
+    ctx.fillRect(-3.6 * scale, 9.6 * scale, 7.2 * scale, 2.6 * scale);
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.5);
+    ctx.lineWidth = Math.max(0.8, 1.0 * scale);
+    ctx.strokeRect(-3.2 * scale, -11 * scale, 6.4 * scale, 22 * scale);
+    ctx.restore();
+    bbTouch(tubeX - 8 * scale, tubeY - 14 * scale, 8);
+  }
   bbTouch(pelvisX - 26 * scale, pelvisY - 6 * scale, 10);
   bbTouch(shoulderMidX + 26 * scale, shoulderMidY + 4 * scale, 10);
 
@@ -1534,6 +1847,38 @@ export function drawStickmanV3(
   jointBridge(ctx, nearLeg.kx, nearLeg.ky, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.ax, nearLeg.ay, 8.8 * scale, 7.4 * scale, '#243454');
   drawShoe(ctx, nearLeg.ax, nearLeg.ay, scale, o.flip ? pose.lToe : pose.rToe, o.flip ? -1 : 1);
   bbTouch(nearLeg.ax, nearLeg.ay, 9);
+
+  // ── (P0.6) THE DESK LAW — the presenter stands AT THE DESK'S FAR EDGE.
+  // When the staging ground sits below the desk's gold edge (the
+  // banker's footwell), the walnut plane REPAINTS over the legs and
+  // shoes — the feet are hidden BY THE DESK, by design — and the arms
+  // and hands that follow paint ON the plane. The pass clips to the
+  // figure's own leg footprint, so no scene content is ever touched;
+  // the plane is the band's own snapshot (see snapshotDeskBand).
+  {
+    const dH = ctx.canvas.height;
+    if (deskStageLaw) {
+      // the footprint includes the casting accessories (the cane plants
+      // 30·scale out on the far side — its shaft and ferrule must sink
+      // under the plane too, so the margin runs 22·scale)
+      const legMinX = Math.min(legL.ax, legR.ax, hipLX, hipRX, pelvisX - 14 * scale * bulk) - 22 * scale;
+      const legMaxX = Math.max(legL.ax, legR.ax, hipLX, hipRX, pelvisX + 14 * scale * bulk) + 22 * scale;
+      // the plane is architecture, not figure: it paints at FULL alpha
+      // even when the figure fades (a 0.9 listener's legs must not
+      // ghost through the walnut). The snapshot lives in SCREEN space
+      // (captured post-restore in drawChapterRoom), so the blit runs
+      // under an identity transform and the leg footprint maps through
+      // the camera's own matrix — pixel-true at any push or drift.
+      const m = ctx.getTransform();
+      const sx0 = m.a * legMinX + m.e;
+      const sx1 = m.a * legMaxX + m.e;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      drawDeskFootwell(ctx, ctx.canvas.width, dH, sx0, sx1, t);
+      ctx.restore();
+    }
+  }
 
   // ── the near arm (gilded) ────────────────────────────────────────────────
   // the accent smear — a translucent ghost of the arm on word strikes
@@ -1608,19 +1953,32 @@ export function drawStickmanV3(
   const handY = nearArm.hy + (fArmDy / fArmLen) * follow * 3.2 * scale;
   const handA = nearArm.handA + follow * 5 * flipS;
   const nearHand = o.flip ? pose.lHand : pose.rHand;
-  drawHand(ctx, handX, handY, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), handA, true, variant);
+  // (P0.2) the near hand takes the near forearm's terminal widths —
+  // wrist 4.4·scale, forearm cap 5.2·scale. The hand can never exceed
+  // the forearm: the width law is structural now, not tuned.
+  // (P1.2) the near cuff hairlines — the coat cuff + the shirt hint.
+  cuffHairlines(ctx, scale, nearArm.ex, nearArm.ey, handX, handY, 4.5 * scale, rgba('#141F36', 0.8), rgba(spec.gild.rim, 0.5));
+  drawHand(ctx, handX, handY, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), handA, true, variant, 4.4 * scale, 5.2 * scale);
   bbTouch(handX, handY, 10);
   // (P1.3 / audit B13) THE CONTACT RIM — 'touching' is a lighting event.
   // Where the engaged hand meets its object: a 3px dark junction ellipse
-  // plus a brighter rim on the near hand. This is what makes the pointAt
-  // motif read as physical contact instead of hover or impalement.
+  // plus a rim on the near hand 5% brighter than the hand's own metal —
+  // the touch reads as physical contact, not hover or impalement.
   if (contactTarget) {
     ctx.save();
     ctx.fillStyle = rgba('#01040A', 0.42);
     ctx.beginPath();
     ctx.ellipse(handX, handY + 2.4 * scale, 7.2 * scale, 2.6 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = rgba(spec.gild.rim, 0.5);
+    // (P1.3) the junction seam — a 3px dark stroke around the ellipse
+    ctx.strokeStyle = rgba('#01040A', 0.55);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(handX, handY + 2.4 * scale, 7.2 * scale, 2.6 * scale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // (P1.3) the rim rides 5% brighter than the hand's own metal
+    ctx.strokeStyle = hexMix(spec.gild.rim, '#FFFFFF', 0.05);
+    ctx.globalAlpha = 0.55;
     ctx.lineWidth = Math.max(1, 1.5 * scale);
     ctx.beginPath();
     ctx.arc(handX, handY + 2.2 * scale, 6.4 * scale, Math.PI * 1.08, Math.PI * 1.92);
@@ -1717,7 +2075,10 @@ export function drawStickmanV3(
   drawHead(ctx, headX, headY, scale, pose, t, {
     talk: talkEnv,
     viseme,
-    faceScale: faceTotal,
+    // (P0.4) the FEATURE frame rides the adult skull: the features keep
+    // the design size relative to the 0.85 skull (featureK = 1 at rest),
+    // and grow only with the reaction push (o.faceScale).
+    faceScale: featureScale * skullScale,
     skullScale,
     variant,
     lookDeg, lookDX, lookDY, faceDir,
@@ -1729,6 +2090,13 @@ export function drawStickmanV3(
       x: headX,
       y: headY,
       r: RIG.headRY * scale * skullScale,
+    });
+    // (P0.1) the runtime arm ledger — the sweep reads the NEAR arm's
+    // solved shoulder/elbow/hand per frame and rejects any crane.
+    figureArmRegistry.set(o.figureTag, {
+      sx: nearShoulder, sy: nearShoulderY,
+      ex: nearArm.ex, ey: nearArm.ey,
+      hx: handX, hy: handY,
     });
   }
   bbTouch(headX - RIG.headRX * scale * skullScale, headY - RIG.headRY * scale * skullScale, 8);

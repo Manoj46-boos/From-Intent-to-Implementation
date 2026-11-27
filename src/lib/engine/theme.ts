@@ -1006,12 +1006,128 @@ export function drawChapterRoom(
   ctx.moveTo(W * 0.02, deskFoot);
   ctx.lineTo(W * 0.98, deskFoot);
   ctx.stroke();
-  glowPool(ctx, W * 0.5, deskFoot, W * 0.24, PALETTE.key, 0.14);
   ctx.restore();
 }
 
+/**
+ * snapshotDeskBand (P0.6) — captures the desk band's CURRENT pixels
+ * (the backdrop, the halos, everything the scene painted before the
+ * figure). Called by the rig at the TOP of every figure draw, so the
+ * footwell pass restores exactly what surrounded him — halo light
+ * included — with zero seam. Pixel copy: transform-proof, scrub-safe.
+ */
+export function snapshotDeskBand(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+  const bandTop = H * 0.66 - 3;
+  const bandH = Math.ceil(H - bandTop);
+  if (!deskBandSnap || deskBandSnap.width !== W || deskBandSnap.height !== bandH) {
+    deskBandSnap = new OffscreenCanvas(W, bandH);
+  }
+  const sctx = deskBandSnap.getContext('2d') as unknown as CanvasRenderingContext2D | null;
+  if (!sctx) return;
+  sctx.clearRect(0, 0, W, bandH);
+  sctx.drawImage(ctx.canvas, 0, bandTop, W, bandH, 0, 0, W, bandH);
+}
+
+/** the desk band's per-frame backdrop snapshot (P0.6). */
+let deskBandSnap: OffscreenCanvas | null = null;
+
 // ── The value planes (plate tones per beat family) ──────────────────────────
 export type ValuePlane = 'card' | 'room' | 'desk';
+
+/**
+ * deskEdgeY (P0.6) — the desk's far edge, the presenter's VISIBLE ground
+ * line: objects land on it, hands rest on it, feet hide below it.
+ */
+export function deskEdgeY(H: number): number {
+  return H * 0.66;
+}
+
+/**
+ * drawDeskFootwell (P0.6) — the desk law's compositing pass. A figure
+ * staged at the desk's far edge stands BEHIND the walnut plane: the rig
+ * draws his legs, then THIS pass repaints the desk over them (clipped
+ * to the figure's own leg footprint), then the arms and hands paint —
+ * so the feet are hidden BY THE DESK, by design, and the hands work ON
+ * the gold edge. The colors/geometry are identical to drawChapterRoom's
+ * surface so the patch is seamless with the backdrop plane.
+ */
+export function drawDeskFootwell(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  x0: number,
+  x1: number,
+  t = 0
+): void {
+  const deskTop = deskEdgeY(H);
+  const bandTop = deskTop - 3;
+  const bandH = H - bandTop;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, bandTop, x1 - x0, bandH);
+  ctx.clip();
+  // (P0.6) THE SNAPSHOT BLIT — the band's own backdrop, captured in
+  // drawChapterRoom before the figure drew. Pixel-identical to the
+  // plane around it: no seam, no color math, legs fully hidden.
+  if (deskBandSnap && deskBandSnap.width === W) {
+    ctx.drawImage(deskBandSnap, x0, 0, x1 - x0, Math.ceil(bandH), x0, bandTop, x1 - x0, Math.ceil(bandH));
+    ctx.restore();
+    return;
+  }
+  // fallback paint (no snapshot yet — the first frame of a scene)
+  const deskFoot = H * 0.80;
+  const fg = ctx.createLinearGradient(0, deskFoot, 0, H);
+  fg.addColorStop(0, '#191320');
+  fg.addColorStop(0.5, '#150F1B');
+  fg.addColorStop(1, '#110C16');
+  ctx.fillStyle = fg;
+  ctx.fillRect(x0, deskFoot, x1 - x0, H - deskFoot);
+  // the top surface — OPAQUE, pre-composited over the navy wall: the
+  // patch paints OVER the figure's legs, so any transparency would let
+  // them bleed through the plane (the backdrop's 0.9 alpha reads
+  // identically once composited, so the seam is invisible).
+  const g = ctx.createLinearGradient(0, deskTop, 0, deskFoot);
+  g.addColorStop(0, '#443226');
+  g.addColorStop(0.4, '#362B21');
+  g.addColorStop(1, '#221B17');
+  ctx.fillStyle = g;
+  ctx.fillRect(x0, deskTop, x1 - x0, deskFoot - deskTop);
+  // the lamp sheen — BOTH pools, continuous with the backdrop's grain
+  // (a patch that misses the pool its region sits in reads as a dark band)
+  const sheenT = 0.5 + 0.5 * Math.sin(t / 9000);
+  glowPool(ctx, W * 0.26, deskTop + (deskFoot - deskTop) * 0.38, W * 0.26, PALETTE.key, 0.20 + 0.06 * sheenT);
+  glowPool(ctx, W * 0.72, deskTop + (deskFoot - deskTop) * 0.52, W * 0.19, PALETTE.key, 0.13 + 0.04 * (1 - sheenT));
+  // the contact shadow band — where the figure's body meets the edge
+  const cs = ctx.createLinearGradient(0, deskTop, 0, deskTop + 34);
+  cs.addColorStop(0, rgba('#05030A', 0.34));
+  cs.addColorStop(1, rgba('#05030A', 0));
+  ctx.fillStyle = cs;
+  ctx.fillRect(x0, deskTop, x1 - x0, 34);
+  // the gold hairline edge — solid over the legs: the edge is IN FRONT
+  // of the figure by definition (P0.6)
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.95);
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(x0, deskTop);
+  ctx.lineTo(x1, deskTop);
+  ctx.stroke();
+  // the edge's lamp glint
+  ctx.strokeStyle = rgba('#F2D99A', 0.65);
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x0, deskTop);
+  ctx.lineTo(Math.min(x1, W * 0.40), deskTop);
+  ctx.stroke();
+  // the desk's front edge hairline
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x0, deskFoot);
+  ctx.lineTo(x1, deskFoot);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function valuePlaneFor(chapterIdx: number): ValuePlane {
   return chapterIdx % 3 === 0 ? 'room' : chapterIdx % 3 === 1 ? 'desk' : 'card';
 }
