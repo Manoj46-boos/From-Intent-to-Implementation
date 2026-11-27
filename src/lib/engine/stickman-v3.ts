@@ -31,11 +31,17 @@ export const RIG = {
   unitW: 110,        // widest gesture envelope
   spineLen: 64,      // pelvis → neck base
   neckLen: 11,
-  headRX: 14.5, headRY: 17.5,
-  shoulderX: 23,     // half shoulder width
+  // (B5 FIX) the adult tailored ratio. The old 14.5×17.5 head on a 23px
+  // shoulder line made the skull two-thirds of the shoulder span — a
+  // puppet on a stick. Premium figures carry the head at ~half the
+  // shoulder span with a V-taper: 12.6×15.4 on 25.5.
+  headRX: 12.6, headRY: 15.4,
+  shoulderX: 25.5,   // half shoulder width (B5: the V-taper)
   hipX: 12,          // half hip width
   upperArm: 45, lowerArm: 41,
-  handR: 6.4,
+  // (B2 FIX) the hand hangs off the WRIST, not an independent radius:
+  // 3.8 keeps the palm at ~1.7× the wrist width at every staged rig.
+  handR: 3.8,
   upperLeg: 50, lowerLeg: 46,
   footLen: 11,
 };
@@ -316,16 +322,15 @@ function drawHand(
   variant: FigureVariant = 'principal'
 ): void {
   const spec = VARIANTS[variant];
-  // (A3) the hand has a FLOOR in absolute pixels. The gesture glyphs were
-  // designed at rig 3.1 — below rig ~2.4 the point wedge collapsed to a
-  // ~6px smudge and the one moment of character-touches-data went
-  // illegible at YouTube scale. Constant visual weight: the hand keeps
-  // its read at every rig the film stages.
-  // (U13) the compensation curve — handScale = clamp(2.4/rig, 1, 1.7):
-  // mitts stay legible at the data rigs, topping out at 1.7× so the hand
-  // never dwarfs the forearm
-  const handScale = clamp(2.4 / scale, 1, 1.7);
-  const r = Math.max(RIG.handR * scale * handScale, near ? 14.5 : 12);
+  // (B2 FIX) THE HAND, REBUILT OFF THE WRIST. The old floor (14.5/12px)
+  // plus the 2.4/rig compensation ballooned the mitt to ~2× the wrist
+  // width at the data rigs — a gold balloon on the end of a broken pipe,
+  // with the point wedge a giant triangle. The compensation now tops at
+  // 1.1, the palm is a 1.7×-wrist oval, and every glyph carries a real
+  // finger mass plus a thumb: the hand reads as a HAND at YouTube scale,
+  // at every rig the film stages.
+  const handScale = clamp(2.2 / scale, 1, 1.1);
+  const r = Math.max(RIG.handR * scale * handScale, near ? 8.2 : 7);
   const far = !near;
   const palmTop = far ? spec.farHand : spec.gild.top;
   const palmBot = far ? hexMix(spec.farHand, '#0E1830', 0.5) : spec.gild.bot;
@@ -333,28 +338,32 @@ function drawHand(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angleDeg * D2R);
-  // the ink under-shadow
+  // the ink under-shadow — tight, hugging the new palm
   ctx.fillStyle = rgba(PALETTE.shadow, 0.45);
   ctx.beginPath();
-  ctx.ellipse(1.6, 2.2, r * 1.12, r * 0.94, 0, 0, Math.PI * 2);
+  ctx.ellipse(1.4, 2, r * 1.06, r * 0.88, 0, 0, Math.PI * 2);
   ctx.fill();
-  // the palm ellipse — shape one of the mitt
+  // the palm — an oval, wider than tall, not a coin
   const g = ctx.createLinearGradient(0, -r, 0, r);
   g.addColorStop(0, palmTop);
   g.addColorStop(1, palmBot);
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, r, r * 0.82, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const palmFill = (): void => {
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(r * 0.04, r * 0.12, r, r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
   // the palm's knuckle relief — one facet so the mass isn't a flat coin
-  ctx.strokeStyle = edge;
-  ctx.lineWidth = r * 0.22;
-  ctx.beginPath();
-  ctx.arc(-r * 0.14, -r * 0.18, r * 0.5, Math.PI * (near ? 0.75 : 1.25), Math.PI * (near ? 1.45 : 1.95));
-  ctx.stroke();
-  // the finger wedge — shape two, a tapered triangle, not a noodle stroke
+  const knuckleRelief = (): void => {
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = r * 0.2;
+    ctx.beginPath();
+    ctx.arc(-r * 0.14, -r * 0.12, r * 0.5, Math.PI * (near ? 0.75 : 1.25), Math.PI * (near ? 1.45 : 1.95));
+    ctx.stroke();
+  };
+  // the finger wedge — a tapered finger, not a noodle, not a triangle
   const wedge = (bx: number, by: number, tx: number, ty: number, halfW: number): void => {
-    halfW = Math.max(halfW, 4.2);   // (A3) the finger never thins to a hair
+    halfW = Math.max(halfW, 2.6);   // (A3) the finger never thins to a hair
     const dx = tx - bx;
     const dy = ty - by;
     const l = Math.max(1, Math.hypot(dx, dy));
@@ -370,26 +379,86 @@ function drawHand(
     // (U13) the ink edge — a dark outline that keeps the wedge's silhouette
     // readable wherever it crosses an ivory document
     ctx.strokeStyle = far ? rgba('#060B14', 0.85) : rgba('#141F36', 0.9);
-    ctx.lineWidth = Math.max(1.1, r * 0.13);
+    ctx.lineWidth = Math.max(1, r * 0.14);
     ctx.stroke();
   };
-  if (glyph === 'point') {
-    wedge(-r * 0.05, -r * 0.3, r * 0.08, -r * 1.9, r * 0.42);   // (U13) the point wedge thickened ~40% (0.30 → 0.42)
-  } else if (glyph === 'pinch') {
-    wedge(-r * 0.16, -r * 0.2, r * 0.22, -r * 1.3, r * 0.26);
-    wedge(r * 0.20, -r * 0.15, r * 0.24, -r * 1.28, r * 0.21);
-  } else if (glyph === 'count1' || glyph === 'count2' || glyph === 'count3') {
-    const n = glyph === 'count1' ? 1 : glyph === 'count2' ? 2 : 3;
-    for (let i = 0; i < n; i++) {
-      const fx = -r * 0.32 + i * r * 0.44;
-      wedge(fx, -r * 0.34, fx + r * 0.02, -r * 1.42, r * 0.20);
-    }
-  } else if (glyph === 'fist') {
-    ctx.strokeStyle = far ? rgba('#0A1220', 0.9) : rgba('#6E541B', 0.9);
-    ctx.lineWidth = r * 0.16;
+  // the thumb — the second shape that kills the balloon read (B2); its
+  // tip clears the palm's edge so it reads as a thumb, not a bump
+  const thumb = (): void => {
+    wedge(r * 0.42, r * 0.3, r * 1.04, -r * 0.3, r * 0.2);
+  };
+  // (B2 refinement) THE FINGER MASS — at data rigs the hand is ~20px;
+  // individual outlined fingers collapse into claw spikes there. The
+  // elite construction: fingers are ONE rounded block emerging from
+  // under the palm, notched to suggest the separation, with individual
+  // index fingers reserved for point/count1 where a single finger
+  // carries the gesture.
+  const fingerMass = (notches: number, tipScale = 1): void => {
+    const fmL = -r * 0.52;
+    const fmR = r * 0.46;
+    const fmTip = -r * 1.3 * tipScale;
+    const fmBase = -r * 0.2;
+    const rr = r * 0.18;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.55, Math.PI * 0.15, Math.PI * 0.95);
+    ctx.moveTo(fmL, fmBase);
+    ctx.lineTo(fmL, fmTip + rr);
+    ctx.quadraticCurveTo(fmL, fmTip, fmL + rr, fmTip);
+    ctx.lineTo(fmR - rr, fmTip);
+    ctx.quadraticCurveTo(fmR, fmTip, fmR, fmTip + rr);
+    ctx.lineTo(fmR, fmBase);
+    ctx.closePath();
+    ctx.fillStyle = palmTop;
+    ctx.fill();
+    ctx.strokeStyle = far ? rgba('#060B14', 0.85) : rgba('#141F36', 0.9);
+    ctx.lineWidth = Math.max(1, r * 0.13);
     ctx.stroke();
+    // the separation notches
+    ctx.strokeStyle = rgba('#141F36', 0.62);
+    ctx.lineWidth = Math.max(1, r * 0.1);
+    for (let i = 1; i <= notches; i++) {
+      const nx = fmL + ((fmR - fmL) * i) / (notches + 1);
+      ctx.beginPath();
+      ctx.moveTo(nx, fmTip + r * 0.12);
+      ctx.lineTo(nx, fmTip + r * 0.5);
+      ctx.stroke();
+    }
+  };
+  if (glyph === 'point') {
+    wedge(-r * 0.04, -r * 0.42, r * 0.06, -r * 1.9, r * 0.26);   // the index — a finger, not a fan
+    thumb();
+    palmFill();
+    knuckleRelief();
+  } else if (glyph === 'palm') {
+    // the open hand: the finger mass, not claws (B2)
+    thumb();
+    fingerMass(2);
+    palmFill();
+    knuckleRelief();
+  } else if (glyph === 'pinch') {
+    wedge(-r * 0.14, -r * 0.3, r * 0.24, -r * 1.3, r * 0.24);
+    thumb();
+    palmFill();
+    knuckleRelief();
+  } else if (glyph === 'count1' || glyph === 'count2' || glyph === 'count3') {
+    if (glyph === 'count1') {
+      wedge(-r * 0.06, -r * 0.36, r * 0.0, -r * 1.44, r * 0.24);
+    } else {
+      const n = glyph === 'count2' ? 2 : 3;
+      thumb();
+      fingerMass(n - 1, glyph === 'count3' ? 1.06 : 1);
+    }
+    palmFill();
+    knuckleRelief();
+  } else {
+    palmFill();
+    knuckleRelief();
+    if (glyph === 'fist') {
+      ctx.strokeStyle = far ? rgba('#0A1220', 0.9) : rgba('#6E541B', 0.9);
+      ctx.lineWidth = r * 0.16;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.55, Math.PI * 0.15, Math.PI * 0.95);
+      ctx.stroke();
+    }
   }
   // the far hand's faint rim — enough to read the form in the dark
   if (far) {
@@ -402,13 +471,13 @@ function drawHand(
   // the watch — the near wrist only, the estate's hardware
   if (near) {
     ctx.strokeStyle = spec.gild.top;
-    ctx.lineWidth = r * 0.34;
+    ctx.lineWidth = r * 0.3;
     ctx.beginPath();
-    ctx.arc(0, r * 1.32, r * 0.74, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.arc(0, r * 1.16, r * 0.68, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
     ctx.fillStyle = spec.gild.rim;
     ctx.beginPath();
-    ctx.arc(0, r * 1.1, r * 0.26, 0, Math.PI * 2);
+    ctx.arc(0, r * 0.98, r * 0.22, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -422,19 +491,26 @@ function drawHand(
  * the Heir's fuller crest. Almond eyes with a hard lid line keep the
  * figure awake; the brow travel is doubled so the expression register
  * survives rig scale 3.1.
+ * (B5/B9) the head runs TWO frames: the SKULL (skullScale — the damped
+ * share of the face LOD floor) and the FEATURES (faceScale — full). The
+ * skull stays adult while the glasses and eyes keep their weight.
  */
 function drawHead(
   ctx: CanvasRenderingContext2D,
   cx: number, cy: number, scale: number,
   pose: Pose, t: number,
-  opts: { talk: number; viseme: string; faceScale: number; variant?: string;
+  opts: { talk: number; viseme: string; faceScale: number; skullScale?: number; variant?: string;
           lookDeg?: number; lookDX?: number; lookDY?: number; faceDir?: number;
           sway?: number }
 ): void {
   const variant = (opts.variant ?? 'principal') as FigureVariant;
   const spec = VARIANTS[variant];
-  const rx = RIG.headRX * scale * opts.faceScale;
-  const ry = RIG.headRY * scale * opts.faceScale;
+  // (B5 FIX) the skull frame — the damped scale; the feature frame rides
+  // on top of it so the face keeps its identity without the bobble
+  const skullK = opts.skullScale ?? 1;
+  const rx = RIG.headRX * scale * skullK;
+  const ry = RIG.headRY * scale * skullK;
+  const featureK = Math.max(1, (opts.faceScale ?? 1) / skullK);
   ctx.save();
   ctx.translate(cx, cy);
   // the face mirrors toward whoever the figure is engaging (3.1: real
@@ -445,22 +521,33 @@ function drawHead(
   // the change that makes every interaction motif feel alive.
   ctx.rotate((pose.headTilt * 0.6 + (opts.lookDeg ?? 0)) * D2R);
 
-  // (U11a) the neck wedge — a trapezoid from the jaw down INTO the
-  // collar, replacing the old ellipse: the 16–20px paper-doll gap
-  // between the jaw and the coat is closed at every rig and face scale
-  ctx.fillStyle = rgba('#1B2A44', 0.94);
+  // (B9 FIX) THE NECK — the head must FLOAT on a visible throat, not sit
+  // on the collar like a pin. A skin-toned cylinder drops from the jaw
+  // into the shirt, the jaw casts its shadow across it (the single
+  // strongest head/torso separation cue in portrait work), and the shirt
+  // collar closes the base before the coat takes over.
+  const neckGrad = ctx.createLinearGradient(0, ry * 0.5, 0, ry * 2);
+  neckGrad.addColorStop(0, '#E2D3B2');   // in the jaw's shadow
+  neckGrad.addColorStop(0.55, '#EFE3C8');
+  neckGrad.addColorStop(1, '#D9CBA8');
+  ctx.fillStyle = neckGrad;
   ctx.beginPath();
-  ctx.moveTo(-rx * 0.30, ry * 0.55);
-  ctx.lineTo(rx * 0.30, ry * 0.55);
-  ctx.lineTo(rx * 0.50, ry * 1.72);
-  ctx.lineTo(-rx * 0.50, ry * 1.72);
+  ctx.moveTo(-rx * 0.26, ry * 0.5);
+  ctx.lineTo(rx * 0.26, ry * 0.5);
+  ctx.lineTo(rx * 0.4, ry * 2);
+  ctx.lineTo(-rx * 0.4, ry * 2);
   ctx.closePath();
   ctx.fill();
-  // the neck's lamp-side rim — the same material story as the limbs
-  ctx.strokeStyle = rgba(spec.gild.rim, 0.24);
-  ctx.lineWidth = Math.max(1, rx * 0.06);
+  // the jaw's cast shadow — the separation the old figure never had
+  ctx.fillStyle = rgba('#141F36', 0.4);
   ctx.beginPath();
-  ctx.arc(0, ry * 0.88, rx * 0.46, Math.PI * 0.7, Math.PI * 1.15);
+  ctx.ellipse(0, ry * 0.64, rx * 0.3, ry * 0.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // the throat's lamp-side rim — the material story
+  ctx.strokeStyle = rgba(spec.gild.rim, 0.22);
+  ctx.lineWidth = Math.max(1, rx * 0.05);
+  ctx.beginPath();
+  ctx.arc(0, ry * 0.84, rx * 0.34, Math.PI * 0.75, Math.PI * 1.2);
   ctx.stroke();
 
   // the head disc — warm ivory with lamp shading
@@ -473,16 +560,19 @@ function drawHead(
   ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
   // the key-side rim — the variant's metal
+  // (B3 FIX) the old rim ran brow→jaw at rx·0.1 width: a full-height
+  // wire down the cheek. The rim is a CREST now — a short arc over the
+  // skull's crown line, at half the old weight.
   ctx.strokeStyle = spec.headRim;
-  ctx.lineWidth = Math.max(1.4, rx * 0.1);
+  ctx.lineWidth = Math.max(1.2, rx * 0.06);
   ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, Math.PI * 0.62, Math.PI * 1.52);
+  ctx.ellipse(0, 0, rx, ry, 0, Math.PI * 0.78, Math.PI * 1.3);
   ctx.stroke();
-  // the ink counter-rim
+  // the ink counter-rim — likewise shortened (B3)
   ctx.strokeStyle = rgba('#1B2A44', 0.6);
-  ctx.lineWidth = Math.max(1.2, rx * 0.08);
+  ctx.lineWidth = Math.max(1.0, rx * 0.05);
   ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, Math.PI * 1.62, Math.PI * 2.4);
+  ctx.ellipse(0, 0, rx, ry, 0, Math.PI * 1.86, Math.PI * 2.32);
   ctx.stroke();
 
   // ── the silhouette hook (B10 / B5) — the brand mark that survives 320px
@@ -604,7 +694,7 @@ function drawHead(
   const eyeOpen = 1 - clamp01(blink);
   // brows (B9: the travel range is doubled — expression must survive scale)
   ctx.strokeStyle = ink;
-  ctx.lineWidth = Math.max(1.9, rx * (spec.face.browHeavy ? 0.17 : 0.13));
+  ctx.lineWidth = Math.max(1.9, rx * (spec.face.browHeavy ? 0.17 : 0.13) * featureK);
   ctx.lineCap = 'round';
   const browY = eyeY - ry * 0.34 + pose.browRaise * ry * 0.28;
   const bA = pose.browAngle * D2R;
@@ -615,9 +705,11 @@ function drawHead(
   ctx.quadraticCurveTo(eyeGap, browY - ry * 0.09, eyeGap + rx * 0.24, browY + ry * 0.03 - Math.sin(bA) * rx * 0.14);
   ctx.stroke();
   // the eyes (B9) — almond shapes with a hard lid line: awake, not asleep
+  // (B5) the almonds ride the FEATURE frame — the identity survives the
+  // damped skull
   const almond = (ex: number, open: number, wScale: number): void => {
-    const ew = rx * 0.20 * wScale;
-    const eh = ry * 0.16 * open;
+    const ew = rx * 0.2 * featureK * wScale;
+    const eh = ry * 0.16 * featureK * open;
     if (eh < ry * 0.012) return;
     ctx.beginPath();
     ctx.moveTo(ex - ew, eyeY);
@@ -629,11 +721,11 @@ function drawHead(
     // the pupil — shifted toward the look-at target (the eye leads the head)
     ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.arc(ex + rx * 0.03 + (opts.lookDX ?? 0) * rx * 0.12, eyeY + eh * 0.12 + (opts.lookDY ?? 0) * ry * 0.10, Math.max(2.1, rx * 0.078), 0, Math.PI * 2);
+    ctx.arc(ex + rx * 0.03 + (opts.lookDX ?? 0) * rx * 0.12, eyeY + eh * 0.12 + (opts.lookDY ?? 0) * ry * 0.1, Math.max(2.1, rx * 0.078 * featureK), 0, Math.PI * 2);
     ctx.fill();
     // the hard upper lid
     ctx.strokeStyle = ink;
-    ctx.lineWidth = Math.max(2.0, rx * 0.11);
+    ctx.lineWidth = Math.max(2.0, rx * 0.11 * featureK);
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(ex - ew, eyeY);
@@ -661,29 +753,36 @@ function drawHead(
   }
   // the round glasses — the Principal's thumbnail signature (B10)
   if (spec.face.glasses) {
+    const lensR = rx * 0.32 * featureK;
     ctx.strokeStyle = rgba('#101A30', 0.88);
-    ctx.lineWidth = Math.max(1.8, rx * 0.09);
+    ctx.lineWidth = Math.max(1.8, rx * 0.09 * featureK);
     ctx.beginPath();
-    ctx.arc(-eyeGap, eyeY, rx * 0.32, 0, Math.PI * 2);
+    ctx.arc(-eyeGap, eyeY, lensR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(eyeGap, eyeY, rx * 0.32, 0, Math.PI * 2);
+    ctx.arc(eyeGap, eyeY, lensR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(-eyeGap + rx * 0.32, eyeY - rx * 0.04);
-    ctx.quadraticCurveTo(0, eyeY - rx * 0.14, eyeGap - rx * 0.32, eyeY - rx * 0.04);
+    ctx.moveTo(-eyeGap + lensR, eyeY - rx * 0.04);
+    ctx.quadraticCurveTo(0, eyeY - rx * 0.14, eyeGap - lensR, eyeY - rx * 0.04);
     ctx.stroke();
+    // (B3 FIX) THE TEMPLES — short arms from the lens to the EAR, angled
+    // down to the ear line and half the old weight. The old strokes ran
+    // to ±0.94rx at eye height and, stacked over the two full-height rim
+    // arcs and the hair edge, read as headphone wires running past the
+    // jaw. They now land ON the ear hints like real spectacles.
+    ctx.lineWidth = Math.max(1.5, rx * 0.055);
     ctx.beginPath();
-    ctx.moveTo(-eyeGap - rx * 0.32, eyeY);
-    ctx.lineTo(-rx * 0.94, eyeY - ry * 0.1);
-    ctx.moveTo(eyeGap + rx * 0.32, eyeY);
-    ctx.lineTo(rx * 0.94, eyeY - ry * 0.1);
+    ctx.moveTo(-eyeGap - lensR * 0.92, eyeY - ry * 0.02);
+    ctx.lineTo(-rx * 0.82, ry * 0.1);
+    ctx.moveTo(eyeGap + lensR * 0.92, eyeY - ry * 0.02);
+    ctx.lineTo(rx * 0.82, ry * 0.1);
     ctx.stroke();
     // the lens glint — the lamp in the glass
     ctx.strokeStyle = rgba('#F8F1E0', 0.5);
     ctx.lineWidth = Math.max(1, rx * 0.05);
     ctx.beginPath();
-    ctx.arc(-eyeGap, eyeY, rx * 0.24, Math.PI * 1.05, Math.PI * 1.45);
+    ctx.arc(-eyeGap, eyeY, lensR * 0.72, Math.PI * 1.05, Math.PI * 1.45);
     ctx.stroke();
   }
   // the nose hint
@@ -707,28 +806,47 @@ function drawHead(
     ctx.stroke();
   } else {
     const open = clamp01(talk);
-    const wide = v === 'A' || v === 'E' ? 1.25 : v === 'B' ? 0.55 : 0.95;
-    const tall = v === 'A' ? 1.15 : v === 'B' ? 0.35 : v === 'C' ? 0.8 : v === 'D' ? 0.6 : 0.9;
+    // (B4 FIX) THE MOUTH SPEAKS, IT DOES NOT GASP. The old 1.25×1.15
+    // viseme spread on a 0.92 envelope with a 0.85-alpha ink fill made
+    // every spoken line a large black oval dominating the lower face.
+    // Speech reads on the MOTION, not the area: the oval is a third of
+    // the old size, the fill sits at 0.5 alpha, the viseme spread is a
+    // whisper of the old range.
+    const wide = v === 'A' || v === 'E' ? 1.04 : v === 'B' ? 0.6 : 0.86;
+    const tall = v === 'A' ? 0.72 : v === 'B' ? 0.4 : v === 'C' ? 0.55 : v === 'D' ? 0.5 : 0.62;
     ctx.beginPath();
-    ctx.ellipse(rx * 0.05, mouthY + open * ry * 0.05, rx * 0.16 * wide, ry * 0.13 * tall * open, 0, 0, Math.PI * 2);
-    ctx.fillStyle = rgba('#2A1E28', 0.85);
+    ctx.ellipse(rx * 0.05, mouthY + open * ry * 0.03, rx * 0.125 * wide, ry * 0.085 * tall * open, 0, 0, Math.PI * 2);
+    ctx.fillStyle = rgba('#2A1E28', 0.5);
     ctx.fill();
     ctx.stroke();
   }
-  // the ear hint
+  // the ears — small hints BOTH sides; the temple arms land on them (B3)
   ctx.strokeStyle = rgba('#101A30', 0.4);
   ctx.lineWidth = Math.max(1, rx * 0.06);
   ctx.beginPath();
-  ctx.arc(-rx * 0.96, ry * 0.06, rx * 0.16, Math.PI * 0.4, Math.PI * 1.4);
+  ctx.arc(-rx * 0.86, ry * 0.1, rx * 0.13, Math.PI * 0.5, Math.PI * 1.5);
   ctx.stroke();
-  // the lapel — the collar V under the chin (the variant's hardware)
-  ctx.strokeStyle = spec.lapel;
-  ctx.lineWidth = Math.max(1.6, rx * 0.1);
   ctx.beginPath();
-  ctx.moveTo(-rx * 0.34, ry * 1.02);
-  ctx.lineTo(-rx * 0.04, ry * 1.4);
-  ctx.moveTo(rx * 0.34, ry * 1.02);
-  ctx.lineTo(rx * 0.06, ry * 1.4);
+  ctx.arc(rx * 0.86, ry * 0.1, rx * 0.13, Math.PI * 1.7, Math.PI * 2.5);
+  ctx.stroke();
+  // (B9 FIX) THE SHIRT COLLAR — an ivory chevron closing over the throat
+  // base with the variant's metal edge: the neck enters the coat
+  // visibly, the pin-head read is gone. Shallow by design — it reads as
+  // the shirt's collar band, not a bib.
+  ctx.fillStyle = '#F3EADA';
+  ctx.beginPath();
+  ctx.moveTo(-rx * 0.34, ry * 1.84);
+  ctx.lineTo(0, ry * 2.04);
+  ctx.lineTo(rx * 0.34, ry * 1.84);
+  ctx.quadraticCurveTo(0, ry * 1.96, -rx * 0.34, ry * 1.84);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = rgba(spec.gild.rim, 0.32);
+  ctx.lineWidth = Math.max(1, rx * 0.05);
+  ctx.beginPath();
+  ctx.moveTo(-rx * 0.34, ry * 1.84);
+  ctx.lineTo(0, ry * 2.04);
+  ctx.lineTo(rx * 0.34, ry * 1.84);
   ctx.stroke();
   ctx.restore();
 }
@@ -1043,12 +1161,21 @@ export function drawStickmanV3(
   // a constant visual weight across the film's rig range (the classic
   // small-figure proportion trick), with its center lifted so the jaw
   // stays on the collar line.
-  // (U14) the FACE FLOOR: faceScale = max(faceScale, 1.25) whenever the
-  // rig sits below 2.4 — the glasses, brows and eyes survive every data
-  // scene, no exceptions.
+  // (B5 FIX) the LOD floor is a WHISPER of the old boost — the old
+  // 1.25–1.42 inflation was the bobblehead's accomplice: the skull
+  // itself blew up exactly where the film stages him most. The floor
+  // now protects the FEATURES only; the SKULL takes a damped 40% share
+  // (skullScale), so the head reads adult at every rig while the
+  // glasses and eyes keep their weight.
   const faceTotal = (o.faceScale ?? 1)
-    * (scale < 2.4 ? Math.max(1.25, Math.min(1.42, 2.3 / scale)) : 1);
-  const headY = neckY - (RIG.neckLen + RIG.headRY * 0.85 * faceTotal) * scale;
+    * (scale < 2.4 ? Math.max(1.1, Math.min(1.22, 2.1 / scale)) : 1);
+  const skullScale = 1 + (faceTotal - 1) * 0.4;
+  // (B9 FIX) the head hangs on a VISIBLE NECK: the jaw underside is
+  // pinned 7px·scale above the collar line at every rig and face scale —
+  // the throat, its cast shadow and the shirt collar live in that band.
+  // The old center-off-(neckLen + 0.85·head) formula let the inflated
+  // face sink INTO the collar: the pin-head read.
+  const headY = neckY - (2.6 + 7.0 + RIG.headRY * skullScale * 0.96) * scale;
 
   const armSolve = (
     sx: number, sy: number, upperDeg: number, elbowDeg: number
@@ -1073,7 +1200,16 @@ export function drawStickmanV3(
   if (contactTarget) {
     interactionLedger.contact += o.contact ? 1 : 0;
     interactionLedger.pointAt += o.contact ? 0 : 1;
-    const j = solveIK(nearShoulder, nearShoulderY, contactTarget.x, contactTarget.y, RIG.upperArm * scale, RIG.lowerArm * scale, (o.contact?.bend ?? o.pointAt?.bend ?? 1) * flipS);
+    // (B1 FIX — THE NATURAL ELBOW) the old bendSign = bend × flipS let
+    // scene hints park the elbow on EITHER side of the reach; half the
+    // film held a crane arm — elbow above the hand, forearm angling
+    // back down, a pose no human arm can hold (frames 03, 07, 08, 09,
+    // 12, 14, 18, 26, 39, 43). The arm has ONE bend law: the elbow
+    // rides the DOWN side of the shoulder→hand line for a forward
+    // reach, mirrored when the figure is flipped — the forearm always
+    // RISES toward the hand. Scene bend hints are no longer trusted
+    // for the side.
+    const j = solveIK(nearShoulder, nearShoulderY, contactTarget.x, contactTarget.y, RIG.upperArm * scale, RIG.lowerArm * scale, -flipS);
     nearArm = {
       ex: j.jx, ey: j.jy,
       hx: contactTarget.x, hy: contactTarget.y,
@@ -1176,22 +1312,35 @@ export function drawStickmanV3(
   ctx.quadraticCurveTo(pelvisX + 15 * scale * bulk + hemSwayX * 0.5, torsoMidY, pelvisX + hemW + hemLagFull * 0.7, hemY);
   ctx.closePath();
   ctx.fill();
-  // (U11c) the deltoid caps — one material-matched round per shoulder
-  // point with a lamp-side rim sliver: the arm socket the straight top
-  // never had
-  const capR = 4.6 * scale;
-  ctx.fillStyle = spec.coat[1];
+  // (U11c) the deltoid caps — one material-matched round per shoulder.
+  // (B8 FIX) THE CAP IS THE SLEEVE HEAD: anchored ON the shoulder point,
+  // biased INTO the coat (up-spine), sized to swallow the arm root. The
+  // old −0.6/+0.8·scale offset let the disc drift off the coat edge and
+  // read as a dark ball floating beside the shoulder (frame 13 crop).
+  // A coat-tone gradient seats it in the garment; the lamp rim rides
+  // the top like before.
+  const capR = 5.2 * scale * (0.9 + 0.1 * bulk);
+  const capLX = shoulderLX + 0.6 * scale;
+  const capLY = shoulderLY - 0.4 * scale;
+  const capRX = shoulderRX - 0.6 * scale;
+  const capRY2 = shoulderRY - 0.4 * scale;
+  const capGrad = ctx.createLinearGradient(0, capLY - capR, 0, capLY + capR);
+  capGrad.addColorStop(0, spec.coat[1]);
+  capGrad.addColorStop(1, spec.coat[0]);
+  ctx.fillStyle = capGrad;
   ctx.beginPath();
-  ctx.arc(shoulderLX - 0.6 * scale, shoulderLY + 0.8 * scale, capR, 0, Math.PI * 2);
-  ctx.arc(shoulderRX + 0.6 * scale, shoulderRY + 0.8 * scale, capR, 0, Math.PI * 2);
+  ctx.arc(capLX, capLY, capR, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = rgba(spec.gild.rim, 0.30);
+  ctx.beginPath();
+  ctx.arc(capRX, capRY2, capR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = rgba(spec.gild.rim, 0.3);
   ctx.lineWidth = Math.max(1, capR * 0.16);
   ctx.beginPath();
-  ctx.arc(shoulderLX - 0.6 * scale, shoulderLY + 0.8 * scale, capR * 0.66, Math.PI * 1.05, Math.PI * 1.55);
+  ctx.arc(capLX, capLY, capR * 0.66, Math.PI * 1.05, Math.PI * 1.55);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(shoulderRX + 0.6 * scale, shoulderRY + 0.8 * scale, capR * 0.66, Math.PI * 1.05, Math.PI * 1.55);
+  ctx.arc(capRX, capRY2, capR * 0.66, Math.PI * 1.05, Math.PI * 1.55);
   ctx.stroke();
   // the coat's rim light — the lamp side, in the variant's metal
   ctx.strokeStyle = spec.coatRim;
@@ -1219,23 +1368,96 @@ export function drawStickmanV3(
     ctx.closePath();
     ctx.fill();
   }
-  // the lapel V — the variant's hairline on the chest
+  // (B7 FIX) THE LAPELS ARE A TAILORED V, not two parallel stripes that
+  // stop mid-torso. Both sides sweep from the shoulder with the roll's
+  // outward bow and MEET at the button stance; a notch breaks each side
+  // a third of the way down; a low-alpha inner line carries the roll;
+  // and the coat's closure seam finishes the front below the V — the
+  // chest reads as a buttoned jacket, not an unbuttoned sack with two
+  // random gold strips.
+  const stanceY = pelvisY - 24 * scale;
+  const stanceX = 2.4 * scale;
+  const lapelRX0 = shoulderRX - 7 * scale;
+  const lapelRY0 = shoulderRY + 6 * scale;
+  const lapelLX0 = shoulderLX + 7 * scale;
+  const lapelLY0 = shoulderLY + 6 * scale;
   ctx.strokeStyle = spec.lapel;
   ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(shoulderLX + 7 * scale, shoulderLY + 6 * scale);
-  ctx.lineTo(pelvisX - 2 * scale, pelvisY - 10 * scale);
-  ctx.moveTo(shoulderRX - 7 * scale, shoulderRY + 6 * scale);
-  ctx.lineTo(pelvisX + 2 * scale, pelvisY - 10 * scale);
+  ctx.moveTo(lapelRX0, lapelRY0);
+  ctx.quadraticCurveTo(pelvisX + 10.5 * scale, pelvisY - 30 * scale, pelvisX + stanceX, stanceY);
+  ctx.moveTo(lapelLX0, lapelLY0);
+  ctx.quadraticCurveTo(pelvisX - 10.5 * scale, pelvisY - 30 * scale, pelvisX - stanceX, stanceY);
   ctx.stroke();
-  // the pocket square — one small mark, the signature detail, now with
-  // its own flutter (B7): it lifts and tilts on the accent and the sway
-  // (U16) + the micro-settle rides the same accent clock
+  // the notch — the tailored break a third down each side
+  {
+    const nX = mix(lapelRX0, pelvisX + stanceX, 0.38);
+    const nY = mix(lapelRY0, stanceY, 0.38);
+    const fX = mix(lapelLX0, pelvisX - stanceX, 0.38);
+    const fY = mix(lapelLY0, stanceY, 0.38);
+    ctx.lineWidth = Math.max(1.0, 1.4 * scale);
+    ctx.beginPath();
+    ctx.moveTo(nX + 2.2 * scale, nY + 1.2 * scale);
+    ctx.lineTo(nX - 1.4 * scale, nY + 3.0 * scale);
+    ctx.moveTo(fX - 2.2 * scale, fY + 1.2 * scale);
+    ctx.lineTo(fX + 1.4 * scale, fY + 3.0 * scale);
+    ctx.stroke();
+  }
+  // the lapel roll — the low-alpha inner line, one coat-width inside
   ctx.save();
-  ctx.translate(pelvisX - 11 * scale + 4.25 * scale, pelvisY - 14 * scale + 5.5 * scale);
+  ctx.globalAlpha *= 0.42;
+  ctx.lineWidth = Math.max(1.0, 1.5 * scale);
+  ctx.beginPath();
+  ctx.moveTo(lapelRX0 - 2.6 * scale, lapelRY0 + 1.2 * scale);
+  ctx.quadraticCurveTo(pelvisX + 8.2 * scale, pelvisY - 28 * scale, pelvisX + stanceX * 0.7, stanceY + 1.6 * scale);
+  ctx.moveTo(lapelLX0 + 2.6 * scale, lapelLY0 + 1.2 * scale);
+  ctx.quadraticCurveTo(pelvisX - 8.2 * scale, pelvisY - 28 * scale, pelvisX - stanceX * 0.7, stanceY + 1.6 * scale);
+  ctx.stroke();
+  ctx.restore();
+  // the closure seam — the coat's front below the button stance
+  ctx.lineWidth = Math.max(1.0, 1.5 * scale);
+  ctx.beginPath();
+  ctx.moveTo(pelvisX + stanceX, stanceY);
+  ctx.quadraticCurveTo(pelvisX + 3.4 * scale, pelvisY - 12 * scale, pelvisX + 2.6 * scale, pelvisY + 1 * scale);
+  ctx.stroke();
+  // (B6 FIX) THE POCKET SQUARE LIVES IN A BREAST POCKET. The welt is
+  // drawn FIRST — a dark slit with the variant's metal rim, seated at
+  // the chest line just under the lapel's V — and the folded square
+  // rises OUT of it with its flutter. The old square was a gold sticker
+  // glued to the sternum with no pocket geometry under it (frames 03,
+  // 13 close-ups).
+  const pocketX = pelvisX + 8.6 * scale;
+  const pocketY = pelvisY - 19 * scale;
+  // the welt slit
+  ctx.fillStyle = rgba('#0D1626', 0.92);
+  ctx.beginPath();
+  ctx.moveTo(pocketX - 4.8 * scale, pocketY);
+  ctx.lineTo(pocketX + 4.8 * scale, pocketY);
+  ctx.lineTo(pocketX + 3.9 * scale, pocketY + 2.4 * scale);
+  ctx.lineTo(pocketX - 3.9 * scale, pocketY + 2.4 * scale);
+  ctx.closePath();
+  ctx.fill();
+  // the welt's metal rim
+  ctx.strokeStyle = rgba(spec.gild.rim, 0.4);
+  ctx.lineWidth = Math.max(0.9, 1.1 * scale);
+  ctx.beginPath();
+  ctx.moveTo(pocketX - 4.8 * scale, pocketY);
+  ctx.lineTo(pocketX + 4.8 * scale, pocketY);
+  ctx.stroke();
+  // the folded square — a two-peak silk fold rising from the welt
+  ctx.save();
+  ctx.translate(pocketX, pocketY);
   ctx.rotate(hemLagFull * 0.012 + acc * 0.05 * flipS);
   ctx.fillStyle = spec.pocket;
-  ctx.fillRect(-4.25 * scale, -5.5 * scale - acc * 1.6, 8.5 * scale, 5.5 * scale);
+  ctx.beginPath();
+  ctx.moveTo(-3.6 * scale, 0.3 * scale);
+  ctx.lineTo(-1.4 * scale, -4.4 * scale - acc * 1.6);
+  ctx.lineTo(0.4 * scale, -1.1 * scale);
+  ctx.lineTo(2.1 * scale, -3.9 * scale - acc * 1.6);
+  ctx.lineTo(3.5 * scale, 0.3 * scale);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
   // ── the trouser yoke (B2): the pelvis block that joins both thighs —
   // the tailored seat. The old coat hem ended above two sticks springing
@@ -1364,7 +1586,17 @@ export function drawStickmanV3(
   }
 
   // ── the head — with the spine-and-head look-at chain (3.6) ────────────
-  const talkEnv = o.talk ?? 0;
+  // (B4 FIX) `talk` arrives as a speaking FLAG (1/0) from every scene;
+  // the mouth ran at FULL OPEN the whole sentence — a held gasp, not
+  // speech. The envelope is now the real talkAt clock: syllabic opens
+  // on word onsets, closing between them. Scenes without word times
+  // fall back to a damped constant, never 1.
+  const talkFlag = (o.talk ?? 0) > 0.02;
+  const talkEnv = talkFlag
+    ? (o.wordTimes && o.wordTimes.length
+        ? talkAt(o.beatT ?? t, o.wordTimes, o.wordTexts)
+        : 0.38)
+    : 0;
   const viseme = o.beatT !== undefined && o.wordTexts && o.wordTimes
     ? visemeAt(o.beatT, o.wordTimes, o.wordTexts)
     : 'X';
@@ -1392,12 +1624,13 @@ export function drawStickmanV3(
     talk: talkEnv,
     viseme,
     faceScale: faceTotal,
+    skullScale,
     variant,
     lookDeg, lookDX, lookDY, faceDir,
     sway: hemLagFull * 0.05 + acc * 0.5,
   });
-  bbTouch(headX - RIG.headRX * scale * faceTotal, headY - RIG.headRY * scale * faceTotal, 8);
-  bbTouch(headX + RIG.headRX * scale * faceTotal, headY + RIG.headRY * scale * faceTotal, 8);
+  bbTouch(headX - RIG.headRX * scale * skullScale, headY - RIG.headRY * scale * skullScale, 8);
+  bbTouch(headX + RIG.headRX * scale * skullScale, headY + RIG.headRY * scale * skullScale, 8);
   bbTouch(pelvisX - 28 * scale, groundY0, 6);
 
   ctx.restore();

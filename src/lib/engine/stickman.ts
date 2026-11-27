@@ -295,8 +295,11 @@ export function talkAt(t: number, wordTimes: number[], words?: string[]): number
     const dur = 110 + Math.min(240, w.length * 16);
     if (dt >= -30 && dt < dur) {
       const p = clamp01(dt / dur);
-      const env = Math.sin(Math.min(1, p * 1.35) * Math.PI) * 0.92;
-      open = Math.max(open, env * (0.72 + hash01(wt * 0.77) * 0.28));
+      // (B4 FIX) the envelope peaks at 0.58, not 0.92 — with the damped
+      // viseme spread and the 0.5-alpha fill, the mouth SPEAKS: syllabic
+      // opens and closes on the word clock, never a held gasp.
+      const env = Math.sin(Math.min(1, p * 1.35) * Math.PI) * 0.58;
+      open = Math.max(open, env * (0.78 + hash01(wt * 0.77) * 0.22));
     }
   }
   return open;
