@@ -141,12 +141,26 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
   const facesLeft = o.flip ?? side === 'right';
 
   // (U10) the reach law — beyond 1.15× arm reach the presenter walks to
-  // the object first; the pointAt only fires once he is standing in range
+  // the object first; the pointAt only fires once he is standing in range.
+  // (P3.2) THE COLUMN LAW OVERRIDES THE REROUTE — a presenter staged in
+  // his own presenter column (cx0 ≥ 0.86W on the right, ≤ 0.14W on the
+  // left) may settle DEEPER into it, but the route never walks him OUT of
+  // the column onto the data plate. From the column the rig's reach
+  // clamp + touch-height lean do the honest reach — the hand extends to
+  // full stretch toward the object, the body never covers the data.
   let cx = cx0;
   let walkPhase: number | undefined;
   let pointAt = o.pointAt;
   if (pointAt) {
     const route = reachRoute(t, cx0, groundY, rig, facesLeft, pointAt, W);
+    if (facesLeft && cx0 >= W * 0.86) route.x = Math.max(route.x, cx0);
+    if (!facesLeft && cx0 <= W * 0.14) route.x = Math.min(route.x, cx0);
+    if (Math.abs(route.x - cx0) < 20) {
+      // the route collapsed into the staged column — engage from it
+      route.x = cx0;
+      route.walkPhase = undefined;
+      route.engaged = true;
+    }
     cx = route.x;
     walkPhase = route.walkPhase;
     if (!route.engaged) pointAt = undefined;

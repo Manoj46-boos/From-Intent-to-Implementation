@@ -152,14 +152,13 @@ export function sourceDock(
   ctx.lineTo(dockX, dockY + 6);
   ctx.stroke();
   ctx.fillText(text, dockX + 14, dockY);
+  // (guard fix) the rect is measured INSIDE the saved state — the old
+  // measure ran after ctx.restore() and picked up the CALLER's ambient
+  // font (a 100px hero measure registered a 1756px citation rect across
+  // the whole desk, and the guard screamed figure-vs-content all film)
+  const dockW = Math.min(ctx.measureText(text).width + 24, W - dockX - 20);
   ctx.restore();
-  registerText(
-    'source-dock',
-    dockX,
-    dockY - 24,
-    Math.min(ctx.measureText(text).width + 24, W - dockX - 20),
-    30
-  );
+  registerText('source-dock', dockX, dockY - 24, dockW, 30);
   registerTextPair(
     'source-dock',
     onDesk ? rgba(PALETTE.ivory, 0.82) : PALETTE.inkSoft,

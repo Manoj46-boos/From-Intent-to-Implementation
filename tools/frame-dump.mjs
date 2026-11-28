@@ -10,6 +10,10 @@
  *   node tools/frame-dump.mjs --scene statCards --nth 0 --frac 0.55 --out f.png
  *   node tools/frame-dump.mjs --strip 0,3000,6000,... --out-dir evidence/
  *   node tools/frame-dump.mjs --sweep 4000 --out-dir evidence/   (full film)
+ *   node tools/frame-dump.mjs --thumb 3 --out public/thumbnail-v3.png
+ *     (P4.2) thumbnail candidates FROM THE ENGINE: the fixed figure + one
+ *      hero numeral + a three-word kicker — NO caption pill, NO chrome.
+ *      `npm run thumb:variants` exports v0..v5 for the pick.
  */
 
 import path from 'node:path';
@@ -137,7 +141,59 @@ function beatTime(type, nth = 0, frac = 0.55) {
 }
 
 // ── modes ───────────────────────────────────────────────────────────────────
-if (flag('strip')) {
+if (flag('thumb')) {
+  // (P4.2) THUMBNAIL CANDIDATES FROM THE ENGINE — the film's own frames
+  // make the thumbnail: the fixed figure + one hero numeral + a
+  // three-word kicker, at YouTube legibility (1280×720), NO caption
+  // pill, NO chrome (no watermark, no progress rail, no captions).
+  // Variant N picks the beat + the numeral + the kicker from a fixed
+  // candidate table; the frame time sits where the numeral has landed.
+  const { registerFont: rf2 } = await import('canvas');
+  const variants = [
+    { scene: 'statCards', nth: 0, frac: 0.62, kicker: 'THE WEALTH BURNS' },
+    { scene: 'wealthRiver', nth: 0, frac: 0.55, kicker: 'THE GREAT TRANSFER' },
+    { scene: 'gapBars', nth: 0, frac: 0.62, kicker: 'NOBODY IS READY' },
+    { scene: 'statCards', nth: 1, frac: 0.60, kicker: 'THE LINE BREAKS' },
+    { scene: 'statCards', nth: 5, frac: 0.58, kicker: 'HEIRS WANT OUT' },
+    { scene: 'statCards', nth: 7, frac: 0.58, kicker: 'THEATER IS EXPENSIVE' },
+  ];
+  const v = variants[Math.min(Number(arg('thumb', 0)) | 0, variants.length - 1)] ?? variants[0];
+  const TW = 1280, TH = 720;
+  const tThumb = beatTime(v.scene, v.nth, v.frac);
+  collision.resetGuard('thumb');
+  collision.resetContrastPairs();
+  drawFrame(ctx, tl, tThumb, { ...OPTS, captions: 'off', watermark: false, progressBar: false });
+  // re-frame to 1280×720 around the figure + the numeral: a 1.0 scale
+  // crop of the design frame through the same canvas
+  const thumb = createCanvas(TW, TH);
+  const tc = thumb.getContext('2d');
+  tc.imageSmoothingQuality = 'high';
+  // crop toward the content band + the presenter column (right-weighted)
+  const cropX = 220, cropY = 90;
+  tc.drawImage(canvas, cropX, cropY, 1600, 900, 0, 0, TW, TH);
+  // the three-word kicker — the film's own gold kicker register
+  tc.save();
+  rf2(path.join(REPO, 'public', 'fonts', 'Manrope-800.ttf'), { family: 'ManropeX', weight: '800' });
+  tc.font = '800 44px ManropeX, Manrope, sans-serif';
+  tc.letterSpacing = '6px';
+  tc.textAlign = 'center';
+  tc.textBaseline = 'middle';
+  const kx = TW / 2, ky = 64;
+  const kw = tc.measureText(v.kicker).width + 56;
+  tc.fillStyle = 'rgba(6,11,20,0.72)';
+  tc.beginPath();
+  tc.roundRect(kx - kw / 2, ky - 30, kw, 60, 30);
+  tc.fill();
+  tc.strokeStyle = 'rgba(212,175,55,0.9)';
+  tc.lineWidth = 2;
+  tc.stroke();
+  tc.fillStyle = '#F5E3B0';
+  tc.fillText(v.kicker, kx, ky + 1);
+  tc.restore();
+  fs.mkdirSync(path.dirname(arg('out', 'public/thumbnail.png')), { recursive: true });
+  fs.writeFileSync(arg('out', 'public/thumbnail.png'), thumb.toBuffer('image/png'));
+  console.log(`thumbnail v${arg('thumb', 0)} → ${arg('out', 'public/thumbnail.png')}  (beat ${v.scene}#${v.nth} @ ${Math.round(tThumb)}ms, kicker "${v.kicker}")`);
+} else if (flag('strip')) {
   // a strip of absolute times → evidence dir
   const times = arg('strip').split(',').map(Number);
   const outDir = arg('out-dir', path.join(REPO, 'evidence'));

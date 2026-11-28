@@ -347,6 +347,7 @@ function solveIK(
 // pose. Keyed by figureTag.
 export const figureArmRegistry = new Map<string, {
   sx: number; sy: number; ex: number; ey: number; hx: number; hy: number;
+  scale: number;
 }>();
 
 // ── hand glyphs ─────────────────────────────────────────────────────────────
@@ -1156,6 +1157,13 @@ export function drawStickmanV3(
       headTilt: pose.headTilt + land * 2.4,
     };
   }
+  // (P2.2) THE HEEL-FIRST TOE ROLL — the landing foot is SEEN taking the
+  // floor: the toe rides a −14° heel strike (heel down, toe up) and
+  // rolls to +6° weight-bearing over the first 120ms after touch, on
+  // the leading (near-side) foot. Weight must be seen to be believed.
+  const toeRollDeg = o.landAt !== undefined && o.landAt >= 0 && o.landAt < 120
+    ? -14 + 20 * clamp01(o.landAt / 120)
+    : null;
 
   // ── the gesture accent clocks (B7): acc + followAge drive the coat's
   // hem sway, the pocket square's flutter and the hair's settle — the
@@ -1254,7 +1262,13 @@ export function drawStickmanV3(
       ty = o.contact.y;
     } else if (o.pointAt) {
       tx = clamp(neckX, o.pointAt.x, o.pointAt.x + o.pointAt.w);
-      ty = clamp(neckY, o.pointAt.y, o.pointAt.y + o.pointAt.h);
+      // (P3.2) the lean measures to the TOUCH HEIGHT, not the neck's own
+      // line: a low target (the card edge, the numeral band) adds the
+      // vertical run to the reach, and the old neck-height clamp hid it —
+      // the torso never leaned and the fingertip parked short. The touch
+      // height anticipates where a present hand rides (~60·scale below
+      // the neck), clamped into the target band.
+      ty = clamp(neckY + 60 * scale, o.pointAt.y, o.pointAt.y + o.pointAt.h);
     }
     if (tx !== null && ty !== null) {
       const dx0 = tx - neckX;
@@ -1378,6 +1392,20 @@ export function drawStickmanV3(
       const k = d0 > 0.5 ? minReach / d0 : 1;
       tgtX = nearShoulder + d0x * k;
       tgtY = nearShoulderY + d0y * k;
+    }
+    // (P3.2) THE REACH CLAMP — the arm may never be drawn longer than it
+    // is. The old solve placed the HAND at the target even when the
+    // target sat far beyond the arm's arc, and the forearm painted as a
+    // stretched gold pole across the scene (the gapBars push drew a
+    // 400px forearm). A target beyond the reach lands the hand at MAX
+    // EXTENSION on the same line — the touch reads as the arm fully
+    // committed toward the object, never as a teleport.
+    const maxReach = (RIG.upperArm + RIG.lowerArm) * scale * 0.985;
+    const dFar = Math.hypot(tgtX - nearShoulder, tgtY - nearShoulderY);
+    if (dFar > maxReach) {
+      const kFar = maxReach / dFar;
+      tgtX = nearShoulder + (tgtX - nearShoulder) * kFar;
+      tgtY = nearShoulderY + (tgtY - nearShoulderY) * kFar;
     }
     const j = solveIK(nearShoulder, nearShoulderY, tgtX, tgtY, RIG.upperArm * scale, RIG.lowerArm * scale, -flipS);
     // (P0.1) the IK elbow answers to the same law: if the solved joint
@@ -1845,7 +1873,9 @@ export function drawStickmanV3(
   // (B4) the near knee cap + (U11d) the normal bridge
   jointCap(ctx, nearLeg.kx, nearLeg.ky, 8.0 * scale, '#243454', rgba(spec.limbRim, 0.4));
   jointBridge(ctx, nearLeg.kx, nearLeg.ky, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.ax, nearLeg.ay, 8.8 * scale, 7.4 * scale, '#243454');
-  drawShoe(ctx, nearLeg.ax, nearLeg.ay, scale, o.flip ? pose.lToe : pose.rToe, o.flip ? -1 : 1);
+  // (P2.2) the near foot takes the heel-first toe roll through its
+  // 120ms landing window, then hands back to the pose's own toe
+  drawShoe(ctx, nearLeg.ax, nearLeg.ay, scale, toeRollDeg ?? (o.flip ? pose.lToe : pose.rToe), o.flip ? -1 : 1);
   bbTouch(nearLeg.ax, nearLeg.ay, 9);
 
   // ── (P0.6) THE DESK LAW — the presenter stands AT THE DESK'S FAR EDGE.
@@ -1886,10 +1916,10 @@ export function drawStickmanV3(
   // and the arm's strike share one clock)
   // (B29) THE SMEAR IS ON SCREEN: the old ghost drew at 0.24 alpha in a
   // cool steel tone against navy — at YouTube bitrates it vanished, and
-  // the film's one fast-motion cue was wasted. The trail is now a warm
+  // the film's one fast-motion cue was wasted. The trail is a warm
   // parchment tone (it separates from BOTH the navy wall and the coat),
-  // two ghosts deep along the motion arc at 0.50/0.24 alpha — visible
-  // at 480p, gone in a blink at full speed.
+  // two ghosts deep along the motion arc at 0.50/0.35 alpha — the deep
+  // ghost raised to the audit's P2.3 target so the trail survives 480p.
   if (o.smear && acc > 0.2) {
     ctx.save();
     const gsx1 = nearShoulder - 6, gsy1 = nearShoulderY;
@@ -1898,7 +1928,7 @@ export function drawStickmanV3(
     ctx.globalAlpha = alpha * 0.5 * acc;
     taperStroke(ctx, gsx1 - 8, gsy1 - 2, gsx2 - 8, gsy2 - 2, 7 * scale, 6 * scale, { tone: '#E3D2A8' });
     taperStroke(ctx, gsx2 - 8, gsy2 - 2, gsx3 - 8, gsy3 - 2, 6 * scale, 5 * scale, { tone: '#E3D2A8' });
-    ctx.globalAlpha = alpha * 0.24 * acc;
+    ctx.globalAlpha = alpha * 0.35 * acc;
     taperStroke(ctx, gsx1 - 18, gsy1 - 3, gsx2 - 18, gsy2 - 3, 6 * scale, 5 * scale, { tone: '#E3D2A8' });
     taperStroke(ctx, gsx2 - 18, gsy2 - 3, gsx3 - 18, gsy3 - 3, 5 * scale, 4 * scale, { tone: '#E3D2A8' });
     ctx.restore();
@@ -1908,26 +1938,34 @@ export function drawStickmanV3(
   // ── the strike stretch (3.3): on a word-onset strike the striking limb
   // extends along its own axis — squash and stretch ON the body, not
   // just on panels. Pure in (t, followAge).
-  // (B26) NO MORE GLITCH POP: the old cue snapped to 1.09, HELD the
-  // stretch 100ms and released in a hard 90ms fall — the arm visibly
-  // SNAPPED longer for a frame on every word onset. The stretch is now
-  // one smooth sine pulse across the whole 260ms window at 1.06, scaled
-  // by the accent itself — the limb ACCELERATES out of the strike and
-  // eases back, reading as force through the arm instead of a one-frame
-  // error. Gated off on planted hands (a push does not stretch).
-  const strikeP = !contactTarget && acc > 0.25 && followAge < 260
+  // (B26) NO MORE GLITCH POP: the stretch is one smooth sine pulse
+  // across the window, scaled by the accent itself — the limb
+  // ACCELERATES out of the strike and eases back, reading as force
+  // through the arm instead of a one-frame error. Gated off on planted
+  // hands (a push does not stretch).
+  // (P2.3) TRUE SQUASH-AND-STRETCH: the stretch peak returns to 1.09
+  // (the audit's own number) and a MATCHING 0.98 COMPRESSION lands two
+  // frames (~70ms) after the peak — the limb shortens and thickens as
+  // the force settles, so the gesture reads as acceleration with a
+  // weight-bearing landing, not a glitch bounce.
+  const strikeWin = !contactTarget && acc > 0.25;
+  const strikeP = strikeWin && followAge < 260
     ? Math.sin(clamp01(followAge / 260) * Math.PI) * Math.min(1, acc + 0.15)
+    : 0;
+  const compP = strikeWin && followAge >= 200 && followAge < 430
+    ? Math.sin(clamp01((followAge - 200) / 230) * Math.PI) * Math.min(1, acc)
     : 0;
   const fDx0 = nearArm.hx - nearArm.ex;
   const fDy0 = nearArm.hy - nearArm.ey;
   const fLen0 = Math.max(1, Math.hypot(fDx0, fDy0));
-  const strikeEndX = nearArm.hx + (fDx0 / fLen0) * fLen0 * 0.06 * strikeP;
-  const strikeEndY = nearArm.hy + (fDy0 / fLen0) * fLen0 * 0.06 * strikeP;
+  // (P2.3) the stretch peaks at 1.09; the compression dips to 0.98
+  const strikeEndX = nearArm.hx + (fDx0 / fLen0) * fLen0 * (0.09 * strikeP - 0.02 * compP);
+  const strikeEndY = nearArm.hy + (fDy0 / fLen0) * fLen0 * (0.09 * strikeP - 0.02 * compP);
   // the near arm — the variant's gild; the Skeptic's rolled sleeve puts
   // the forearm in shirt ivory instead of metal (B4)
   const sleeveTone = spec.sleeve === 'rolled' ? '#EFE3C8' : undefined;
   taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 6.4 * scale, 5.2 * scale, { rim: true, gild: spec.gild });
-  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 5.2 * scale, 4.4 * scale * (1 + 0.05 * strikeP), { rim: true, gild: spec.gild, tone: sleeveTone });
+  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 5.2 * scale, 4.4 * scale * (1 + 0.05 * strikeP + 0.045 * compP), { rim: true, gild: spec.gild, tone: sleeveTone });
   // (B4) the near elbow cap — gilded, with the rim sliver
   // (U11d) + the normal bridge across the two segment normals
   jointCap(ctx, nearArm.ex, nearArm.ey, 4.8 * scale, spec.gild.mid, rgba(spec.gild.rim, 0.55));
@@ -1937,20 +1975,20 @@ export function drawStickmanV3(
   // the whip — it lags the forearm, overshoots, and settles. Keyed to the
   // word-onset accent, pure in t; disabled while the hand is planted on
   // a contact/pointAt target (a pointing hand does not wobble).
-  // (B27) THE WRIST SETTLES, IT DOES NOT WOBBLE: the old 5.5px·scale
-  // overshoot on a 170ms/12 spring read as a balloon wobbling on a
-  // string. The lag now runs 3.2px·scale (≈8px at the data rigs — above
-  // the floor, under the jitter) on a slower, softer spring (210ms,
-  // damping 10), and the hand's angle answers at 5° not 9° — the hand
-  // arrives like a wrist, not like a tethered ball.
+  // (B27) THE WRIST SETTLES, IT DOES NOT WOBBLE: the lag runs 3px·scale
+  // (P2.4's final amplitude) on a slower, softer spring (210ms, damping
+  // 10 — an under-damped settle that overshoots the target exactly
+  // TWICE before resting: life on a correct hand, jitter on a ball),
+  // and the hand's angle answers at 5° not 9° — the hand arrives like a
+  // wrist, not like a tethered ball.
   const follow = !contactTarget
     ? springTo(0, acc, Math.max(0, followAge), 210, 10)
     : 0;
   const fArmDx = nearArm.hx - nearArm.ex;
   const fArmDy = nearArm.hy - nearArm.ey;
   const fArmLen = Math.max(1, Math.hypot(fArmDx, fArmDy));
-  const handX = nearArm.hx + (fArmDx / fArmLen) * follow * 3.2 * scale;
-  const handY = nearArm.hy + (fArmDy / fArmLen) * follow * 3.2 * scale;
+  const handX = nearArm.hx + (fArmDx / fArmLen) * follow * 3.0 * scale;
+  const handY = nearArm.hy + (fArmDy / fArmLen) * follow * 3.0 * scale;
   const handA = nearArm.handA + follow * 5 * flipS;
   const nearHand = o.flip ? pose.lHand : pose.rHand;
   // (P0.2) the near hand takes the near forearm's terminal widths —
@@ -2097,6 +2135,7 @@ export function drawStickmanV3(
       sx: nearShoulder, sy: nearShoulderY,
       ex: nearArm.ex, ey: nearArm.ey,
       hx: handX, hy: handY,
+      scale,
     });
   }
   bbTouch(headX - RIG.headRX * scale * skullScale, headY - RIG.headRY * scale * skullScale, 8);
@@ -2121,11 +2160,14 @@ export function drawStickmanV3(
     seg('torso', pelvisX, pelvisY, neckX, neckY, 44 * scale);
     // the arms — shoulder → elbow → hand
     seg('armN', nearShoulder, nearShoulderY, nearArm.ex, nearArm.ey, 11 * scale);
-    seg('armN', nearArm.ex, nearArm.ey, handX, handY, 10 * scale);
+    // (P3.1 pad law) the HAND segment carries the hand's own ink width —
+    // the 3–8px contact pad the audit grants a touch. The old 10·scale
+    // (r = 26px at the data rigs) failed every legitimate edge touch.
+    seg('armN', nearArm.ex, nearArm.ey, handX, handY, Math.min(8.8 * scale, 18));
     const farShoulderX2 = o.flip ? shoulderRX : shoulderLX;
     const farShoulderY2 = o.flip ? shoulderRY : shoulderLY;
     seg('armF', farShoulderX2, farShoulderY2, farArm.ex, farArm.ey, 11 * scale);
-    seg('armF', farArm.ex, farArm.ey, farArm.hx, farArm.hy, 10 * scale);
+    seg('armF', farArm.ex, farArm.ey, farArm.hx, farArm.hy, Math.min(8.8 * scale, 18));
     // the legs — hip → knee → ankle
     seg('legN', o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.kx, nearLeg.ky, 20 * scale);
     seg('legN', nearLeg.kx, nearLeg.ky, nearLeg.ax, nearLeg.ay, 16 * scale);

@@ -9,7 +9,7 @@
  * are atmosphere, never content.
  */
 
-import { clamp01, easeOutCubic, easeInOutCubic, easeOutExpo, hash01, lerp, drift, cadenceAct, cadencePhase } from './easing';
+import { clamp, clamp01, easeOutCubic, easeInOutCubic, easeOutExpo, hash01, lerp, drift, cadenceAct, cadencePhase } from './easing';
 import { PALETTE, rgba, glowPool, setFont, FONT_UI } from './theme';
 
 // ── Camera state (the director writes it; the depth-shift readers use it) ───
@@ -404,6 +404,12 @@ export function goldMotes(
  * with a gold leading edge sweeps across the frame, carrying the scene
  * change. Direction alternates by chapter. This is the film's own
  * signature move (the old film's K-wipe is retired).
+ *
+ * (P2.5) THE HEM IS CLOTH: the leading edge is no longer a ruler line —
+ * it runs a THREE-SINE RIPPLE down its height (three incommensurate
+ * waves, phased by the sweep's own clock), so the silk falls like fabric,
+ * and a ONE-FRAME GOLD BLOOM fires the instant the hem clears the frame —
+ * the wipe lands with a glint, not a fizzle.
  */
 export function silkWipe(
   ctx: CanvasRenderingContext2D,
@@ -419,20 +425,59 @@ export function silkWipe(
   // the hem sweeps 0 → W+tail; the outgoing frame stays covered from the
   // hem to the frame's far edge, so the reveal opens ahead of the hem
   const hem = dir === 1 ? e * (W + tail) : (1 - e) * (W + tail);
+  // (P2.5) the three-sine ripple on the hem — amplitude in px, wave
+  // numbers across the frame height, phases on the wipe's own clock
+  const ripple = (y: number): number => {
+    const u = y / H;
+    return (
+      Math.sin(u * 2.2 * Math.PI * 2 + p * 5.1) * 9 +
+      Math.sin(u * 3.7 * Math.PI * 2 + p * 8.3 + 1.7) * 5.5 +
+      Math.sin(u * 5.3 * Math.PI * 2 + p * 12.9 + 4.1) * 3.5
+    );
+  };
+  // the rippled hem's x at height y — the leading edge of the cloth
+  const hemAt = (y: number): number => hem + ripple(y) * dir;
   ctx.save();
-  // the covered region — navy silk with a soft ivory sheen near the hem
+  // the covered region — navy silk with a soft ivory sheen near the hem.
+  // (P2.5) the region is a PATH that follows the rippled edge, sampled
+  // every 24px down the height.
   const x0 = dir === 1 ? hem : 0;
   const x1 = dir === 1 ? W : hem;
   const w0 = x1 - x0;
-  if (w0 > 0.5) {
-    const g = ctx.createLinearGradient(dir === 1 ? hem : hem, 0, dir === 1 ? W : hem + tail, 0);
+  const edge: number[] = [];
+  const steps = Math.max(8, Math.ceil(H / 24));
+  for (let i = 0; i <= steps; i++) edge.push(hemAt((i / steps) * H));
+  if (w0 > -24) {
+    ctx.beginPath();
+    if (dir === 1) {
+      ctx.moveTo(Math.max(0, edge[0]), 0);
+      for (let i = 0; i <= steps; i++) {
+        const y = (i / steps) * H;
+        ctx.lineTo(Math.max(0, edge[i]), y);
+      }
+      ctx.lineTo(W, H);
+      ctx.lineTo(W, 0);
+    } else {
+      ctx.moveTo(Math.min(W, edge[0]), 0);
+      for (let i = 0; i <= steps; i++) {
+        const y = (i / steps) * H;
+        ctx.lineTo(Math.min(W, edge[i]), y);
+      }
+      ctx.lineTo(0, H);
+      ctx.lineTo(0, 0);
+    }
+    ctx.closePath();
+    // the gradient anchors to the hem's midline — the sheen falls off
+    // toward the far side the same way the old flat band did
+    const gx = dir === 1 ? hem : hem + tail;
+    const g = ctx.createLinearGradient(gx, 0, dir === 1 ? W : 0, 0);
     // hem side: bright silk, dissolving into the estate navy toward the
     // far side (the outgoing frame slides away under it)
     g.addColorStop(0, rgba('#12233C', 0.94));
     g.addColorStop(0.18, rgba('#1B3050', 0.96));
     g.addColorStop(1, rgba('#0C1830', 0.98));
     ctx.fillStyle = g;
-    ctx.fillRect(x0, 0, w0, H);
+    ctx.fill();
     // silk sheen — three faint horizontal bands inside the curtain
     for (let i = 0; i < 3; i++) {
       const sy = H * (0.22 + i * 0.26) + Math.sin(t / 2600 + i) * 6;
@@ -441,16 +486,37 @@ export function silkWipe(
       sg.addColorStop(0.5, rgba('#F2EBDB', 0.05));
       sg.addColorStop(1, rgba('#F2EBDB', 0));
       ctx.fillStyle = sg;
-      ctx.fillRect(x0, sy - 30, w0, 60);
+      ctx.fillRect(Math.min(x0, x1), sy - 30, Math.max(0, Math.abs(w0)), 60);
     }
-    // the gold hem — a hairline with a soft bloom behind it
-    const hg = ctx.createLinearGradient(hem - 10 * dir, 0, hem + 8 * dir, 0);
-    hg.addColorStop(0, rgba(PALETTE.gold, dir === 1 ? 0 : 0.75));
-    hg.addColorStop(0.5, rgba(PALETTE.gold, 0.95));
-    hg.addColorStop(1, rgba(PALETTE.gold, dir === 1 ? 0.75 : 0));
-    ctx.fillStyle = hg;
-    ctx.fillRect(hem - 10 * dir, 0, 18, H);
+    // (P2.5) the gold hem — the rippled edge itself, stroked as cloth:
+    // a soft bloom band behind the line, then the 3px gold hem stroke
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const y = (i / steps) * H;
+      const x = clamp(edge[i], 0, W);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = rgba(PALETTE.key, 0.20);
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.95);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
     glowPool(ctx, hem, H * 0.5, H * 0.6, PALETTE.key, 0.06);
+  }
+  // (P2.5) THE ONE-FRAME GOLD BLOOM — the instant the hem clears the
+  // frame's far edge the whole frame flashes a whisper of gold: one
+  // ~45ms window at 30fps reads as exactly one frame of light.
+  const bloomEnd = dur * 0.94;
+  const bloomP = t >= bloomEnd - 10 && t <= bloomEnd + 55
+    ? 1 - clamp01(Math.abs(t - bloomEnd) / 55)
+    : 0;
+  if (bloomP > 0) {
+    ctx.fillStyle = rgba('#F5E3B0', 0.16 * bloomP);
+    ctx.fillRect(0, 0, W, H);
   }
   ctx.restore();
 }

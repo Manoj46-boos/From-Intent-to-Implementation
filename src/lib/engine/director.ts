@@ -10,7 +10,7 @@
 
 import { clamp01, easeOutCubic, easeOutExpo, springTo, hash01, hashStr, lerp, drift } from './easing';
 import {
-  PALETTE, setChapterFamily, chapterFamilyFor, setWashChapter,
+  PALETTE, rgba, setChapterFamily, chapterFamilyFor, setWashChapter,
   getChapterFamily, drawRoomRail, sealWatermark,
   vignette, paintBg, type RoomTone,
 } from './theme';
@@ -375,6 +375,17 @@ export function drawFrame(
   ctx.restore(); // camera
 
   // ── the fixed architecture (screen-space, outside the camera) ──────────
+  // (P2.5) THE NAVY DIP — the 120ms before a chapter cut dips the frame
+  // toward a 6% navy veil: the outgoing scene exhales before the silk
+  // wipes it. Cheap, felt, and it gives the cut a downbeat.
+  {
+    const nextCut = tl.chapterCards.find((c) => t < c.startMs && c.startMs - t <= 120);
+    if (nextCut) {
+      const dip = clamp01((t - (nextCut.startMs - 120)) / 120);
+      ctx.fillStyle = rgba('#0C1830', 0.06 * (dip * dip));
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
   // (B16 FIX) the chapter room's desk no longer paints here — it moved
   // INTO paintBg (behind the scene content), so the walnut surface can
   // never overwrite the film's own plates, numerals, citations or the

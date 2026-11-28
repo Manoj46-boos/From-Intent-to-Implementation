@@ -342,6 +342,8 @@ export function walkPoseAt(phase: number, dirSign: number = 1): Pose {
   const kneeL = 10 + Math.max(0, -Math.sin((ph + 0.5) * Math.PI * 2)) * 26;
   const liftR = Math.max(0, Math.sin(ph * Math.PI * 2)) * 7;
   const liftL = Math.max(0, Math.sin((ph + 0.5) * Math.PI * 2)) * 7;
+  // (P2.1) the head bob — 3px, riding the mid-stance rise (the body is
+  // highest when the weight passes over the planted leg)
   const bob = Math.abs(Math.sin(ph * Math.PI * 2)) * -3;
   const armR = 12 + Math.sin((ph + 0.5) * Math.PI * 2) * 16;
   const armL = 12 + Math.sin(ph * Math.PI * 2) * 16;
@@ -352,7 +354,10 @@ export function walkPoseAt(phase: number, dirSign: number = 1): Pose {
     lLU: 4 + swingL, lLL: kneeL, lLift: liftL, lToe: liftL > 1 ? -6 : 4,
     rAU: armR, rAL: 12, rHand: 'fist',
     lAU: armL, lAL: 12, lHand: 'fist',
-    pelvisTilt: Math.sin(ph * Math.PI * 2) * 4,
+    // (P2.1) THE PELVIS DROP ON THE PASSING LEG — the swing-side hip
+    // sinks 6px as that leg passes under the body (the pelvic list the
+    // boardroom gait carries); the tilt rides the passing clock.
+    pelvisTilt: Math.sin(ph * Math.PI * 2) * 6,
     shoulderTilt: Math.sin((ph + 0.5) * Math.PI * 2) * 3,
   });
 }
@@ -378,12 +383,13 @@ export function walkArrival(base: Pose, phase: number, remain01: number): Pose {
  *   so the feet plant exactly where the body is, every frame.
  *
  *   THE CADENCE LAW — the gait clock locks to the boardroom cadence
- *   (~1.1s per full cycle, ~1.7 steps/s) and the cycle count comes from
- *   the walk's own duration; the stride stretches to the distance the
- *   scene allots, the way a longer walk lengthens the stride.
+ *   (P2.1: 190px steps at 430px/s ≈ 2.2 steps/s, an 880ms cycle) and
+ *   the cycle count comes from the walk's own duration; the stride
+ *   stretches to the distance the scene allots, the way a longer walk
+ *   lengthens the stride.
  */
-const WALK_CYCLE_GROUND = 320;   // px of ground per full gait cycle — the boardroom stride
-const WALK_CYCLE_MS = 1100;      // ms per full gait cycle — the boardroom cadence
+const WALK_CYCLE_GROUND = 380;   // px of ground per full gait cycle — TWO 190px steps (P2.1)
+const WALK_CYCLE_MS = 880;       // ms per full gait cycle — 430px/s ≈ 2.2 steps/s (P2.1)
 
 export function walkIn(
   x0: number, x1: number, t: number, dur: number

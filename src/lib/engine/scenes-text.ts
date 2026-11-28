@@ -105,7 +105,7 @@ export function bigTextScene(g: SceneCtx): void {
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
-    const standX = W * 0.85;
+    const standX = W * 0.885; // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -215,7 +215,7 @@ export function quoteCardScene(g: SceneCtx): void {
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
-    const standX = W * 0.87;
+    const standX = W * 0.885; // (P3.2) the presenter column
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -329,7 +329,7 @@ export function stampCardScene(g: SceneCtx): void {
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
-    const standX = W * 0.86;
+    const standX = W * 0.885; // (P3.2) the presenter column
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -546,7 +546,7 @@ export function auditCardScene(g: SceneCtx): void {
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1) above the caption band
-    const standX = W * 0.85; // (P3.2) the presenter column — clear of the card
+    const standX = W * 0.885; // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W, clear of the card
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;

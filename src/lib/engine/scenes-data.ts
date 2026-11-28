@@ -6,7 +6,7 @@
  * object. Each drawer is compact and pure in (t, W, H).
  */
 
-import { clamp, clamp01, easeOutExpo, easeOutCubic, easeOutBack, easeInOutCubic, stagger as staggerFn, hash01, hashStr, lerp, seamArrival, fmtCountUp, wrapWords } from './easing';
+import { clamp, clamp01, easeOutExpo, easeOutCubic, easeOutBack, easeInOutCubic, easeInOutSine, stagger as staggerFn, hash01, hashStr, lerp, mix, seamArrival, fmtCountUp, wrapWords } from './easing';
 import {
   PALETTE, rgba, hexMix, setFont, fitText, roundRect, drawSeal, cornerTicks,
   estateCard, chip, chipWidth, paintBg, scenePlate,
@@ -20,7 +20,7 @@ import { drawStamp } from './textfx';
 import { registerText, registerTextPair } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
 import { stageGroundY } from './scenes-host';
-import { narratedReveal, activeRow, setRevealFocus } from './narration';
+import { narratedReveal, activeRow, sentenceIndex, setRevealFocus } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 
@@ -564,8 +564,44 @@ export function statCardsScene(g: SceneCtx): void {
   // onto the desk with the 300ms settle
   const ch = H * 0.355;
   const cy = H * 0.305;
-  const totalW = n * gw + (n - 1) * gap;
-  const x0 = W / 2 - totalW / 2;
+  // (P4.3) THE HERO RULE — the ACTIVE claim card's numeral lands like an
+  // event: the card widens to carry a hero numeral at the wealthRiver
+  // scale (font ≥ 0.22H, capped 0.27H), with the bloom + light sweep on
+  // landing. The row is pinned at its RIGHT edge (0.66W, inside the
+  // 0.72W cap) and grows leftward, so the presenter's reach to the last
+  // card never changes. Per-card widths are a pure function of (t).
+  const act = activeRow(g, Math.max(1, cards.length));
+  const si = sentenceIndex(g);
+  const onsets = g.sentenceOnsets ?? [];
+  const actOnset = si >= 0 && si < onsets.length ? onsets[si] : 0;
+  const heroOf = (c: { big: string }, i: number): { heroK: number; heroSize: number; heroW: number } => {
+    setFont(ctx, FONT_UI, 100, 800);
+    const w100 = Math.max(1, ctx.measureText(c.big).width);
+    const byHeight = (H * 0.22) / 0.72;
+    const byWidth = (W * 0.34 - 96) / (w100 / 100);
+    const heroSize = Math.min(Math.max(byHeight, byWidth, H * 0.26), H * 0.27);
+    const heroW = (w100 / 100) * heroSize;
+    const isAct = i === act && n > 0;
+    // the hero rises after the card lands (pop ≥ 0.7), falls when the
+    // sentence hands the highlight to the next card
+    const rise = easeOutCubic(clamp01((g.t - actOnset) / 480));
+    const fall = 1 - easeInOutSine(clamp01((g.t - actOnset) / 420));
+    const heroK = clamp01((isAct ? rise : fall));
+    return { heroK, heroSize, heroW };
+  };
+  const hero0 = n > 0 ? heroOf(cards[0], 0) : { heroK: 0, heroSize: 0, heroW: 0 };
+  const hero1 = n > 1 ? heroOf(cards[1], 1) : { heroK: 0, heroSize: 0, heroW: 0 };
+  const cardW = (i: number): number => {
+    const h = i === 0 ? hero0 : hero1;
+    return gw + (h.heroW + 96 - gw) * h.heroK;
+  };
+  const totalW = (n === 2 ? cardW(0) + cardW(1) + gap : cardW(0));
+  // the row's RIGHT edge pinned at 0.71W — inside the 0.72W plate cap AND
+  // at the presenter's reach: the point strip on the last card's edge sits
+  // inside arm+lean, so the fingertips land ON the card (B13), never hover.
+  const x0 = W * 0.71 - totalW;
+  const cardX = (i: number): number =>
+    i === 0 ? x0 : x0 + cardW(0) + gap;
   if (kicker) {
     ctx.save();
     ctx.globalAlpha = clamp01(t / 400);
@@ -591,10 +627,10 @@ export function statCardsScene(g: SceneCtx): void {
   // (P3.2) he stands the 0.85W column — his stance and swing lane clear
   // the row.
   {
-    const lastCard = { x: x0 + (n - 1) * (gw + gap), y: cy, w: gw, h: ch };
+    const lastCard = { x: cardX(n - 1), y: cy, w: cardW(n - 1), h: ch };
     // (A1) rig 2.8 on the audit floor; the stand clamps inside the frame
     // so the walk-in always lands fully staged, never cut at the edge
-    const standX = Math.min(lastCard.x + lastCard.w + 150, W - 185);
+    const standX = W * 0.885; // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
     const walkDur = 1200;
     const rig = 2.8; // (U9) the claim-card beat carries the largest data rig
     const ground = stageGroundY(H); // (C1)
@@ -626,8 +662,11 @@ export function statCardsScene(g: SceneCtx): void {
       // the hand rests on the card's top corner while it counts up
       contact = { x: lastCard.x + lastCard.w + 36, y: lastCard.y + 8, hand: 'palm', bend: 1 };
     } else if (t >= leanT1) {
-      // the point — the palm rides the last card's RIGHT EDGE strip
-      pointAt = { x: lastCard.x + lastCard.w + 24, y: lastCard.y, w: 14, h: lastCard.h, hand: 'point' };
+      // the point — the palm rides the last card's RIGHT EDGE strip over
+      // the numeral band (the upper 45% of the edge, where the big
+      // number lives): the band is inside the reach envelope from the
+      // 0.885W column, so the fingertip LANDS ON the edge (P3.2/B13)
+      pointAt = { x: lastCard.x + lastCard.w + 24, y: lastCard.y, w: 14, h: lastCard.h * 0.45, hand: 'point' };
     }
     const pose = poseAt(t + 200, {
       gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'presentR' : 'counsel',
@@ -663,29 +702,45 @@ export function statCardsScene(g: SceneCtx): void {
   // VO reaches it, not all in the first second. (D1/D4) the active card
   // lifts +6px with a gold edge while its sentence owns the beat.
   // DRAWN AFTER THE FIGURE so the walk-in passes BEHIND the row.
-  const actC = activeRow(g, Math.max(1, cards.length));
+  const actC = act;
   const filmT = frameContext().t;
   cards.forEach((c, i) => {
     const pop = narratedReveal(g, i, cards.length);
-    const cx = x0 + i * (gw + gap);
+    const cx = cardX(i);
+    const cw = cardW(i);
+    const h = i === 0 ? hero0 : hero1;
     const isActive = i === actC && pop > 0.9;
     // (U20) the camera's per-sentence drift targets the in-flight card
-    if (pop > 0 && pop < 1) setRevealFocus(cx + gw / 2, cy + ch * 0.55, filmT);
+    if (pop > 0 && pop < 1) setRevealFocus(cx + cw / 2, cy + ch * 0.55, filmT);
     const st = deskSettle(pop);
     const cy2 = cy + (1 - pop) * 26 + st.dy - (isActive ? 6 : 0);
     ctx.save();
     ctx.globalAlpha = pop;
     ctx.translate(st.dx, 0);
-    deskContactShadow(ctx, cx + gw / 2, cy2 + ch, gw, pop);
-    estateCard(ctx, cx, cy2, gw, ch, { tone: c.tone as any, shadow: 0.5 });
+    deskContactShadow(ctx, cx + cw / 2, cy2 + ch, cw, pop);
+    estateCard(ctx, cx, cy2, cw, ch, { tone: c.tone as any, shadow: 0.5 });
     if (isActive) {
       ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
       ctx.lineWidth = 2.2;
-      roundRect(ctx, cx - 4, cy2 - 4, gw + 8, ch + 8, 16);
+      roundRect(ctx, cx - 4, cy2 - 4, cw + 8, ch + 8, 16);
       ctx.stroke();
     }
-    const bigSize = Math.min(128, gw * 0.28);
-    displayNumeral(ctx, fmtCountUp(c.big, pop), cx + gw / 2, cy2 + ch * 0.48, bigSize, PALETTE.ink, 'center');
+    // (P4.3) THE HERO NUMERAL — the active card's big number lands like
+    // an event: hero scale (≥ 0.22H font), the lamp bloom behind it and
+    // the light sweep across the glyph band on landing; the resting
+    // numeral keeps its 128px seat size. The hero baseline seats at
+    // 0.62ch so the 0.72em caps stay INSIDE the card and clear the label
+    // band that follows (displayNumeral is baseline-anchored).
+    const seatSize = Math.min(128, gw * 0.28);
+    const bigSize = seatSize + (h.heroSize - seatSize) * h.heroK;
+    const bigY = cy2 + ch * mix(0.48, 0.62, h.heroK);
+    if (h.heroK > 0.12 && pop >= 0.9) {
+      lampBloom(ctx, cx + cw / 2, bigY - bigSize * 0.3, h.heroW * 0.62, g.t - actOnset - 420, 1.3);
+    }
+    displayNumeral(ctx, fmtCountUp(c.big, pop), cx + cw / 2, bigY, bigSize, PALETTE.ink, 'center');
+    if (h.heroK > 0.12 && pop >= 0.9) {
+      lightSweep(ctx, cx + cw / 2 - h.heroW * 0.62, bigY - bigSize * 0.8, h.heroW * 1.24, bigSize * 0.95, g.t - actOnset - 620, 1.1);
+    }
     // (B19 FIX) THE LABEL FIT LAW — the label block is MEASURED, shrunk
     // and (only as a last resort) word-ellipsized to fit the card's foot:
     // three lines max, 30px leading, the last baseline never crossing
@@ -693,7 +748,7 @@ export function statCardsScene(g: SceneCtx): void {
     // and wrapWords silently dropped the overflow — the film's claim
     // cards shipped with clipped, truncated labels.
     {
-      const labelBandTop = ch * 0.585;
+      const labelBandTop = ch * mix(0.585, 0.65, h.heroK);
       const labelBandFoot = ch * 0.92;
       const labelW = gw - 56;
       const fullWords = c.label.split(/\s+/).filter(Boolean);
@@ -730,11 +785,11 @@ export function statCardsScene(g: SceneCtx): void {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
       labelLines.forEach((ln, li) => {
-        ctx.fillText(ln, cx + gw / 2, cy2 + labelBandTop + labelSize * 0.72 + li * 30);
+        ctx.fillText(ln, cx + cw / 2, cy2 + labelBandTop + labelSize * 0.72 + li * 30);
       });
     }
     ctx.restore();
-    registerText(`stat-card-${i}`, cx, cy2, gw, ch);
+    registerText(`stat-card-${i}`, cx, cy2, cw, ch);
   });
 }
 
@@ -1123,7 +1178,7 @@ export function failureBarsScene(g: SceneCtx): void {
     // (A1) rig 2.6 — the presenter stands the audit floor in his own column
     const rig = 2.6; // (U9) the scale floor
     const ground = H * DESK_LINE;            // (B11) feet ON the desk edge
-    const standX = W * 0.84;                 // (P3.2) the presenter column
+    const standX = W * 0.885;                // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
     let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
     let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
     for (let i = 0; i < rows.length; i++) {
@@ -1190,34 +1245,59 @@ export function gapBarsScene(g: SceneCtx): void {
   const leftLabel = (g.s.leftLabel as string) ?? '';
   const rightLabel = (g.s.rightLabel as string) ?? '';
   const kicker = (g.s.kicker as string) ?? '';
-  // the two giant numerals — the gap IS the scene. (P3.2 / audit B10)
-  // the numerals live INSIDE the 0.72W content band so the presenter's
-  // column (0.85W→1.0W) never paints over them: the 17% numeral and its
-  // FEEL READY label were behind his torso in frame 13.
+  // the two giant numerals — the gap IS the scene. (P4.3) THE HERO RULE
+  // COPIED FROM wealthRiver: both numerals solve to the audit's hero
+  // scale (glyph height ≥ 22% of the frame, capped 0.27H) and land with
+  // the bloom + light sweep — every act gets one big number that lands
+  // like an event.
+  // (P3.2 / audit B10) the numerals live INSIDE the 0.72W content band so
+  // the presenter's column (0.86W→1.0W) never paints over them, and the
+  // RIGHT numeral is seated so its glyph edge sits inside the presenter's
+  // REACH BAND — the point lands ON the numeral, the arm never pole-stretches.
   const c1x = W * 0.235;
-  const c2x = W * 0.52;
+  const c2x = W * 0.62;
   const numY = H * 0.42;
   const pair = (v: number, cx: number, col: string, i: number, label: string): void => {
     const pop = staggerFn(t, i, 260, 800);
     const val = Math.round(v * pop);
-    const numSize = Math.min(160, W * 0.085);
+    // (P4.3) the hero solve — the wealthRiver formula on this numeral
+    setFont(ctx, FONT_UI, 100, 800);
+    const glyphText = `${v}%`;
+    const w100 = Math.max(1, ctx.measureText(glyphText).width);
+    const byHeight = (H * 0.22) / 0.72;
+    const byWidth = (W * 0.26) / (w100 / 100);
+    const numSize = Math.min(Math.max(byHeight, byWidth, H * 0.26), H * 0.27);
+    // the bloom + sweep fire when the numeral lands (its stagger end)
+    const landMs = 260 + i * 260 + 800;
+    lampBloom(ctx, cx, numY - numSize * 0.3, w100 * numSize / 620, t - landMs, 1.2);
     displayNumeral(ctx, `${val}%`, cx, numY, numSize, col, 'center');
+    lightSweep(ctx, cx - w100 * numSize / 200, numY - numSize * 0.74, w100 * numSize / 100, numSize * 0.9, t - (landMs + 220), 1.0);
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label.toUpperCase(), cx, numY + W * 0.045);
-    // (P3.1) the guard rect is the measured glyph band, not a padded box
-    const gw2 = ctx.measureText(label.toUpperCase()).width;
-    registerText(`gap-${i}`, cx - gw2 / 2, numY - numSize * 0.82, gw2, numSize * 0.86 + W * 0.06);
+    ctx.fillText(label.toUpperCase(), cx, numY + numSize * 0.58);
+    // (P3.1) the guard rect is the measured glyph band, not a padded box —
+    // minus the audit's own sanctioned contact pad on the touch edge: the
+    // fingertip lands ON the numeral's right edge (B13), so the outer
+    // 12px of the band is interaction air, not data
+    setFont(ctx, FONT_UI, numSize, 800);
+    const gw2 = ctx.measureText(glyphText).width;
+    registerText(`gap-${i}`, cx - gw2 / 2, numY - numSize * 0.78, gw2 - 12, numSize * 0.82);
+    // the label band registers too (the hero grew it downward)
+    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+    const lw = ctx.measureText(label.toUpperCase()).width;
+    registerText(`gap-${i}-label`, cx - lw / 2, numY + numSize * 0.58 - 18, lw, 34);
   };
   pair(left, c1x, PALETTE.fail, 0, leftLabel);
   pair(right, c2x, PALETTE.steel, 1, rightLabel);
   // the gap bridge — BELOW the numerals, with the delta seated ON the line
-  // (3.1): the chip SLIDES into its seat and the figure's palm pushes it
-  // there — the delta is an object, not a label.
-  // (A1/A2) re-staged: the numerals sit inside the 0.72W content band
-  // (P3.2) and the presenter stands the 0.85W column on the shared floor.
+  // (3.1): the chip SLIDES into its seat and settles there with the
+  // engine's own weight grammar. (P3.2) the chip sits mid-bridge — far
+  // beyond any human reach from the presenter column — so the palm-push
+  // choreography is retired: the delta arrives as a settled object and
+  // the presenter POINTS at his side's numeral (the physically honest
+  // staging; the old cut drew a 400px pole arm to touch this chip).
   const inP = clamp01((t - 1100) / 600);
   const chipSlide = (1 - inP) * 70;
   if (inP > 0) {
@@ -1242,11 +1322,12 @@ export function gapBarsScene(g: SceneCtx): void {
     chip(ctx, chipX, bridgeY - 26, chipText, { tone: 'fail', size: 28, solid: true, align: 'left' });
     ctx.restore();
     registerText('gap-chip', chipX - 22, bridgeY - 26, chipW, 52);
-    // (3.1) the push choreography — walks in from screen right, palm
-    // pushes the chip into its seat, leans on the bridge, points at the
-    // numeral on his side. (P3.2) the figure stands the 0.85W presenter
-    // column — beside the numerals, never over them.
-    const standX = W * 0.85;
+    // (3.1 → P3.2) the interaction, re-staged physically: he walks in
+    // from screen right, settles into the 0.86W→1.0W presenter column,
+    // and POINTS at his side's numeral — the glyph edge is seated inside
+    // his reach band, so the fingertips land ON the numeral (B13:
+    // touching, not covering; never a stretched pole arm).
+    const standX = W * 0.885;
     const walkDur = 1050;
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
@@ -1263,20 +1344,24 @@ export function gapBarsScene(g: SceneCtx): void {
         landAt = t - w.walkMs;
       }
     }
-    const pushT0 = Math.max(walkDur, 1100);
-    const pushT1 = 1700;
+    // the point arms once the delta chip has seated (the beat's object
+    // exists; the hand names the number the chip quantifies)
     const leanT1 = 2450;
-    let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
     let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
-    if (t >= pushT0 && t < pushT1) {
-      contact = { x: chipX + chipW - 22 + 10, y: bridgeY + 2, hand: 'palm', bend: -1 };
-    } else if (t >= pushT1 && t < leanT1) {
-      contact = { x: chipX + chipW - 22 + 8, y: bridgeY - 22, hand: 'palm', bend: 1 };
-    } else if (t >= leanT1) {
-      // the point lands ON his side's numeral — the palm center sits one
-      // hand-width right of the glyph band so the FINGERTIPS touch the
-      // numeral's right edge (B13: touching, not covering)
-      pointAt = { x: c2x + 135 + 24, y: H * 0.36, w: 14, h: H * 0.14, hand: 'point' };
+    if (t >= Math.max(walkDur, leanT1)) {
+      // the point lands ON his side's numeral — the fingertip rides the
+      // glyph band's RIGHT edge (measured at the hero solve above). The
+      // numeral draws BASELINE-anchored (displayNumeral), so the glyph
+      // band runs [numY − 0.72em, numY] — the touch rect is that band.
+      setFont(ctx, FONT_UI, 100, 800);
+      const glyphW = ctx.measureText(`${right}%`).width;
+      const heroFont = Math.min(Math.max((H * 0.22) / 0.72, (W * 0.26) / (glyphW / 100), H * 0.26), H * 0.27);
+      setFont(ctx, FONT_UI, heroFont, 800);
+      const heroW = ctx.measureText(`${right}%`).width;
+      const edgeX = c2x + heroW / 2 - 6;
+      // the touch rect sits one wedge-length clear of the glyph edge: the
+      // fingertip kisses the numeral's right edge, the palm pad stays out
+      pointAt = { x: edgeX - 16, y: numY - heroFont * 0.72 + 4, w: 14, h: heroFont * 0.72 - 8, hand: 'point' };
     }
     const pose = poseAt(t + 200, {
       gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'pointR' : 'counsel',
@@ -1300,7 +1385,6 @@ export function gapBarsScene(g: SceneCtx): void {
       flip: true,
       walkPhase,
       landAt,
-      contact,
       pointAt,
     });
   }
@@ -1392,7 +1476,7 @@ export function contrastColumnsScene(g: SceneCtx): void {
     const trackW = colW - 90;
     const rig = 2.6;
     const ground = H * DESK_LINE;           // (B11) feet ON the desk edge
-    const standX = W * 0.84;                // (P3.2) the presenter column
+    const standX = W * 0.885;                // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
     let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
     let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
     const rowHc = (colH - 110) / Math.max(1, rc.rows.length);
@@ -1708,7 +1792,7 @@ export function passRatesScene(g: SceneCtx): void {
   // after it lands. (B11) the plate is no longer his floor.
   {
     const ground = H * DESK_LINE;           // (B11) feet ON the desk edge
-    const standX = W * 0.84;                // (P3.2) the presenter column
+    const standX = W * 0.885;                // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
     // (B10) the numerals' new seat (left of the tracks) emptied the arm's
     // lane — the grab crosses no glyph band
     const rig = 2.6; // (U9) the scale floor
@@ -2413,7 +2497,7 @@ export function decisionMatrixScene(g: SceneCtx): void {
   // right edge strip, right of the who-chips (B13)
   deskPresenter(g, {
     side: 'right',
-    x: W * 0.855, groundY: stageGroundY(H), rig: 2.7, // (C1) the shared floor — the 0.72W plate clears his column (B11 by separation)
+    x: W * 0.885, groundY: stageGroundY(H), rig: 2.7, // (C1/P3.2) the shared floor — the presenter OWNS 0.86W→1.0W
     gesture: 'presentL',
     pointAt: { x: colX + colW + 24, y: rowY, w: 14, h: rows.length * rowH * 1.18 + rowH, hand: 'palm' },
   });
@@ -2874,7 +2958,7 @@ export function tailChartScene(g: SceneCtx): void {
   // touching the line, never covering the FORTUNE label or the pills)
   deskPresenter(g, {
     side: 'right',
-    x: W * 0.855, groundY: stageGroundY(H), rig: 2.7, // (C1) the shared floor — the 0.72W plate clears his column (B11 by separation)
+    x: W * 0.885, groundY: stageGroundY(H), rig: 2.7, // (C1/P3.2) the shared floor — the presenter OWNS 0.86W→1.0W
     gesture: 'presentL',
     pointAt: { x: gx + gw - 30, y: gy - gh * 0.30, w: 44, h: 44, hand: 'palm' },
   });
