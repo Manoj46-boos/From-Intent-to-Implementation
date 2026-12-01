@@ -102,7 +102,9 @@ function celloNote(dst: Float32Array, sr: number, t0: number, dur: number, midi:
   }
 }
 
-const VOICE_FN: Record<string, (d: Float32Array, sr: number, t0: number, dur: number, midi: number, g: number) => void> = {
+// (U1) exported for the headless mix — the score DSP is pure Float32Array
+// math, so the Kaggle path reuses the studio's own voices.
+export const VOICE_FN: Record<string, (d: Float32Array, sr: number, t0: number, dur: number, midi: number, g: number) => void> = {
   felt: feltNote, pad: padNote, sub: subNote, cello: celloNote,
 };
 
@@ -333,16 +335,38 @@ export async function renderMix(o: MixOptions): Promise<AudioBuffer> {
     }
   }
 
-  // 3. the dramatic silences — duck the bed to a breath before payoffs
+  // 3. (L8) THE ROOM TONE — the film's floor. A very quiet low-passed
+  // noise bed runs under the whole mix: when the score ducks before a
+  // payoff, the room keeps breathing (the audit measured 0.5–1.5s of
+  // near-silence 11+ times on a 26.7-minute film — dead-air reads as a
+  // player fault, not tension). The duck now lands at 0.35 of the bed
+  // with the room tone under it, and a soft silk riser breathes INTO
+  // each payoff — contrast around the silence, as the upgrade calls for.
+  {
+    let lpL = 0;
+    let lpR = 0;
+    for (let i = 0; i < totalSamples; i++) {
+      const wL = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+      const wR = (Math.sin(i * 78.233) * 12543.1234) % 1;
+      lpL += (wL - lpL) * 0.045;
+      lpR += (wR - lpR) * 0.045;
+      mixL[i] += lpL * 0.05;
+      mixR[i] += lpR * 0.05;
+    }
+  }
   for (const sw of timeline.silenceWindows) {
     const s0 = Math.max(0, Math.floor(sw.start / 1000 * sr));
     const s1 = Math.min(totalSamples, Math.ceil(sw.end / 1000 * sr));
     for (let i = s0; i < s1; i++) {
       const p = (i - s0) / Math.max(1, s1 - s0);
-      const duck = 0.06 + 0.94 * p * p; // dip fast, rise into the payoff
+      // (L8) the duck floors at 0.35 — a breath, not a blackout — and the
+      // rise eases the bed back under the payoff line
+      const duck = 0.35 + 0.65 * p * p;
       mixL[i] *= duck;
       mixR[i] *= duck;
     }
+    // the riser into the payoff — one soft silk breath landing at sw.end
+    addWhoosh(mixL, mixR, sr, Math.max(0, sw.end - 700), 1, 0.14);
   }
 
   // 4. the voice — mixed at the timeline's sentence starts, ducked bed

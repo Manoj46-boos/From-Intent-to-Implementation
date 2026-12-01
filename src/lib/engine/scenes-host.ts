@@ -22,7 +22,7 @@ import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse } 
 import { SceneCtx } from './scene-context';
 import { registerFigureArea, scaleForFigureArea } from './composition';
 import { registerText } from './collision';
-import { speakerIsSecond } from './narration';
+import { speakerIsSecond, activeRow } from './narration';
 import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
 import { drawStickmanV3, figureHeadRegistry } from './stickman-v3';
 
@@ -106,8 +106,16 @@ export function hostScene(g: SceneCtx): void {
 
   // the room
   paintBg(ctx, W, H, t, g.chapterTone);
-  // (B31) the wall re-dresses per scene
-  scenePlate(ctx, W, H, g.chapterTone, 1, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'host') });
+  // (H10) THE HOST'S WALL DRESSES PER CHAPTER — the register B31 built.
+  // The host seat hardcoded 'estate', so all nine chapters hung the same
+  // engraved founder-bust plate: a default-avatar prop on the film's
+  // most-used scene type. The plate family + seed now derive from the
+  // CHAPTER, so each act hangs its own art (estate → heirs → ledger …)
+  // and the seed keys to the scene so the hang never repeats inside an
+  // act.
+  const HOST_PLATE_FAMILIES = ['ledger', 'heirs', 'case', 'heirs', 'system', 'court', 'heirs', 'ledger', 'heirs'];
+  const hostFamily = HOST_PLATE_FAMILIES[Math.min(g.chapterIdx, HOST_PLATE_FAMILIES.length - 1)] ?? 'estate';
+  scenePlate(ctx, W, H, g.chapterTone, 1, hostFamily as any, { seed: String(`${g.chapterIdx}-${g.beat.scene.sceneKey ?? 'host'}`) });
   // the host's stage light
   subjectHalo(ctx, W * 0.30, H * 0.42, W * 0.20, 1);
   // the faint editorial column rules
@@ -307,7 +315,12 @@ export function duoCounselScene(g: SceneCtx): void {
     poseB = POSES.shrug;
     secondVariant = 'heir';
   } else if (mode === 'leave') {
-    const w = walkIn(W * 0.66, W * 1.12, t, 4200);
+    // (C1/U1) THE WALK-OUT STAYS INSIDE THE FRAME. The old target (W ×
+    // 1.12) put the walking figure's leg footprint — and the footwell
+    // blit's screen-space band — off the canvas, which is exactly where
+    // the node-canvas context died and the film's last 5 minutes froze.
+    // The exit target now clamps to a hand's width inside the right edge.
+    const w = walkIn(W * 0.66, Math.min(W * 1.12, W * 1.02 + 80), t, 4200);
     bWalk = w;
     secondVariant = 'heir';
   }
@@ -553,8 +566,15 @@ export function reckoningScene(g: SceneCtx): void {
     ctx.restore();
     registerText(`claim-${i}`, cx - W * 0.15, H * 0.32, W * 0.30, H * 0.18);
   });
-  // the host between them — the near hand PRESENTS the synthesis claim
+  // the host between them — (H15) NO ORPHAN CLAIM. The old seat pointed
+  // at the right chip only; "The pile stays intact" floated untouched —
+  // the industry's side, the exact comment-bait the beat exists for. The
+  // engagement now ALTERNATES with the sentences (activeRow over the two
+  // claims: each claim's edge gets the palm on its own sentence), and a
+  // gold connector runs from EACH claim card to the synthesis seal when
+  // it stamps, so both chips read as owned.
   subjectHalo(ctx, W * 0.5, H * 0.5, W * 0.17, 1.1);
+  const actClaim = activeRow(g, 2, 4600);
   const pose = poseAt(t, { gesture: 'openArms', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
   drawStickmanV3(ctx, W * 0.5, stageGroundY(H), HOST_RIG, t, {
     pose,
@@ -564,12 +584,28 @@ export function reckoningScene(g: SceneCtx): void {
     beatT: t,
     subject: true,
     figureTag: 'host',
-    // (P3.2 / audit B10) the palm lands ON the right claim card's LEFT
-    // EDGE — the palm center one hand-width left of the edge so the
-    // fingertips touch it (P3.2/B13 — frame 34: the palm covered the
-    // card's bottom edge where the verdict text sits)
-    pointAt: { x: W * 0.65 - 45, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' },
+    pointAt: actClaim === 0
+      ? { x: W * 0.35 + 8, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' }   // the LEFT chip's right edge
+      : { x: W * 0.65 - 45, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' }, // the RIGHT chip's left edge
   });
+  // the connector — each claim card links to the synthesis while it stamps
+  const stampAtC = Math.max(2200, g.d * 0.42);
+  if (t >= stampAtC) {
+    const connP = clamp01((t - stampAtC) / 500);
+    ctx.save();
+    ctx.globalAlpha = connP * 0.8;
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.75);
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(W * 0.20, H * 0.30);
+    ctx.quadraticCurveTo(W * 0.30, H * 0.21, W * 0.46, H * 0.175);
+    ctx.moveTo(W * 0.80, H * 0.30);
+    ctx.quadraticCurveTo(W * 0.70, H * 0.21, W * 0.54, H * 0.175);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
   // the seal stamps the synthesis — (A7) moved to the TOP title band:
   // the old seat (H·0.665) printed the film's key paradox chip ON the
   // presenter's thighs and beheaded the figure mid-frame. The stamp now
@@ -783,9 +819,13 @@ export function endScreenScene(g: SceneCtx): void {
   ctx.restore();
 
   // (E2) the watch-next plates — two dark-glass cards with play chevrons
+  // (M8) NO FAKE METADATA: the old plates baked durations for videos that
+  // do not exist ("18:40", "24:12") — stale lies on the film's last
+  // frame the moment episode timings slip. The chips carry evergreen
+  // labels instead (the tag shortens so it fits the floored label size).
   const wn = [
-    { title: 'The Trust Nobody Audits', tag: 'EPISODE 6 \u00b7 THE AUDIT TRAIL', dur: '18:40' },
-    { title: 'The Inheritance Trap', tag: 'EPISODE 4 \u00b7 THE CASE FILES', dur: '24:12' },
+    { title: 'The Trust Nobody Audits', tag: 'EPISODE 6', dur: 'NEXT FILM' },
+    { title: 'The Inheritance Trap', tag: 'EPISODE 4', dur: 'FULL FILM' },
   ];
   const wnW = W * 0.255;
   const wnH = H * 0.155;

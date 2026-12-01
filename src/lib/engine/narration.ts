@@ -74,6 +74,29 @@ export function rowFocusP(g: SceneCtx, row: number, periodMs = 4600): number {
   return 1;
 }
 
+// ── (U4-2) THE SECOND VISUAL CLOCK — the plate changes SHAPE, not just
+// color. On every sentence onset the ACTIVE row re-lays out at +4% scale
+// (rowLiftK) and the inactive rows dim one value step (rowDimA), so a
+// 40–60s hold recomposes itself every few seconds instead of holding one
+// frozen plate. Pure functions of (g, i) — scrub-safe, deterministic.
+
+/** the active row's scale factor — 1.04 when this row is the active one
+ *  and its reveal has seated, else 1.0. Scenes wrap their row draw in a
+ *  translate+scale around the row's own center with this factor. */
+export function rowLiftK(g: SceneCtx, i: number, count: number, periodMs = 4600): number {
+  if (count <= 1) return 1;
+  const act = activeRow(g, count, periodMs);
+  return i === act ? 1.04 : 1.0;
+}
+
+/** the inactive rows' dim factor — one value step (0.82) while a sentence
+ *  is live, so the plate's mass distribution shifts with every onset. */
+export function rowDimA(g: SceneCtx, i: number, count: number, periodMs = 4600): number {
+  if (count <= 1) return 1;
+  const act = activeRow(g, count, periodMs);
+  return i === act ? 1 : 0.82;
+}
+
 // ── (U20) the reveal-focus registry ────────────────────────────────────────
 // The centroid of the element the current sentence just revealed. Scenes
 // write it as a side effect of drawing; the camera reads it for the

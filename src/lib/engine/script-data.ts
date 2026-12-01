@@ -755,8 +755,9 @@ export const FIRST_UPLOAD_CUT: ChapterSpec[] = [
   SCRIPT[0],
   SCRIPT[1],
   SCRIPT[3],
-  {
-    ...SCRIPT[8],
-    beats: [SCRIPT[8].beats[0], SCRIPT[8].beats[1], SCRIPT[8].beats[2], SCRIPT[8].beats[3]],
-  },
+  // (U4-1) the FULL audit chapter closes the cut — cold open → broken
+  // statistic → 2026 data → one case file → the five-question audit, the
+  // verdict and the close. The whole chapter lands the cut inside the
+  // 10–14 minute envelope the retention benchmarks pay for.
+  SCRIPT[8],
 ];

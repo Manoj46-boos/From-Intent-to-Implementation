@@ -5,7 +5,7 @@
  * (the five-question save artifact).
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01, hashStr, wrapWords } from './easing';
+import { clamp, clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01, hashStr, wrapWords } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
@@ -21,7 +21,7 @@ import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 import { subjectHalo } from './effects';
 import { stageGroundY } from './scenes-host';
-import { narratedReveal, activeRow } from './narration';
+import { narratedReveal, activeRow, rowLiftK, rowDimA } from './narration';
 
 // ── bigText — the display statement ─────────────────────────────────────────
 // (B17/B19) the old cut held 10–20s on two lines of text in an empty room
@@ -329,7 +329,18 @@ export function stampCardScene(g: SceneCtx): void {
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
-    const standX = W * 0.885; // (P3.2) the presenter column
+    // (H16/A8) THE WITNESS WALKS INTO ARM'S REACH. The presenter column at
+    // 0.885W sits beyond the arm's 220px reach for a wide stamp — the palm
+    // could never touch the frame from there. The stance closes to 250px
+    // off the stamp's edge (measured with the SAME fitted size the stamp
+    // draws — the old fixed-86px measure mismatched the drawn frame),
+    // clamped inside the frame, so the fingertip lands ON the double rule
+    // like every honest touch in the film.
+    const stSize = Math.max(fitText(ctx, text, W * 0.62, FONT_UI, 86, 800), TYPE_FLOOR + 6);
+    setFont(ctx, FONT_UI, stSize, 800);
+    const stampW = ctx.measureText(text).width;
+    const stampEdge = W / 2 + stampW / 2 + 44;
+    let standX = clamp(stampEdge + 250, W * 0.66, W * 0.885);
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -343,10 +354,6 @@ export function stampCardScene(g: SceneCtx): void {
         landAt = t - w.walkMs;
       }
     }
-    // the stamp's right edge — measured like the stamp draws it
-    setFont(ctx, FONT_UI, 86, 800);
-    const stampW = ctx.measureText(text).width;
-    const stampEdge = W / 2 + Math.max(stampW / 2 + 44, W * 0.13);
     const pose = poseAt(t + 200, {
       gesture: walkPhase !== undefined ? 'walkPose' : (age > 0 ? 'presentL' : 'counsel'),
       speaking: g.speaking,
@@ -370,7 +377,7 @@ export function stampCardScene(g: SceneCtx): void {
       walkPhase,
       landAt,
       pointAt: t > 1050 && age > 0
-        ? { x: stampEdge + 22, y: H * 0.46 - 58, w: 14, h: 116, hand: 'palm' as const }
+        ? { x: stampEdge - 40, y: H * 0.46 - 58, w: 46, h: 116, hand: 'palm' as const }
         : undefined,
     });
   }
@@ -394,8 +401,14 @@ export function auditCardScene(g: SceneCtx): void {
   // band: the card was centered under the figure's column and the
   // presenter's body covered question three's text (frame 38). The card
   // caps at 0.56W centered at 0.44W; the presenter owns 0.85W→1.0W.
+  // (C4/U3) THE COMPLETION BAND IS RESERVED GEOMETRY: the card grows one
+  // step and the last row's zone ends ABOVE a dedicated completion strip
+  // — the foot rule and the AUDIT COMPLETE chip sit in their own band
+  // (py + cardH − 52), where no question can ever print under them. The
+  // old chip landed exactly on question five's first text line — two
+  // layers of type interleaved on the film's most screenshot-able frame.
   const cardW = W * 0.56;
-  const cardH = H * 0.545;
+  const cardH = H * 0.62;
   const cx = W * 0.44;
   const cy = H * 0.39;
   const px = cx - cardW / 2;
@@ -439,18 +452,28 @@ export function auditCardScene(g: SceneCtx): void {
   // first second. (D1/D4) the hold-variety stepper: ONE question is the
   // active row (gold edge + lift) and the active index advances with the
   // sentences — a 62s hold now changes state every few seconds.
-  const rowH = (cardH - 152) / questions.length;
+  const rowH = (cardH - 152 - 74) / questions.length;
   const verdict = mode === 'verdict';
   const actQ = activeRow(g, questions.length);
   questions.forEach((q, i) => {
     const pop = mode === 'intro' && i > 0 ? 0 : narratedReveal(g, i, questions.length);
     if (pop <= 0) return;
     const isActive = mode !== 'intro' && i === actQ;
+    // (U4-2/H17) the active question re-lays out at +4% around its own
+    // center; the idle questions dim one step — the save artifact
+    // recomposes on every sentence onset
+    const liftK = rowLiftK(g, i, questions.length);
+    const dimK = rowDimA(g, i, questions.length);
     const ry = py + 136 + i * rowH - (isActive ? 4 : 0);
     // (U20) the camera drifts to the question the VO is on
     if (isActive) setRevealFocus(px + cardW * 0.5, ry + rowH * 0.45, frameContext().t);
     ctx.save();
-    ctx.globalAlpha = inP * pop;
+    ctx.globalAlpha = inP * pop * dimK;
+    if (liftK !== 1) {
+      ctx.translate(px + cardW * 0.52, ry + rowH * 0.45);
+      ctx.scale(liftK, liftK);
+      ctx.translate(-(px + cardW * 0.52), -(ry + rowH * 0.45));
+    }
     if (isActive) {
       // the active row's gold edge — the hold's staged change
       ctx.fillStyle = rgba(PALETTE.gold, 0.12);
@@ -470,14 +493,14 @@ export function auditCardScene(g: SceneCtx): void {
     setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.letterSpacing = '3px';
-    ctx.fillText(q.kicker, px + 92, ry + Math.min(rowH * 0.16, 14));
+    ctx.fillText(q.kicker, px + 92, ry + Math.min(rowH * 0.18, 18));
     ctx.letterSpacing = '0px';
-    // the question — fixed 30px leading so wrapped lines never kiss the kicker
+    // the question — 36px leading so 32px wrapped lines never kiss the kicker
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = PALETTE.ink;
     const wrap = wrapWords((t) => ctx.measureText(t).width, q.q, cardW - 140, 3);
     wrap.forEach((ln, j) => {
-      ctx.fillText(ln, px + 92, ry + Math.max(rowH * 0.40, 40) + j * 30);
+      ctx.fillText(ln, px + 92, ry + Math.max(rowH * 0.42, 44) + j * 36);
     });
     ctx.restore();
   });
@@ -496,16 +519,18 @@ export function auditCardScene(g: SceneCtx): void {
       const completeP = clamp01((t - 400) / 600);
       ctx.save();
       ctx.globalAlpha = completeP;
+      // (C4) the completion strip — BELOW the question band, in its own
+      // reserved geometry (py + cardH − 52)
       ctx.strokeStyle = rgba(PALETTE.gold, 0.8);
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(px + 40, py + cardH - 62);
-      ctx.lineTo(px + cardW - 40, py + cardH - 62);
+      ctx.moveTo(px + 40, py + cardH - 52);
+      ctx.lineTo(px + cardW - 40, py + cardH - 52);
       ctx.stroke();
       const completeText = 'AUDIT COMPLETE \u00b7 RUN IT AT THE NEXT FAMILY MEETING';
-      chip(ctx, px + cardW - 44 - chipWidth(ctx, completeText, 26), py + cardH - 62, completeText, { tone: 'gold', size: 26, solid: true, allowSmall: true });
+      chip(ctx, px + cardW - 44 - chipWidth(ctx, completeText, 26), py + cardH - 52, completeText, { tone: 'gold', size: 26, solid: true });
       ctx.restore();
-      registerText('audit-complete', px + cardW - 560, py + cardH - 62, 520, 44);
+      registerText('audit-complete', px + cardW - 560, py + cardH - 52, 520, 44);
     }
   }
   // the verdict banner — INSIDE the safe band (B12): a solid fail strip

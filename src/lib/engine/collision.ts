@@ -90,6 +90,15 @@ export function registerText(id: string, x: number, y: number, w: number, h: num
   registerRect({ id, kind: 'content', x, y, w, h, depth: 6 });
 }
 
+/** (U3) the live content registry, read at draw time. The layout engine
+ *  nudges the presenter's center-line OUT of these rects before the
+ *  figure paints — the guard stops being a report and becomes a draw-time
+ *  resolution. Only 'content' rects participate: pills/fixed furniture
+ *  are screen-space and handled by their own laws. */
+export function liveContentRects(): GuardRect[] {
+  return REG.filter((r) => r.kind === 'content');
+}
+
 /** (P3.1) the figure's drawn ink bbox — registered by stickman-v3 as a
  *  side effect of drawing, so the sweep sees the TRUE drawn footprint. */
 export function registerFigureZone(id: string, x: number, y: number, w: number, h: number): void {

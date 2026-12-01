@@ -9,7 +9,7 @@
  */
 
 import { clamp01, easeOutExpo, easeOutCubic, hash01, lerp } from './easing';
-import { PALETTE, rgba, setFont, fitText, wrapText, roundRect, drawSeal, FONT_DISPLAY, FONT_UI, CAPTION_ZONE_TOP, TYPE_FLOOR, LABEL_FLOOR } from './theme';
+import { PALETTE, rgba, setFont, fitText, wrapText, roundRect, drawSeal, FONT_DISPLAY, FONT_UI, CAPTION_ZONE_TOP, TYPE_FLOOR, LABEL_FLOOR, drawSpaced } from './theme';
 import { registerCaptionPill } from './collision';
 
 export interface CaptionWord {
@@ -43,7 +43,11 @@ export function drawCaptions(
   const alpha = Math.min(enter, exit);
   const words = active.words;
   const maxW = W * CAPTION_MAX_W;
-  const SIZE = 36;
+  // (H9/U5) THE CAPTION MEETS THE FILM'S OWN FLOOR: the pill ran 36px —
+  // under the engine's own 40px "nothing the viewer must read" law, on
+  // the most-consumed text in the film (sound-off feeds, accessibility,
+  // non-native viewers in DE/Nordics). 40px by construction now.
+  const SIZE = 40;
   setFont(ctx, FONT_UI, SIZE, 700);
   const spaceW = ctx.measureText(' ').width;
   const rowH = SIZE * 1.36;
@@ -57,6 +61,14 @@ export function drawCaptions(
   // feet clear it with real air. The pill is layout, not overlay.
   const segs: { rows: CaptionWord[][]; t0: number; t1: number }[] = [];
   {
+    // (H9) THE SEGMENTER BREAKS AT CLAUSES, NOT AT WIDTH. The old flush
+    // fired wherever the row width ran out — pills opened mid-clause
+    // ("conversation feel like disrespect…", "banker has probably put in
+    // front of you…"). When a segment must flush, the break rewinds to
+    // the nearest CLAUSE BOUNDARY inside the current segment (a word
+    // ending in .!? or , ; : — —) so each pill opens where the sentence
+    // breathes. Width still wins when no boundary exists in the window.
+    const isBreak = (w: string): boolean => /[.!?,;:\u2014\u2013\u2026]\s*$/.test(w);
     let cur: CaptionWord[] = [];
     let curW = 0;
     let rowCount = 1;
@@ -75,16 +87,45 @@ export function drawCaptions(
         row.push(w);
         rw += ww + spaceW;
       }
+      // (H9) BALANCE THE ROWS — a lone dangling word on the last row
+      // reads as a broken line: if the last row carries a single word and
+      // the previous row is much wider, one word walks down to it (the
+      // pill still keeps every row inside the width cap).
+      if (entry.rows.length > 1 && entry.rows[entry.rows.length - 1].length === 1) {
+        const last = entry.rows[entry.rows.length - 1];
+        const prev = entry.rows[entry.rows.length - 2];
+        const prevW = prev.reduce((sm, w) => sm + ctx.measureText(w.w).width, 0) + spaceW * (prev.length - 1);
+        if (prev.length > 2 && prevW > maxW * 0.62) {
+          const moved = prev.pop() as CaptionWord;
+          last.unshift(moved);
+        }
+      }
       if (row.length) entry.rows.push(row);
       segs.push(entry);
       cur = [];
       curW = 0;
     };
-    for (const w of words) {
+    for (let wi = 0; wi < words.length; wi++) {
+      const w = words[wi];
       const ww = ctx.measureText(w.w).width;
       if (curW + ww + spaceW > maxW && cur.length) {
         rowCount += 1;
         if (rowCount > 2) {
+          // rewind to the last clause break INSIDE the current segment
+          // (never the word that caused the overflow; keep ≥ 2 words)
+          let cut = -1;
+          for (let b = cur.length - 2; b >= 1; b--) {
+            if (isBreak(cur[b].w)) { cut = b + 1; break; }
+          }
+          if (cut > 0) {
+            const rest = cur.slice(cut);
+            cur = cur.slice(0, cut);
+            flush();
+            cur = rest;
+            curW = rest.reduce((s, x) => s + ctx.measureText(x.w).width + spaceW, 0);
+            rowCount = 1 + Math.floor(curW / maxW);
+            continue;
+          }
           flush();
           rowCount = 1;
         }
@@ -254,8 +295,10 @@ export function drawProgressBar(
   const x1 = W * 0.92;
   const p = clamp01(tMs / Math.max(1, durationMs));
   ctx.save();
-  // the track
-  ctx.strokeStyle = rgba(PALETTE.ivoryFaint, 0.30);
+  // (L3) THE RAIL MUST READ AT 480p: the track rises from ivoryFaint
+  // 0.30 to 0.5, the chapter diamonds from 0.5 to 0.85 — orientation
+  // furniture the viewer can actually see under compression.
+  ctx.strokeStyle = rgba(PALETTE.ivoryFaint, 0.5);
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(x0, y);
@@ -281,7 +324,7 @@ export function drawProgressBar(
   // the chapter diamonds
   for (const ch of chapterRanges.slice(1)) {
     const cx = x0 + (x1 - x0) * clamp01(ch.startMs / Math.max(1, durationMs));
-    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.5);
+    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
     ctx.beginPath();
     ctx.moveTo(cx, y - 4);
     ctx.lineTo(cx + 4, y);
@@ -307,11 +350,12 @@ export function drawChapterLabel(
   ctx.globalAlpha = alpha;
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 700);
   ctx.fillStyle = rgba(PALETTE.gold, 0.9);
-  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '4px';
-  ctx.fillText(kicker.toUpperCase(), W * 0.08, H * 0.105);
-  ctx.letterSpacing = '0px';
+  // (M12) letter-spacing draws through the shared helper — identical on
+  // node-canvas and browser (ctx.letterSpacing is browser-only and was
+  // silently ignored by the offline harness, so the two targets painted
+  // different kickers).
+  drawSpaced(ctx, kicker.toUpperCase(), W * 0.08, H * 0.105, 4);
   ctx.restore();
 }
 

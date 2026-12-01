@@ -46,9 +46,12 @@ export function cadencePulse(
   } else {
     // the light sweep — the signature blade crossing the mid band
     const sy = H * (0.24 + hash01(seed * 5.3 + act) * 0.30);
-    // (U19) the band rises to 0.34H — the sweep's travel is FELT at
-    // mobile bitrate, not theoretical
-    lightSweep(ctx, 0, sy, W, H * 0.34, pulseAge, 0.8);
+    // (L5) THE ROOM'S BREATH READS AS LIGHT, NOT AS A PATTERN: the old
+    // 0.8-alpha blade over a 0.34H band crossed quiet holds as a visible
+    // grid shimmer (the audit caught it at 6:26). The sweep drops to a
+    // 0.3-alpha whisper over half the band — felt at the threshold of
+    // attention, never an overlay.
+    lightSweep(ctx, 0, sy, W, H * 0.17, pulseAge, 0.3);
   }
 }
 

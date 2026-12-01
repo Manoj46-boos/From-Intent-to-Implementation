@@ -38,7 +38,7 @@ if (flag('rebuild') || !fs.existsSync(path.join(BUILD, 'director.js'))) {
   const files = [
     'easing', 'theme', 'stage', 'collision', 'composition', 'effects', 'particles',
     'stickman', 'stickman-v3', 'charts', 'textfx', 'scene-context', 'scene-props',
-    'score', 'timeline', 'script-data', 'scenes-host', 'scenes-data', 'scenes-text',
+    'score', 'audio', 'timeline', 'script-data', 'scenes-host', 'scenes-data', 'scenes-text',
     'scene-registry', 'director',
   ].map((f) => path.join(REPO, 'src', 'lib', 'engine', f + '.ts'));
   execSync(
@@ -58,6 +58,7 @@ for (const [f, family, weight] of [
   ['Manrope-600.ttf', 'Manrope', 600],
   ['Manrope-700.ttf', 'Manrope', 700],
   ['Manrope-800.ttf', 'Manrope', 800],
+  ['NotoSansSC-proverb-subset.ttf', 'Noto Sans SC', 400],
 ]) {
   const p = path.join(REPO, 'public', 'fonts', f);
   if (fs.existsSync(p)) registerFont(p, { family, weight: String(weight) });
@@ -156,6 +157,10 @@ if (flag('thumb')) {
     { scene: 'statCards', nth: 1, frac: 0.60, kicker: 'THE LINE BREAKS' },
     { scene: 'statCards', nth: 5, frac: 0.58, kicker: 'HEIRS WANT OUT' },
     { scene: 'statCards', nth: 7, frac: 0.58, kicker: 'THEATER IS EXPENSIVE' },
+    // (U6) the audit's strongest candidate: the H51 lock ring (50.2%)
+    // with the presenter touching the arc — a composed, legible, on-brand
+    // hero frame that doubles as the cold-open redesign's source shot.
+    { scene: 'h51Lock', nth: 0, frac: 0.75, kicker: 'THE 50% RING' },
   ];
   const v = variants[Math.min(Number(arg('thumb', 0)) | 0, variants.length - 1)] ?? variants[0];
   const TW = 1280, TH = 720;
@@ -178,9 +183,12 @@ if (flag('thumb')) {
   tc.letterSpacing = '6px';
   tc.textAlign = 'center';
   tc.textBaseline = 'middle';
-  const kx = TW / 2, ky = 64;
+  // (U6) the pill seats in the BOTTOM band, over the desk's clear air —
+  // the scene's own kickers/chips live in the top band and the old top
+  // seat printed the variant tag ON them (v4/v5/v6 collisions).
+  const kx = TW / 2, ky = TH - 56;
   const kw = tc.measureText(v.kicker).width + 56;
-  tc.fillStyle = 'rgba(6,11,20,0.72)';
+  tc.fillStyle = 'rgba(6,11,20,0.78)';
   tc.beginPath();
   tc.roundRect(kx - kw / 2, ky - 30, kw, 60, 30);
   tc.fill();
@@ -208,7 +216,11 @@ if (flag('thumb')) {
   const outDir = arg('out-dir', path.join(REPO, 'evidence'));
   const count = Math.floor(tl.durationMs / step);
   console.log(`sweeping ${count} frames at ${step}ms…`);
-  for (let i = 0; i < Math.min(count, 240); i++) {
+  // (H18) THE SWEEP COVERS THE WHOLE FILM. The old cap of 240 frames
+  // ≈ 16 minutes hid the film's tail — exactly the zone where the C1
+  // canvas death froze the last 5 minutes, and why the author's own QA
+  // never saw it. The cap is the film's real frame count now.
+  for (let i = 0; i < count; i++) {
     const t = i * step;
     ctx.clearRect(0, 0, W, H);
     renderFrame(t);

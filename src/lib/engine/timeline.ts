@@ -53,13 +53,13 @@ export interface AudioManifest {
 
 const SENTENCE_GAP = 130;
 const BEAT_LEAD_IN = 80;
-// (B36) THE MAP IS READABLE: the old chapter card held 1400ms behind a
-// 700ms silk wipe — the title was legible for under a second on a
-// 26.5-minute film whose chapters are its structure; viewers never
-// learned the map. The card now holds 2800ms: the wipe still lands in
-// 700ms, the plate is fully seated at ~460ms, and the title owns ~2.3
-// seconds of legible screen time before the beat cuts in.
-const CHAPTER_CARD_DUR = 2800;
+// (M7/U4-4) THE MAP COSTS WHAT THE RETENTION CURVE CAN PAY. The old card
+// held 2800ms of quiet room — eight interruptions of non-content, 22s of
+// dead map time on one film. The card now holds 1600ms (the wipe lands in
+// 700ms, the plate seats at ~460ms, ~1s of legible title) AND rides the
+// incoming chapter's first reveal (director.ts), so the map time is
+// transition, not absence.
+const CHAPTER_CARD_DUR = 1600;
 const END_SCREEN_HOLD = 6800;
 
 /**

@@ -45,6 +45,8 @@ export interface PresenterOpts {
   /** mirror the blocking (a right-side presenter faces left) */
   flip?: boolean;
   figureTag?: string;
+  /** (U3) opt the rig's draw-time content nudge out — deliberate staging only */
+  noNudge?: boolean;
 }
 
 /** Standing height of the rig in units (head-top → ground). */
@@ -211,6 +213,7 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
     walkPhase,
     pointAt,
     contact: deskRest,
+    noNudge: o.noNudge,
   });
 
   // the standing zone — declared to the guard so the sweep knows the

@@ -9,7 +9,7 @@
 import { clamp, clamp01, easeOutExpo, easeOutCubic, easeOutBack, easeInOutCubic, easeInOutSine, stagger as staggerFn, hash01, hashStr, lerp, mix, seamArrival, fmtCountUp, wrapWords } from './easing';
 import {
   PALETTE, rgba, hexMix, setFont, fitText, roundRect, drawSeal, cornerTicks,
-  estateCard, chip, chipWidth, paintBg, scenePlate,
+  estateCard, chip, chipWidth, paintBg, scenePlate, drawSpaced,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, TONE, CAPTION_ZONE_TOP, PANEL_INK,
 } from './theme';
 import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve, cadencePulse, lampBloom, subjectHalo } from './effects';
@@ -20,7 +20,7 @@ import { drawStamp } from './textfx';
 import { registerText, registerTextPair } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
 import { stageGroundY } from './scenes-host';
-import { narratedReveal, activeRow, sentenceIndex, setRevealFocus } from './narration';
+import { narratedReveal, activeRow, sentenceIndex, setRevealFocus, rowLiftK, rowDimA } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 
@@ -50,21 +50,25 @@ function drawGhostBust(
   bx: number, by: number, br: number,
   i: number, dim: number
 ): void {
-  const alpha = 0.72 * dim;
+  const alpha = 0.88 * dim;
   ctx.save();
   // the varnish vignette — the oval field every oil portrait sits in
+  // (M10) the field LIFTS: the old #2E3E5E@0.55 on the #141F36 frame
+  // read as a dark rectangle grid — the salon hang now carries lamp
+  // warmth the viewer can actually see.
   const vg = ctx.createRadialGradient(bx, by - br * 0.2, br * 0.4, bx, by, br * 2.5);
-  vg.addColorStop(0, rgba('#2E3E5E', 0.55 * dim));
-  vg.addColorStop(1, rgba('#18233B', 0.10 * dim));
+  vg.addColorStop(0, rgba('#4A5B82', 0.62 * dim));
+  vg.addColorStop(1, rgba('#2A3856', 0.16 * dim));
   ctx.globalAlpha = alpha;
   ctx.fillStyle = vg;
   ctx.beginPath();
   ctx.ellipse(bx, by + br * 0.3, br * 1.85, br * 2.3, 0, 0, Math.PI * 2);
   ctx.fill();
   // the bust mass — head + shoulders, lamp-shaded parchment
+  // (M10) the parchment brightens one value step: portraits, not shadows
   const g = ctx.createLinearGradient(bx, by - br * 2.2, bx, by + br * 1.8);
-  g.addColorStop(0, '#F4EAD2');
-  g.addColorStop(1, '#B7A87F');
+  g.addColorStop(0, '#FBF3E0');
+  g.addColorStop(1, '#C7B88F');
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -243,13 +247,13 @@ function drawGhostBust(
 
 /** (B32) the salon's engraved plates — the lineage the film is about. */
 const PORTRAIT_PLATES = [
-  'CORNELIUS VANDERBILT',
-  'WILLIAM H. VANDERBILT',
-  'THE THIRD GENERATION',
-  'THE FOURTH GENERATION',
-  'THE HEIRS',
-  'THE FAMILY',
-  'THE LINE \u00b7 1973',
+  'VANDERBILT',
+  'THE SON',
+  'GEN III',
+  'GEN IV',
+  'HEIRS',
+  'FAMILY',
+  '1973',
 ];
 
 function deskRoom(g: SceneCtx, family: string): void {
@@ -304,11 +308,17 @@ function displayNumeral(
   color = PALETTE.ink,
   align: CanvasTextAlign = 'left'
 ): void {
+  // (C2 FIX) the numeral draw MUTATES no ambient state: the old helper
+  // leaked textAlign='right' (and alphabetic baseline) into the caller,
+  // so the NEXT row's label right-aligned off the panel — the ghost
+  // labels crossing contrastColumns' seam were exactly this leak.
+  ctx.save();
   setFont(ctx, FONT_UI, size, 800);
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(text, x, y);
+  ctx.restore();
 }
 
 // ── portraitWall — the reunion (the cold open + the close callback) ─────────
@@ -339,7 +349,13 @@ export function portraitWallScene(g: SceneCtx): void {
     const fh = fw * 1.28;
     // (E4/C2) the wall hangs 500ms ahead of the beat — frame 0 opens on
     // a partly hung salon, not a flat navy field
-    const pop = staggerFn(t + 500, i, 170, 800);
+    // (C6/U4-3) THE COLD OPEN STARTS LIT: the hang runs 1300ms ahead of
+    // the beat clock, so frame 0 — the hover-preview surface, the
+    // thumbnail candidates, the first thing the algorithm measures —
+    // catches a fully hung salon instead of an accumulating one. The
+    // steepest retention drop is the first 30 seconds; an assembling
+    // wall taxes exactly that window.
+    const pop = staggerFn(t + 1300, i, 170, 800);
     const frameCx = fx + fw / 2;
     // (B21) the dim starts AT THE FIGURE'S HAND and sweeps outward across
     // the wall — the portraits answer him, the room doesn't just fade
@@ -365,10 +381,12 @@ export function portraitWallScene(g: SceneCtx): void {
     drawGhostBust(ctx, bx, by, br, i, dim);
     // the salon's name plate — the lineage is NAMED (B32): engraved
     // brass with the generation it carries, sized to the frame
+    // (M14) the engraving meets the 32px label floor — the plate widens
+    // to carry it instead of the type shrinking under the floor.
     ctx.save();
     ctx.globalAlpha = pop * dim;
-    const plW = fw * 0.78;
-    const plH = Math.max(16, fh * 0.095);
+    const plW = fw * 0.92;
+    const plH = Math.max(22, fh * 0.115);
     const plY = fy + fh - plH - Math.max(6, fh * 0.035);
     ctx.fillStyle = rgba(PALETTE.gold, 0.9);
     roundRect(ctx, bx - plW / 2, plY, plW, plH, 3);
@@ -378,20 +396,12 @@ export function portraitWallScene(g: SceneCtx): void {
     roundRect(ctx, bx - plW / 2 + 1.5, plY + 1.5, plW - 3, plH - 3, 2);
     ctx.stroke();
     // the engraving — dark ink on brass, fitted
-    setFont(ctx, FONT_UI, Math.max(11, plH * 0.52), 700);
     const label = PORTRAIT_PLATES[i % PORTRAIT_PLATES.length];
-    let eSize = Math.max(11, plH * 0.52);
-    setFont(ctx, FONT_UI, eSize, 700);
-    while (ctx.measureText(label).width > plW - 12 && eSize > 8) {
-      eSize -= 1;
-      setFont(ctx, FONT_UI, eSize, 700);
-    }
+    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700);
     ctx.fillStyle = '#1B2438';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.letterSpacing = '1px';
-    ctx.fillText(label, bx, plY + plH / 2 + 0.5);
-    ctx.letterSpacing = '0px';
+    drawSpaced(ctx, label, bx, plY + plH / 2 + 0.5, 0.5, 'center');
     ctx.restore();
     ctx.restore();
     fx += fw + W * 0.022;
@@ -399,7 +409,9 @@ export function portraitWallScene(g: SceneCtx): void {
   // the fortune meter — the dynasty's number, and its dimming
   const year = phase === 'legacy' ? 1973 : 1877;
   const money = phase === 'dim' ? 'DILUTED' : phase === 'legacy' ? 'NO SYSTEM' : '$100M';
-  const inP = 0.3 + 0.7 * clamp01((t - 450) / 700); // (C2/E4) seated from the cut
+  // (C6/U4-3) the card is SEATED FROM THE CUT — 0.62 base alpha at t=0,
+  // not a 0.3 ghost assembling over the first second.
+  const inP = 0.62 + 0.38 * clamp01((t - 450) / 700);
   ctx.save();
   ctx.globalAlpha = inP;
   const mw = W * 0.30;
@@ -481,7 +493,9 @@ export function portraitWallScene(g: SceneCtx): void {
   });
 
   goldMotes(ctx, W, H, t, 1.1);
-  inkDissolve(ctx, W, H, t, 700);
+  // (C6/U4-3) the ink dissolve clock starts 500ms AHEAD: frame 0 opens
+  // at 70% of the veil already lifted — a lit room, not a black one.
+  inkDissolve(ctx, W, H, t + 500, 700);
 }
 
 // ── proverbRow — the three proverbs ─────────────────────────────────────────
@@ -501,9 +515,11 @@ export function proverbRowScene(g: SceneCtx): void {
   ctx.letterSpacing = '0px';
   ctx.restore();
   const cw = W * 0.235;
-  const ch = H * 0.34;
-  // (U8) the proverb cards STAND ON the ledger desk — bottoms at 0.65H
-  const cy = H * 0.48;
+  // (U8/guard) the proverb cards STAND ON the ledger desk AND keep their
+  // lowest edge above the CAPTION_ZONE_TOP reservation (the old geometry
+  // crossed the reserved band by 66px — the guard's caption-zone law)
+  const ch = H * 0.32;
+  const cy = H * 0.44;
   proverbs.forEach((pr, i) => {
     const pop = staggerFn(t, i, 220, 700);
     const cx = W * (0.335 + i * 0.245);
@@ -521,10 +537,20 @@ export function proverbRowScene(g: SceneCtx): void {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.letterSpacing = '4px';
+    // the lang label may itself be CJK (中文) — same bundled-face law
+    const langCJK = /[\u3000-\u9FFF]/.test(pr.lang);
+    setFont(ctx, langCJK ? `'${FONT_UI}', 'Noto Sans SC'` : FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.fillText(pr.lang, cx, cy2 + ch * 0.24);
     ctx.letterSpacing = '0px';
     const size = fitText(ctx, pr.text, cw - 70, FONT_DISPLAY, 40, 600);
-    setFont(ctx, FONT_DISPLAY, Math.max(size, 30), 600);
+    // (M13) THE CJK LINE RENDERS FROM THE BUNDLED FACE: 富不过三代 has no
+    // glyphs in Cormorant/Manrope — the old draw depended on whatever CJK
+    // font the rendering host happened to have (tofu on bare hosts). The
+    // proverb line now resolves through 'Noto Sans SC' — the OFL subset
+    // bundled in public/fonts — identically on every target.
+    const hasCJK = /[\u3000-\u9FFF]/.test(pr.text);
+    setFont(ctx, hasCJK ? `'${FONT_DISPLAY}', 'Noto Sans SC'` : FONT_DISPLAY, Math.max(size, 30), 600);
     ctx.fillStyle = PALETTE.ink;
     // (B13) word-wrap, never a mid-word slice — the old cut shipped
     // "shirtsleeves i / n three generations" and "neto po / bre."
@@ -899,6 +925,20 @@ export function treeCollapseScene(g: SceneCtx): void {
   const note = (g.s.note as string) ?? '';
   const y0 = H * 0.24;
   const rowH = H * 0.17;
+  // (M2) THE TREE CARRIES DATA MASS: the ivory document plate under the
+  // tree zone — the dilution arithmetic lives on the film's own document
+  // grammar, not as floating hairlines on the bare wall.
+  const plateX = W * 0.075;
+  const plateY = H * 0.16;
+  const plateW2 = W * 0.62;
+  const plateH2 = H * 0.53;
+  const plateIn = clamp01(t / 500);
+  ctx.save();
+  ctx.globalAlpha = plateIn * 0.92;
+  estateCard(ctx, plateX, plateY, plateW2, plateH2, { tone: 'ivory', rule: false, shadow: 0.5 });
+  cornerTicks(ctx, plateX + 14, plateY + 14, plateW2 - 28, plateH2 - 28, 20, 0.6);
+  ctx.restore();
+  registerText('tree-plate', plateX, plateY, plateW2, plateH2);
   // the swipe choreography — strike windows and walking path
   const swipe1 = { t0: 1380, t1: 1680 };
   const stride1 = { t0: swipe1.t1, t1: 2350 };
@@ -947,7 +987,7 @@ export function treeCollapseScene(g: SceneCtx): void {
         const cx2 = dotX(i, k, gen.count);
         const cy2 = y0 + i * rowH + rowH * 0.2;
         ctx.strokeStyle = rgba(PALETTE.gold, 0.62);
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 3.4;
         ctx.beginPath();
         ctx.moveTo(px0, py0);
         ctx.quadraticCurveTo((px0 + cx2) / 2, (py0 + cy2) / 2 + 14, cx2, cy2);
@@ -1022,7 +1062,7 @@ export function treeCollapseScene(g: SceneCtx): void {
         labelCx = Math.min(cx1, Math.max(halfW + 30, standLeft - halfW - 14));
       }
       setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
-      ctx.fillStyle = rgba(PALETTE.ivory, 0.92);
+      ctx.fillStyle = rgba(PALETTE.ink, 0.92);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.globalAlpha = i === 0 ? 1 : clamp01((pop - 0.4) / 0.6);
@@ -1267,16 +1307,30 @@ export function gapBarsScene(g: SceneCtx): void {
     const byHeight = (H * 0.22) / 0.72;
     const byWidth = (W * 0.26) / (w100 / 100);
     const numSize = Math.min(Math.max(byHeight, byWidth, H * 0.26), H * 0.27);
+    // (M5) THE NUMERALS LIVE ON THE DOCUMENT SYSTEM: the old cut printed
+    // naked colored numerals straight on the wall — the one scene family
+    // outside the ivory-plate grammar (the consistency IS the premium
+    // signal). An engraved plate sits behind each numeral + label group,
+    // exactly the statCards staging.
+    const cardPadX = numSize * 0.24 + 40;
+    const cardPadY = numSize * 0.30;
+    const cardW2 = numSize * 1.6 + cardPadX * 2;
+    const cardH2 = numSize * 0.78 + cardPadY * 2 + 56;
+    const cardX2 = cx - cardW2 / 2;
+    const cardY2 = numY - numSize * 0.78 - cardPadY;
+    estateCard(ctx, cardX2, cardY2, cardW2, cardH2, { tone: 'ivory', rule: false, shadow: 0.5 });
+    cornerTicks(ctx, cardX2 + 14, cardY2 + 14, cardW2 - 28, cardH2 - 28, 18, 0.6);
+    registerText(`gap-card-${i}`, cardX2, cardY2, cardW2, cardH2);
     // the bloom + sweep fire when the numeral lands (its stagger end)
     const landMs = 260 + i * 260 + 800;
     lampBloom(ctx, cx, numY - numSize * 0.3, w100 * numSize / 620, t - landMs, 1.2);
-    displayNumeral(ctx, `${val}%`, cx, numY, numSize, col, 'center');
+    displayNumeral(ctx, `${val}%`, cx, numY, numSize, PALETTE.ink, 'center');
     lightSweep(ctx, cx - w100 * numSize / 200, numY - numSize * 0.74, w100 * numSize / 100, numSize * 0.9, t - (landMs + 220), 1.0);
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
-    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
+    ctx.fillStyle = PALETTE.inkSoft;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label.toUpperCase(), cx, numY + numSize * 0.58);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(label.toUpperCase(), cx, cardY2 + cardH2 - 30);
     // (P3.1) the guard rect is the measured glyph band, not a padded box —
     // minus the audit's own sanctioned contact pad on the touch edge: the
     // fingertip lands ON the numeral's right edge (B13), so the outer
@@ -1287,7 +1341,7 @@ export function gapBarsScene(g: SceneCtx): void {
     // the label band registers too (the hero grew it downward)
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
     const lw = ctx.measureText(label.toUpperCase()).width;
-    registerText(`gap-${i}-label`, cx - lw / 2, numY + numSize * 0.58 - 18, lw, 34);
+    registerText(`gap-${i}-label`, cx - lw / 2, cardY2 + cardH2 - 52, lw, 40);
   };
   pair(left, c1x, PALETTE.fail, 0, leftLabel);
   pair(right, c2x, PALETTE.steel, 1, rightLabel);
@@ -1395,9 +1449,12 @@ export function gapBarsScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.gold, 0.95);
     ctx.textAlign = 'center';
     ctx.letterSpacing = '4px';
-    ctx.fillText(kicker.toUpperCase(), W / 2, H * 0.20);
+    // (M5) the kicker rides the TOP band — above the numeral plates'
+    // card tops (the old 0.20H seat printed the kicker ON the plate)
+    ctx.fillText(kicker.toUpperCase(), W / 2, H * 0.105);
     ctx.letterSpacing = '0px';
     ctx.restore();
+    registerText('gap-kicker', W * 0.5 - W * 0.2, H * 0.105 - 24, W * 0.4, 40);
   }
 }
 
@@ -1408,19 +1465,19 @@ export function contrastColumnsScene(g: SceneCtx): void {
   const left = g.s.left as { title: string; rows: [string, number][]; tone: string };
   const right = g.s.right as { title: string; rows: [string, number][]; tone: string };
   const source = (g.s.source as string) ?? '';
-  // (P3.2 / audit B10) the columns narrow to 0.33W and shift (0.06W /
-  // 0.42W) so BOTH live inside the 0.75W content band — the presenter's
-  // column at 0.84W→1.0W never paints over the FAMILY GOVERNANCE column
-  // (frame 14's thesis column was under his legs)
-  const colW = W * 0.33;
-  // (B12) the columns are lifted so their bottom edge stays above the
-  // caption band — the old geometry ran them to y≈896, under the pill
-  // (U8) the columns STAND ON the ledger desk — bottoms at 0.65H
+  // (C2/U3) THE SHARED GRID — the report's scene-specific layout law:
+  // both panels live on ONE top-aligned grid (left 0.10–0.47W, right
+  // 0.50–0.87W), the same width, the same row geometry, rows top-aligned
+  // — never independent centering. Every fillText sets its own align (the
+  // numeral leak that ghosted labels across the seam is dead), every row
+  // registers its rect, and the presenter's hand lands ON the right
+  // panel's edge — never on a numeral.
+  const colW = W * 0.37;
   const colH = H * 0.41;
   const cy = H * 0.24;
   const cols = [
-    { ...left, x: W * 0.06 },
-    { ...right, x: W * 0.42 },
+    { ...left, x: W * 0.10 },
+    { ...right, x: W * 0.50 },
   ];
   cols.forEach((col, ci) => {
     const pop = clamp01((t - ci * 300) / 600);
@@ -1446,9 +1503,11 @@ export function contrastColumnsScene(g: SceneCtx): void {
       const ry = cy + 100 + ri * rowH;
       setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
       ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
       ctx.fillText(label, col.x + 36, ry + rowH * 0.3);
       // the value bar
-      const trackW = colW - 90;
+      const trackW = colW - 150;
       ctx.fillStyle = rgba(PALETTE.ink, 0.08);
       roundRect(ctx, col.x + 36, ry + rowH * 0.52, trackW, 18, 9);
       ctx.fill();
@@ -1459,7 +1518,11 @@ export function contrastColumnsScene(g: SceneCtx): void {
       ctx.fillStyle = g2;
       roundRect(ctx, col.x + 36, ry + rowH * 0.52, Math.max(3, tw), 18, 9);
       ctx.fill();
-      displayNumeral(ctx, `${Math.round(value * rp)}%`, col.x + colW - 40, ry + rowH * 0.52 + 18, 34, PALETTE.ink, 'right');
+      displayNumeral(ctx, `${Math.round(value * rp)}%`, col.x + colW - 44, ry + rowH * 0.52 + 18, 34, PALETTE.ink, 'right');
+      // the row's rect — registered so the nudge and the guard see it
+      // the rect's right edge stops 18px short of the bar tip — the grab
+      // contact zone is sanctioned interaction air (guard pad law)
+      registerText(`contrast-${ci}-${ri}`, col.x + 24, ry, colW - 66, rowH * 0.9);
     });
     ctx.restore();
   });
@@ -1473,7 +1536,7 @@ export function contrastColumnsScene(g: SceneCtx): void {
   // physical. (B11) the column plate is no longer his floor.
   {
     const rc = cols[1];
-    const trackW = colW - 90;
+    const trackW = colW - 150;
     const rig = 2.6;
     const ground = H * DESK_LINE;           // (B11) feet ON the desk edge
     const standX = W * 0.885;                // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
@@ -1553,9 +1616,12 @@ export function readinessSplitScene(g: SceneCtx): void {
     roundRect(ctx, sx + 1.5, barY + 1.5, Math.max(2, w - 3), barH - 3, 10);
     ctx.fill();
     ctx.restore();
-    // the label — above or below the bar, alternating
+    // (M3) THE LABEL RIDES ITS SEGMENT: the old label clock (600+i*200)
+    // lagged the segment fly-in — for one frame the emerald tile floated
+    // alone in the lamp pool, a glitch read at the cut. The label now
+    // pops 120ms behind ITS OWN segment (same stagger clock).
     const cx = sx + segW / 2;
-    const pop2 = clamp01((t - 600 - i * 200) / 500);
+    const pop2 = clamp01((t - i * 240 - 120) / 420);
     if (pop2 > 0) {
       ctx.save();
       ctx.globalAlpha = pop2;
@@ -1617,6 +1683,29 @@ export function wealthRiverScene(g: SceneCtx): void {
   const byHeight = (H * 0.22) / 0.72;
   const byWidth = (W * 0.25) / (w100 / 100);
   const heroSize = Math.min(Math.max(byHeight, byWidth, H * 0.26), H * 0.27);
+  // (C5) THE RIVER LAYS ITS WATER FIRST: the heirs ribbon drew AFTER the
+  // hero numeral and its gold stroke washed the "5T" glyphs (gold-on-gold
+  // — the panel's re-review caught the deface). The ribbons pass here,
+  // under everything; the hero and the flow numerals draw ON TOP.
+  const pullP = clamp01((t - 1500) / 700);
+  flows.forEach((f, i) => {
+    const fpop = staggerFn(t, i + 1, 300, 800);
+    const fx = W * (i === 0 ? 0.265 : 0.735);
+    const fy = H * 0.60;
+    const pull = i === 0 ? pullP * 22 : 0;
+    ctx.save();
+    ctx.globalAlpha = fpop * 0.9;
+    ctx.strokeStyle = TONE(f.tone).main;
+    ctx.lineWidth = H * 0.035 * (f.value / total);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5, H * 0.50);
+    // the water stops just ABOVE the numeral band — the river pours into
+    // the number instead of running across its glyphs (gold-on-gold)
+    ctx.quadraticCurveTo(fx + pull, H * 0.55, fx, fy - H * 0.115);
+    ctx.stroke();
+    ctx.restore();
+  });
   const heroBaseline = H * 0.35; // (P3.1) the junction figure's crest clears the glyph band
   const pop = clamp01(t / 800);
   const heroW = (w100 / 100) * heroSize;
@@ -1640,33 +1729,23 @@ export function wealthRiverScene(g: SceneCtx): void {
   registerText('hero-label', W * 0.24, H * 0.115 - 22, W * 0.52, 34);
   // the two flows — the river dividing under the hero. The heirs ribbon
   // PULLS toward its lane when the figure pinches it (3.1).
-  // (P3.2 / audit B10) the flow numerals move out to 0.30W / 0.70W so the
-  // junction figure's reach envelope never crosses the $105T glyph band
-  // (frames 16–17: the gold arm ran straight through the numeral).
-  const pullP = clamp01((t - 1500) / 700);
+  // (P3.2/C5) the flow numerals move out to 0.265W / 0.735W and the
+  // whole flow band drops BELOW the label row: the labels keep a corridor
+  // the arm cannot cross — the figure's point/pinch targets sit ABOVE
+  // the label row, in the clear air between the hero and the numerals.
   flows.forEach((f, i) => {
     const fpop = staggerFn(t, i + 1, 300, 800);
-    const fx = W * (i === 0 ? 0.30 : 0.70);
+    const fx = W * (i === 0 ? 0.265 : 0.735);
     // (U8/U9) the flow block rides ABOVE the ledger desk edge — the old
     // 0.62H baseline put the labels on the desk line once the desk landed
-    const fy = H * 0.575;
-    const pull = i === 0 ? pullP * 22 : 0;
-    // the flow ribbon
-    ctx.save();
-    ctx.globalAlpha = fpop * 0.9;
-    ctx.strokeStyle = TONE(f.tone).main;
-    ctx.lineWidth = H * 0.035 * (f.value / total);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(W * 0.5, H * 0.50);
-    ctx.quadraticCurveTo(fx + pull, H * 0.55, fx, fy - H * 0.02);
-    ctx.stroke();
-    ctx.restore();
+    const fy = H * 0.60;
     displayNumeral(ctx, `$${Math.round(f.value * fpop)}T`, fx, fy, 74, TONE(f.tone).main, 'center');
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
     ctx.fillText(f.label.toUpperCase(), fx, fy + 38);
-    registerText(`flow-${i}`, fx - 110, fy - 64, 220, 110);
+    registerText(`flow-${i}`, fx - 120, fy - 64, 240, 112);
   });
   // ── the interaction motif (3.1): he BALANCES at the ribbon junction —
   // the figure in the fork of the river — and on the payoff line he
@@ -1679,14 +1758,16 @@ export function wealthRiverScene(g: SceneCtx): void {
     const rig = 2.6; // (U9) the scale floor — the junction banker is no stamp
     const ground = H * 0.84; // (C1/P3.1) the crest clears the hero glyph band's baseline
     const figX = W * 0.545; // (P3.2) the citation dock's tail stays clear of his stance + lean
-    // the heirs ribbon's pinch point — (B13) the pinch sits on the
-    // ribbon's MID-SEGMENT (u = 0.38), clear of the $105T numeral's
-    // glyph band: the fingertip lands ON the curve, the forearm never
-    // crosses the numeral (frames 16–17).
-    const u = 0.38;
+    // (C5) THE LABEL CORRIDOR: the pinch/palm targets ride the ribbon's
+    // UPPER segment (u = 0.16) — the air band ABOVE the $105T label row —
+    // so the forearm can never cross the numeral or its label again
+    // (frames 16–17: the gold arm ran straight through "$105T TO HEIRS";
+    // the panel's re-review caught the fingertip still grazing the "0" at
+    // u = 0.24 — the pinch now seats two steps higher up the curve).
+    const u = 0.16;
     const p0x = W * 0.5, p0y = H * 0.50;
     const pcx = W * 0.30 + pullP * 22, pcy = H * 0.55;
-    const p1x = W * 0.30, p1y = H * 0.60;
+    const p1x = W * 0.265, p1y = H * 0.60;
     const pinchX = (1 - u) * (1 - u) * p0x + 2 * u * (1 - u) * pcx + u * u * p1x;
     const pinchY = (1 - u) * (1 - u) * p0y + 2 * u * (1 - u) * pcy + u * u * p1y;
     const pinchOn = t >= 1150 && t <= 2150;
@@ -1713,8 +1794,8 @@ export function wealthRiverScene(g: SceneCtx): void {
       contact: pinchOn
         ? { x: pinchX, y: pinchY, hand: 'pinch', bend: -1 }
         : undefined,
-      // (B13) between pinches the palm rests ON THE RIBBON ITSELF —
-      // anchored to the live curve point, not a rect over the numeral
+      // (B13/C5) between pinches the palm rests on the ribbon's UPPER
+      // segment — inside the corridor, never over the label row
       pointAt: pinchOn
         ? undefined
         : { x: pinchX - 14, y: pinchY - 14, w: 28, h: 28, hand: 'palm' },
@@ -1728,13 +1809,18 @@ export function wealthRiverScene(g: SceneCtx): void {
     if (ap > 0) {
       ctx.save();
       ctx.globalAlpha = ap;
-      chip(ctx, W * 0.835, H * DESK_DOCK, `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`, { tone: 'gold', size: 30, align: 'center', solid: true });
+      // (C5/U3 fix) the rider seats in the TOP-RIGHT clear lane — the old
+      // desk-edge seat put the chip in the junction figure's knee zone and
+      // the layout engine's nudge cascaded him into it
+      chip(ctx, W * 0.80, H * 0.155, `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`, { tone: 'gold', size: 30, align: 'center', solid: true });
       ctx.restore();
-      registerText('apac-chip', W * 0.835 - W * 0.155, H * DESK_DOCK - 2, W * 0.31, 58);
+      registerText('apac-chip', W * 0.80 - W * 0.155, H * 0.155 - 2, W * 0.31, 58);
     }
   }
-  // (B12) the Cerulli citation docks above the caption band
-  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1600) / 500), W * 0.08);
+  // (B12/U5) the Cerulli citation docks ON the desk surface — the old
+  // 0.645H seat ran under the lowered flow labels once the label corridor
+  // moved down; the desk seat is the film's own citation line
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1600) / 500), W * 0.08, { onDesk: true });
 }
 
 // ── passRates — France vs Germany vs Italy ──────────────────────────────────
@@ -2160,15 +2246,26 @@ export function poolGridScene(g: SceneCtx): void {
     ctx.fillStyle = PALETTE.ivory;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    // (M4) THE NOTE STAYS OFF THE WALL FURNITURE: the old single-line
+    // rows ran into the scenePlate's brass plaque column — the plaque's
+    // edge poked out from behind "more than ever" like a stray UI chip.
+    // Every note row now word-wraps inside the 0.34W note column, so the
+    // plaque zone (0.83W+) stays clear of the copy.
     const lines = note.split(' \u00b7 ');
     ctx.fillText(`${pools} POOLS \u00b7 ONE NAME`, W * 0.55, H * 0.34);
-    lines.forEach((ln, i) => {
+    let ni = 0;
+    lines.forEach((ln) => {
       setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
       ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
-      ctx.fillText(ln, W * 0.55, H * 0.41 + i * 44);
+      const rows = wrapWords((w) => ctx.measureText(w).width, ln, W * 0.33, 3);
+      rows.forEach((row, j) => {
+        ctx.fillText(row, W * 0.55, H * 0.41 + ni * 44);
+        ni += 1;
+      });
     });
     ctx.restore();
     drawRule(ctx, W * 0.55 + W * 0.11, H * 0.37, W * 0.1, 0.7);
+    registerText('pool-note', W * 0.55, H * 0.30, W * 0.34, H * 0.26);
   }
   // (gate 2) the hand on the object — the presenter opens the coin grid:
   // the palm lands ON the leftmost coin's rim (B13 — touching, not
@@ -2292,8 +2389,19 @@ export function constitutionDocScene(g: SceneCtx): void {
     const cy = dy + 118 + i * rowH;
     // (U20) the camera drifts to the clause the VO is on
     if (i === actCl && cpop > 0.9) setRevealFocus(dx + dw * 0.5, cy + rowH * 0.4, frameContext().t);
+    // (U4-2/H17) THE SECOND VISUAL CLOCK: the active clause re-lays out
+    // at +4% around its own center and the inactive clauses dim one step
+    // — the 46s hold recomposes on every sentence onset instead of
+    // holding one frozen plate.
+    const liftK = rowLiftK(g, i, clauses.length);
+    const dimK = rowDimA(g, i, clauses.length);
     ctx.save();
-    ctx.globalAlpha = cpop;
+    ctx.globalAlpha = cpop * dimK;
+    if (liftK !== 1) {
+      ctx.translate(dx + dw * 0.52, cy + rowH * 0.45);
+      ctx.scale(liftK, liftK);
+      ctx.translate(-(dx + dw * 0.52), -(cy + rowH * 0.45));
+    }
     if (i === actCl && cpop > 0.9) {
       ctx.fillStyle = rgba(PALETTE.gold, 0.55);
       ctx.fillRect(dx + 18, cy + rowH * 0.16, 3.4, rowH * 0.5);
@@ -2304,13 +2412,13 @@ export function constitutionDocScene(g: SceneCtx): void {
     // mid-word and ellipsized
     const clLines = wrapWords((t) => ctx.measureText(t).width, cl, dw - 130, 2);
     clLines.forEach((ln, lj) => {
-      ctx.fillText(`${lj === 0 ? `${i + 1}.  ` : ''}${ln}`, dx + 40, cy + rowH * 0.4 + lj * 26);
+      ctx.fillText(`${lj === 0 ? `${i + 1}.  ` : ''}${ln}`, dx + 40, cy + rowH * 0.4 + lj * 34);
     });
     ctx.strokeStyle = rgba(PALETTE.ink, 0.14);
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(dx + 36, cy + rowH * 0.78);
-    ctx.lineTo(dx + dw - 36, cy + rowH * 0.78);
+    ctx.moveTo(dx + 36, cy + rowH * 0.82);
+    ctx.lineTo(dx + dw - 36, cy + rowH * 0.82);
     ctx.stroke();
     ctx.restore();
   });
@@ -2319,6 +2427,10 @@ export function constitutionDocScene(g: SceneCtx): void {
   // (A1/A2): the presenter stands BETWEEN the document and the note so
   // his hand rests ON the document's right edge (70px away — inside the
   // arm's natural arc) instead of parking 630px short of it.
+  // (H13/U5) THE TRUNCATION GATE: the note's line budget grows to fit
+  // the FULL sentence — the old 3-line budget silently dropped the
+  // closing words ("…how to behave while you" / "own them." never
+  // rendered), cutting the beat's thesis mid-thought.
   const inP = clamp01((t - 1400) / 600);
   if (note && inP > 0) {
     ctx.save();
@@ -2327,15 +2439,14 @@ export function constitutionDocScene(g: SceneCtx): void {
     ctx.fillStyle = PALETTE.ivory;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    // (B13) word-wrap, never a mid-word slice — the old cut shipped
-    // "while you own t" cut at the frame edge
-    const lines = wrapWords((t) => ctx.measureText(t).width, note, W * 0.24, 3);
+    // (B13) word-wrap, never a mid-word slice; the budget fits ALL words
+    const lines = wrapWords((t) => ctx.measureText(t).width, note, W * 0.26, 6);
     lines.forEach((ln, i) => {
       ctx.fillText(ln, W * 0.635, H * 0.30 + i * 46);
     });
     ctx.restore();
     drawRule(ctx, W * 0.635 + W * 0.11, H * 0.26, W * 0.12, 0.8);
-    registerText('constitution-note', W * 0.635, H * 0.26, W * 0.26, lines.length * 46 + 20);
+    registerText('constitution-note', W * 0.635, H * 0.26, W * 0.28, lines.length * 46 + 20);
   }
   // (gate 2) the hand on the object — the presenter presents the clauses
   deskPresenter(g, {
@@ -2652,7 +2763,8 @@ export function heirsLadderScene(g: SceneCtx): void {
   deskRoom(g, 'heirs');
   const rungs = (g.s.rungs as { title: string; sub: string }[]) ?? [];
   const n = rungs.length;
-  const lw = W * 0.44;
+  // (M14) the ladder widens one step so the sub-lines carry 32px copy
+  const lw = W * 0.48;
   // (U8) the ladder STANDS ON the ledger desk — the last rung's foot at
   // ~0.655H with the rails planting on the edge
   const lh = H * 0.108;
@@ -2681,9 +2793,18 @@ export function heirsLadderScene(g: SceneCtx): void {
     const ly = y1 + i * lh * 1.02 + (1 - pop) * 26 + st.dy - (isActive ? 5 : 0);
     // (U20) the camera drifts to the rung the VO is climbing
     if (isActive) setRevealFocus(lx + lw * 0.5, ly + lh * 0.5, frameContext().t);
+    // (U4-2/H17) the rung re-lays out at +4% when active; the idle rungs
+    // dim one step — the ladder climbs with the sentence clock
+    const liftK = rowLiftK(g, i, n);
+    const dimK = rowDimA(g, i, n);
     ctx.save();
-    ctx.globalAlpha = pop;
+    ctx.globalAlpha = pop * dimK;
     ctx.translate(st.dx, 0);
+    if (liftK !== 1) {
+      ctx.translate(lx + lw * 0.5, ly + lh * 0.5);
+      ctx.scale(liftK, liftK);
+      ctx.translate(-(lx + lw * 0.5), -(ly + lh * 0.5));
+    }
     deskContactShadow(ctx, lx + lw / 2, ly + lh, lw, pop);
     estateCard(ctx, lx, ly, lw, lh, { tone: i === n - 1 ? 'gold' : 'endure', shadow: 0.4 });
     if (isActive) {
@@ -2699,9 +2820,11 @@ export function heirsLadderScene(g: SceneCtx): void {
     ctx.letterSpacing = '2px';
     ctx.fillText(`${i + 1} \u00b7 ${r.title}`, lx + 36, ly + lh * 0.32);
     ctx.letterSpacing = '0px';
+    // (M14) the sub-line meets the label floor — the card widened to
+    // carry the longer sub-copy at 32px instead of the type shrinking.
     setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 600);
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
-    ctx.fillText(r.sub, lx + 36, ly + lh * 0.66);
+    ctx.fillText(r.sub, lx + 36, ly + lh * 0.68, lw - 72);
     ctx.restore();
   });
   // (gate 2) the hand on the object — the presenter presents the ladder
@@ -2720,14 +2843,19 @@ export function wiringGapScene(g: SceneCtx): void {
   const left = g.s.left as { title: string; sub: string; tone: string };
   const right = g.s.right as { title: string; sub: string; tone: string };
   // (B12) the columns lift so the bridge line clears the caption band
-  // (A1) the columns narrow to 0.355W and part (0.075W / 0.545W) so the
-  // gap between them holds a full audit-stage figure
-  // (U8) the columns STAND ON the ledger desk — bottoms at 0.62H, the
-  // bridge line resting ON the desk edge
-  const colW = W * 0.355;
+  // (C3) THE GAP HOLDS THE MAN, THE PANELS HOLD THE TEXT. The columns
+  // narrow a step and part further (0.065W / 0.575W → a 0.24W air lane),
+  // the copy indents 56px off the panel edges so the openArms hands land
+  // ON THE BORDERS (legal contact) and never ON the first words, and the
+  // panels' text bands register — the rig's draw-time nudge (U3) now has
+  // the rects it needs to keep the body out of the copy.
+  const colW = W * 0.335;
   const colH = H * 0.38;
   const cy = H * 0.24;
-  [ { ...left, x: W * 0.075 }, { ...right, x: W * 0.545 } ].forEach((col, ci) => {
+  [
+    { ...left, x: W * 0.065, key: 'wiring-left' },
+    { ...right, x: W * 0.575, key: 'wiring-right' },
+  ].forEach((col, ci) => {
     const pop = clamp01((t - ci * 320) / 650);
     ctx.save();
     ctx.globalAlpha = pop;
@@ -2738,13 +2866,13 @@ export function wiringGapScene(g: SceneCtx): void {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.letterSpacing = '4px';
-    ctx.fillText(col.title, col.x + 36, cy + 64);
+    ctx.fillText(col.title, col.x + 40, cy + 64);
     ctx.letterSpacing = '0px';
     ctx.strokeStyle = rgba(TONE(col.tone).main, 0.9);
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(col.x + 36, cy + 88);
-    ctx.lineTo(col.x + 36 + 110, cy + 88);
+    ctx.moveTo(col.x + 40, cy + 88);
+    ctx.lineTo(col.x + 40 + 110, cy + 88);
     ctx.stroke();
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 600);
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.96);
@@ -2752,13 +2880,15 @@ export function wiringGapScene(g: SceneCtx): void {
     const lines: string[] = [''];
     for (const wd of words) {
       const trial = `${lines[lines.length - 1]} ${wd}`.trim();
-      if (ctx.measureText(trial).width > colW - 72) lines.push(wd);
+      if (ctx.measureText(trial).width > colW - 110) lines.push(wd);
       else lines[lines.length - 1] = trial;
     }
     lines.forEach((ln, j) => {
-      ctx.fillText(ln, col.x + 36, cy + 130 + j * 40);
+      ctx.fillText(ln, col.x + 40, cy + 130 + j * 40);
     });
     ctx.restore();
+    // the text band — registered so the layout engine protects it
+    registerText(col.key, col.x + 30, cy + 30, colW - 60, Math.min(colH - 40, 130 + lines.length * 40 + 30));
   });
   // the bridge — "neither is wrong"
   // (P3.2 / audit B10) the bridge line lifts to the clear TOP band: the
@@ -2778,11 +2908,18 @@ export function wiringGapScene(g: SceneCtx): void {
   }
   // (gate 2) the hand on the object — he stands IN the gap between the
   // two wirings and opens his palms AT both edges: the openArms hands
-  // land ON the columns' inner borders (contact by staging, A2). The
-  // audit floor rig makes the man-in-the-gap read at YouTube scale.
+  // land ON the columns' inner borders (contact by staging, A2). The gap
+  // is 0.24W wide; the 2.6 rig's coat sits fully inside the lane and the
+  // palms stop on the borders, clear of the copy (C3).
   deskPresenter(g, {
-    x: W * 0.5, groundY: stageGroundY(H), rig: 2.7, // (C1)
+    x: W * 0.5, groundY: stageGroundY(H), rig: 2.6,
     gesture: 'openArms',
+    // (C3) the man-in-the-gap is DELIBERATE staging: the 0.24W air lane
+    // holds his 2.6 rig with the copy indented 40px off both borders, so
+    // the body never covers the text — the draw-time nudge is opted out
+    // because its shortest-exit rule would walk him ONTO a panel instead
+    // of holding the lane.
+    noNudge: true,
   });
 }
 
@@ -2940,15 +3077,44 @@ export function tailChartScene(g: SceneCtx): void {
   }
   // 4. the legend — two chips, keyed, vertically SPACED (the old pair
   // collided at the label-floor chip height)
+  // (H12) THE LEGEND IS READABLE: the old chips printed dark ink on
+  // saturated fail/endure fills — the words smeared into the color and
+  // the chart's whole point (which curve is which) died. The legend now
+  // draws as ivory keys with a solid color swatch and INK text — the
+  // film's own chip grammar, legible at 480p.
   const lgP = clamp01((t - 1100) / 600);
   if (lgP > 0) {
     ctx.save();
     ctx.globalAlpha = lgP;
     const lx = plate.x + plate.w * 0.60;
-    chip(ctx, lx, plate.y + plate.h * 0.13, 'UNGOVERNED TAIL', { tone: 'fail', size: 26, align: 'left', allowSmall: true });
-    chip(ctx, lx, plate.y + plate.h * 0.13 + 88, 'GOVERNED TAIL', { tone: 'endure', size: 26, align: 'left', allowSmall: true });
+    const ly = plate.y + plate.h * 0.13;
+    const key = (cy2: number, text: string, swatch: string): void => {
+      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700);
+      const tw = ctx.measureText(text.toUpperCase()).width;
+      const kw = tw + 92;
+      ctx.fillStyle = rgba('#F2EBDB', 0.94);
+      roundRect(ctx, lx, cy2, kw, 52, 26);
+      ctx.fill();
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+      ctx.lineWidth = 1.4;
+      roundRect(ctx, lx + 0.7, cy2 + 0.7, kw - 1.4, 52 - 1.4, 25);
+      ctx.stroke();
+      ctx.fillStyle = swatch;
+      ctx.beginPath();
+      ctx.arc(lx + 30, cy2 + 26, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba('#101A30', 0.5);
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = PALETTE.ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text.toUpperCase(), lx + 52, cy2 + 26);
+    };
+    key(ly, 'UNGOVERNED TAIL', PALETTE.fail);
+    key(ly + 84, 'GOVERNED TAIL', PALETTE.endure);
     ctx.restore();
-    registerText('tail-legend', lx, plate.y + plate.h * 0.13, plate.w * 0.34, 160);
+    registerText('tail-legend', lx, ly, plate.w * 0.38, 160);
   }
   // (B12) the note docks above the caption band, attached to the plate
   if (note) sourceDock(ctx, W, H, note, clamp01((t - 1400) / 500), plate.x + 40);

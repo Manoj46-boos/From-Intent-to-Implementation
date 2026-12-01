@@ -168,9 +168,11 @@ function cameraFor(
     ctx.translate(-960, -540);
     ctx.translate(Math.sin((gt / 9000) * Math.PI * 2 + h * 6) * 15, Math.cos((gt / 11000) * Math.PI * 2) * 11);
   } else {
-    // (U20) the data push — the group dolly is GONE: 0.6% per sentence
-    // onset plus the 18px drift toward the just-revealed centroid
-    const s = 1 + push * 0.006;
+    // (U20/M6/U4) the data push — the group dolly is GONE: the per-sentence
+    // onset push rises 0.6% → 1.4% (the audit measured 12px of travel —
+    // under the perceptual floor at playback; 1.4% ≈ 27px is FELT) plus
+    // the 18px drift toward the just-revealed centroid
+    const s = 1 + push * 0.014;
     const foc = revealFocusAt(filmT);
     const fw = foc.age >= 0 && foc.age < 1200
       ? 1 - easeOutCubic(clamp01(foc.age / 1200))
@@ -357,9 +359,48 @@ export function drawFrame(
   };
   try {
     if (cardNow) {
-      // (B22) the quiet room under the chapter card — no scene content,
-      // no wall furniture, no figure: the wipe carries only the room.
-      paintBg(ctx, 1920, 1080, t, chapterTone);
+      // (M7/U4-4) THE CARD LANDS OVER THE INCOMING SCENE'S FIRST REVEAL.
+      // The old card rode a QUIET ROOM — 2.8s of dead map time per
+      // chapter, 22s a film. Now the card's window plays the INCOMING
+      // chapter's first beat with a preview clock pinned to the wipe
+      // progress: the reveals just start under the plate, the title
+      // arrives over content, and the beat's own clock takes over at the
+      // cut. (The B22 strays are gone — the preview is the incoming beat
+      // ITSELF, not the outgoing scene.)
+      const nextBeat = tl.beats.find((b) => b.chapter === cardNow.chapter) ?? null;
+      const wipeP = clamp01((t - cardNow.startMs) / Math.max(1, cardNow.endMs - cardNow.startMs));
+      const previewClock = Math.min(1300, wipeP * 1600);
+      let drew = false;
+      if (nextBeat) {
+        const nextType = String(nextBeat.beat.scene.type);
+        const nextDrawer = SCENE_TABLE[nextType];
+        if (nextDrawer) {
+          const gp: SceneCtx = {
+            ...g,
+            beat: nextBeat.beat,
+            s: nextBeat.beat.scene,
+            beatT: previewClock,
+            t: previewClock,
+            sceneT: previewClock,
+            d: Math.max(1, nextBeat.endMs - nextBeat.startMs),
+            p: clamp01(previewClock / Math.max(1, nextBeat.endMs - nextBeat.startMs)),
+            beatP: clamp01(previewClock / Math.max(1, nextBeat.endMs - nextBeat.startMs)),
+            speaking: false,
+            wordTimes: [],
+            wordTexts: [],
+            gWordTimes: [],
+            sentenceId: undefined,
+            prevSentenceId: undefined,
+            sentenceT: undefined,
+            sentenceDurMs: undefined,
+            sentenceOnsets: [],
+            chapterIdx: cardNow.chapter,
+          };
+          nextDrawer(gp);
+          drew = true;
+        }
+      }
+      if (!drew) paintBg(ctx, 1920, 1080, t, chapterTone);
     } else {
       drawer(g);
     }
@@ -409,6 +450,16 @@ export function drawFrame(
   // ── the grade ───────────────────────────────────────────────────────────
   vignette(ctx, W, H, 1);
   drawGrain(ctx, W, H, 0.42, t);
+
+  // (L7/U4-5) THE CINEMA FRAMING IS REAL: statement beats and the two
+  // full-frame interrupt beats carry the letterbox the director already
+  // implements — the sparse statement register reads as a staged shot,
+  // not an empty slide, and the reckoning / tail-chart interrupts land
+  // as pattern breaks in the film's middle act.
+  if (['bigText', 'quoteCard', 'stampCard', 'purposeSentence', 'reckoning', 'tailChart'].includes(sceneType) && !cardNow) {
+    const lbP = clamp01(bt / 500) * clamp01((beatDur - bt) / 420);
+    letterbox(ctx, W, H, lbP, sceneType === 'reckoning' || sceneType === 'tailChart' ? 0.065 : 0.085);
+  }
 
   // ── the overlays ────────────────────────────────────────────────────────
   // the chapter card (the silk wipe's passenger)

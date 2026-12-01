@@ -137,11 +137,13 @@ export function sourceDock(
   ctx.save();
   ctx.globalAlpha = alpha;
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
-  // (gate 4) the dock's ink follows its surface: ivory ink on the walnut
-  // desk (6.2:1), inkSoft on the ivory plates (7.4:1) — the old cut ran
-  // dark inkSoft half onto navy / half onto a card and failed its own
-  // 4.5:1 gate on the whole line (B18)
-  ctx.fillStyle = onDesk ? rgba(PALETTE.ivory, 0.82) : PALETTE.inkSoft;
+  // (H11/U5) THE DOCK'S INK FOLLOWS ITS SURFACE — INCLUDING NAVY. The old
+  // non-desk seat painted inkSoft (dark navy) directly on the navy room:
+  // the film's "check my footnotes" promise rendered at ~1.5–2.2:1 —
+  // effectively invisible on readinessSplit / wealthRiver / h51Lock. On
+  // navy the dock now draws ivory at 0.62 alpha (≥4.5:1 at playback
+  // size); on the desk it keeps the warm ivory ink.
+  ctx.fillStyle = onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.62);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   // one hairline tick marks the dock — the citation reads as filed, not floating
@@ -151,18 +153,39 @@ export function sourceDock(
   ctx.moveTo(dockX, dockY - 22);
   ctx.lineTo(dockX, dockY + 6);
   ctx.stroke();
-  ctx.fillText(text, dockX + 14, dockY);
-  // (guard fix) the rect is measured INSIDE the saved state — the old
-  // measure ran after ctx.restore() and picked up the CALLER's ambient
-  // font (a 100px hero measure registered a 1756px citation rect across
-  // the whole desk, and the guard screamed figure-vs-content all film)
-  const dockW = Math.min(ctx.measureText(text).width + 24, W - dockX - 20);
+  // (U5 wrap gate) a LONG citation no longer runs one line across the
+  // whole desk — it wraps to two lines inside a 0.42W dock column (the
+  // one-line 1450px rect crossed the junction figure's lane and the flow
+  // labels in wealthRiver, and the layout engine cascaded the figure
+  // trying to escape it). Two docked lines, same ink, same tick.
+  let dockW: number;
+  if (ctx.measureText(text).width > W * 0.42) {
+    const maxLine = W * 0.42 - 14;
+    const words = text.split(/\s+/);
+    const lines: string[] = [''];
+    for (const wd of words) {
+      const trial = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${wd}` : wd;
+      if (ctx.measureText(trial).width > maxLine && lines[lines.length - 1]) lines.push(wd);
+      else lines[lines.length - 1] = trial;
+    }
+    const draw = lines.slice(0, 2);
+    if (lines.length > 2) {
+      draw[1] = `${draw[1].replace(/[,\s]+$/, '')}\u2026`;
+    }
+    draw.forEach((ln, i) => {
+      ctx.fillText(ln, dockX + 14, dockY - (draw.length - 1 - i) * 26);
+    });
+    dockW = Math.min(Math.max(...draw.map((ln) => ctx.measureText(ln).width)) + 24, W * 0.42);
+  } else {
+    ctx.fillText(text, dockX + 14, dockY);
+    dockW = Math.min(ctx.measureText(text).width + 24, W - dockX - 20);
+  }
   ctx.restore();
-  registerText('source-dock', dockX, dockY - 24, dockW, 30);
+  registerText('source-dock', dockX, dockY - 56, dockW, 62);
   registerTextPair(
     'source-dock',
-    onDesk ? rgba(PALETTE.ivory, 0.82) : PALETTE.inkSoft,
-    onDesk ? '#3B2A1D' : PALETTE.panel
+    onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.62),
+    onDesk ? '#3B2A1D' : '#13273F'
   );
 }
 

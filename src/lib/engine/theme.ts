@@ -229,13 +229,58 @@ export function roundRect(
   ctx.closePath();
 }
 
+/**
+ * (U5) THE FLOORS ARE ENFORCED AT DRAW TIME. Reading text may never draw
+ * below TYPE_FLOOR (40) and labels never below LABEL_FLOOR (32) — the
+ * clamp lives inside setFont so the floors stop being documentation and
+ * become behavior: captions, chips, source docks and every scene label
+ * inherit the law by construction.
+ */
 export function setFont(
   ctx: CanvasRenderingContext2D,
   font: string,
   size: number,
-  weight: number | string = 400
+  weight: number | string = 400,
+  site = ''
 ): void {
-  ctx.font = `${weight} ${size}px ${font}`;
+  // the UI stack carries the LABEL floor; the display stack (and any CJK
+  // fallback list) carries the TYPE floor
+  const isUi = font === FONT_UI || font === FONT_UI_SEMI || font.includes('Manrope');
+  const floor = isUi ? LABEL_FLOOR : TYPE_FLOOR;
+  const s = Math.max(size, floor);
+  if (s !== size) typeFloorWarn(site || font, size);
+  ctx.font = `${weight} ${s}px ${font}`;
+}
+
+/**
+ * (M12) drawSpaced — letter-spacing that paints IDENTICALLY on node-canvas
+ * and in the browser. ctx.letterSpacing is a browser-only property: the
+ * offline harness silently ignored it, so letter-spaced kickers drew at
+ * different widths per target (audit M12). One helper owns the behavior:
+ * per-character advance = measure(ch) + spacing, identical everywhere.
+ * Returns the drawn width so callers can size chips/plates off the truth.
+ */
+export function drawSpaced(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  spacing: number,
+  align: CanvasTextAlign = 'left'
+): number {
+  const chars = Array.from(text);
+  const total = chars.reduce((w, ch) => w + ctx.measureText(ch).width + spacing, 0) - (chars.length ? spacing : 0);
+  let cx = x;
+  if (align === 'center') cx = x - total / 2;
+  else if (align === 'right') cx = x - total;
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = 'left';
+  for (const ch of chars) {
+    ctx.fillText(ch, cx, y);
+    cx += ctx.measureText(ch).width + spacing;
+  }
+  ctx.textAlign = prevAlign;
+  return total;
 }
 
 /** Shrink-to-fit: the longest string still on one line at `size`. */
@@ -334,14 +379,20 @@ export function estateCard(
     alpha?: number;
     shadow?: number;
     tick?: number;
-    tone?: 'gold' | 'endure' | 'fail' | 'steel' | 'ink' | null;
+    tone?: 'gold' | 'endure' | 'fail' | 'steel' | 'ink' | 'ivory' | null;
     rule?: boolean;
     plate?: boolean;
   } = {}
 ): void {
   const { r = 14, alpha = 1, shadow = 0.55, tick = 0.7, tone = null, rule = true, plate = false } = opts;
   ctx.save();
-  ctx.globalAlpha = alpha;
+  // (M1 FIX) MULTIPLY the caller's alpha — never clobber it. The old
+  // assignment overrode whatever reveal envelope the scene was inside:
+  // citeCollapse's un-revealed links painted as FULL BLANK IVORY bars
+  // (the audit's "blank paper for several seconds") while their text
+  // correctly stayed at the scene's alpha. Every gated reveal of an
+  // estateCard inherits this fix.
+  ctx.globalAlpha = ctx.globalAlpha * alpha;
   // the soft outer shadow — cool navy, wide, gentle
   if (shadow > 0 && !plate) {
     ctx.save();
@@ -423,7 +474,8 @@ export function chip(
   const h = size * 1.9;
   const px = align === 'center' ? x - w / 2 : x;
   ctx.save();
-  ctx.globalAlpha = alpha;
+  // (M1 FIX) multiply the caller's reveal alpha — see estateCard.
+  ctx.globalAlpha = ctx.globalAlpha * alpha;
   if (inkText) {
     // the inverted chip — solid hardware gold, navy ink text (B14)
     ctx.fillStyle = family;
@@ -1190,19 +1242,24 @@ export function sealWatermark(
   const s = 30;
   const x = W - 52;
   const y = H - 52;
-  drawSeal(ctx, x, y, s, 0.5 * alphaK);
+  // (L3) THE LOCKUP MUST SURVIVE 480p: the old 0.5/0.55 alphas sat at
+  // ~1.6:1 on the dark foot band — branding that cannot be read is
+  // decoration, not identity. The seal draws at 0.72 and the wordmark on
+  // ivorySoft at 0.9: legible at compression, still quieter than content.
+  drawSeal(ctx, x, y, s, 0.72 * alphaK);
   ctx.save();
-  ctx.globalAlpha = 0.55 * alphaK;
-  ctx.fillStyle = PALETTE.ivoryFaint;
-  ctx.textAlign = 'right';
+  ctx.globalAlpha = 0.9 * alphaK;
+  ctx.fillStyle = PALETTE.ivorySoft;
   ctx.textBaseline = 'middle';
   setFont(ctx, FONT_UI, 22, 600);
-  ctx.fillText(channelName.toUpperCase(), x - s - 14, y);
+  // (M12) the wordmark letter-spaces through the shared helper — the
+  // harness and the browser paint the same lockup width
+  const nameW = drawSpaced(ctx, channelName.toUpperCase(), x - s - 14, y, 3, 'right');
   // the breathing dot — the only animated thing in the lockup
   const p = 0.5 + 0.5 * Math.sin(t / 2400);
   ctx.fillStyle = rgba(PALETTE.gold, (0.35 + 0.3 * p) * alphaK);
   ctx.beginPath();
-  ctx.arc(x - s - 14 - ctx.measureText(channelName.toUpperCase()).width - 14, y, 3.4, 0, Math.PI * 2);
+  ctx.arc(x - s - 14 - nameW - 14, y, 3.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }

@@ -1,0 +1,300 @@
+/**
+ * kaggle-render.mjs — headless, browser-free MP4 renderer for the Estate Ledger engine.
+ *
+ * Why this exists: the studio's own encoder (src/lib/engine/encode.ts) needs a browser
+ * (WebCodecs / MediaRecorder / File System Access). On Kaggle there is no browser UI,
+ * so this harness renders every frame with node-canvas and pipes raw RGB frames into
+ * ffmpeg (present on Kaggle images) to produce the final MP4.
+ *
+ * Two engineering decisions that matter:
+ *  1. ONE FRESH CANVAS PER FRAME. The engine has a node-canvas context-corruption bug
+ *     in the duoCounsel 'leave' walk (beat c6-leave, beat-local ~1.15s+): after that
+ *     frame the shared canvas silently stops accepting draws and every later frame is
+ *     frozen. A fresh canvas per frame quarantines the damage.
+ *  2. Measured audio first. Build the TTS manifest (edge-tts), measure real durations,
+ *     feed buildTimeline() — never the estimator — or captions/durations will drift.
+ *
+ * Usage:
+ *   node tools/kaggle-render.mjs --from 0 --to 10000 --w 1280 --h 720 --fps 30 --out clip.mp4
+ *   node tools/kaggle-render.mjs --full --w 1920 --h 1080 --fps 30 --out film.mp4
+ *
+ * Kaggle:  npm i canvas @andresaya/edge-tts   (typescript only needed for --rebuild)
+ *          ffmpeg is preinstalled on Kaggle images.
+ */
+
+import path from 'node:path';
+import fs from 'node:fs';
+import { spawnSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BUILD = path.join(REPO, '.estate-build');
+
+const arg = (n, d = undefined) => {
+  const i = process.argv.indexOf('--' + n);
+  return i >= 0 ? process.argv[i + 1] : d;
+};
+const flag = (n) => process.argv.includes('--' + n);
+
+// 1) compile the engine once (same file set the repo's frame-dump uses)
+if (flag('rebuild') || !fs.existsSync(path.join(BUILD, 'director.js'))) {
+  const files = [
+    'easing', 'theme', 'stage', 'collision', 'composition', 'effects', 'particles',
+    'stickman', 'stickman-v3', 'charts', 'textfx', 'scene-context', 'scene-props',
+    'score', 'audio', 'timeline', 'script-data', 'scenes-host', 'scenes-data', 'scenes-text',
+    'scene-registry', 'director',
+  ].map((f) => path.join(REPO, 'src', 'lib', 'engine', f + '.ts'));
+  const r = spawnSync(path.join(REPO, 'node_modules/.bin/tsc'), [
+    ...files, '--outDir', BUILD, '--module', 'commonjs', '--moduleResolution', 'node',
+    '--target', 'es2022', '--skipLibCheck', '--esModuleInterop', '--strict',
+  ], { stdio: 'inherit', cwd: REPO });
+  if (r.status !== 0) process.exit(r.status ?? 1);
+}
+
+// 2) fonts — the same OFL faces the studio bundles (plus the CJK proverb subset)
+const { createCanvas, registerFont } = require('canvas');
+for (const [f, family, weight] of [
+  ['CormorantGaramond-500.ttf', 'Cormorant Garamond', '500'],
+  ['CormorantGaramond-600.ttf', 'Cormorant Garamond', '600'],
+  ['CormorantGaramond-700.ttf', 'Cormorant Garamond', '700'],
+  ['Manrope-400.ttf', 'Manrope', '400'],
+  ['Manrope-600.ttf', 'Manrope', '600'],
+  ['Manrope-700.ttf', 'Manrope', '700'],
+  ['Manrope-800.ttf', 'Manrope', '800'],
+  ['NotoSansSC-proverb-subset.ttf', 'Noto Sans SC', '400'],
+]) registerFont(path.join(REPO, 'public/fonts', f), { family, weight });
+
+// minimal browser shims the engine expects
+globalThis.document = { createElement: () => createCanvas(192, 192) };
+globalThis.OffscreenCanvas = class { constructor(w, h) { return createCanvas(w, h); } };
+
+const { SCRIPT } = require(path.join(BUILD, 'script-data.js'));
+const { splitSentences } = require(path.join(BUILD, 'easing.js'));
+const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
+const { drawFrame } = require(path.join(BUILD, 'director.js'));
+// (U4-1) the 10-minute first-upload cut is the film's PRIMARY upload
+// (the 26.7-minute assembly cut stays available with --full).
+const { FIRST_UPLOAD_CUT } = require(path.join(BUILD, 'script-data.js'));
+// the score DSP is pure Float32Array math — the headless path mixes the
+// same beds/duck/room-tone law the studio mixes (U1/L8)
+const audio = require(path.join(BUILD, 'audio.js'));
+
+// 3) the voice manifest — measured durations, not estimates.
+//    On Kaggle set EDGE_TTS=1 and the network is available; without it we fall
+//    back to the estimator so the visual pipeline still runs end to end.
+async function buildManifest() {
+  const script = arg('cut') === 'first' ? FIRST_UPLOAD_CUT : SCRIPT;
+  const lines = [];
+  script.forEach((chapter, ci) => chapter.beats.forEach((beat, bi) => {
+    splitSentences(beat.vo).forEach((text, si) => lines.push({ id: `${ci}-${bi}-${si}`, text }));
+  }));
+  if (!process.env.EDGE_TTS) {
+    const manifest = { lines: {} };
+    for (const l of lines) {
+      const words = l.text.split(/\s+/).filter(Boolean);
+      let t = 0; const out = [];
+      for (const w of words) { const d = Math.min(650, 180 + w.length * 38); out.push({ t: Math.round(t), d: Math.round(d), w }); t += d + 45; }
+      manifest.lines[l.id] = { key: 's-' + l.id, durationMs: Math.round(t), words: out };
+    }
+    return manifest;
+  }
+  const { EdgeTTS } = await import('@andresaya/edge-tts');
+  const manifest = { lines: {} };
+  for (const l of lines) {
+    const tts = new EdgeTTS({ voice: 'en-US-AndrewMultilingualNeural' });
+    await tts.synthesize(l.text);
+    const buf = tts.toBuffer();
+    const durMs = await mp3DurationMs(buf);       // decode via ffmpeg -f mp3 -i
+    const words = wordTimings(l.text, durMs);     // even spread; refine with per-word TTS later
+    manifest.lines[l.id] = { key: 's-' + l.id, durationMs: durMs, words };
+    fs.writeFileSync(path.join(REPO, 'tts-cache', l.id + '.mp3'), buf);
+  }
+  return manifest;
+}
+function wordTimings(text, durMs) {
+  const ws = text.split(/\s+/).filter(Boolean);
+  const total = ws.reduce((s, w) => s + w.length + 1, 0);
+  let t = 0;
+  return ws.map((w) => { const d = durMs * ((w.length + 1) / total); const e = { t: Math.round(t), d: Math.round(d), w }; t += d; return e; });
+}
+async function mp3DurationMs(buf) {
+  const tmp = path.join(REPO, 'tts-cache', 'probe.mp3');
+  fs.mkdirSync(path.dirname(tmp), { recursive: true });
+  fs.writeFileSync(tmp, buf);
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-i', tmp, '-f', 'null', '-'], { encoding: 'utf8' });
+  const m = (r.stderr || '').match(/time=(\d+):(\d+):(\d+\.\d+)/);
+  return m ? Math.round((+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000) : 3000;
+}
+
+// 4) render — one FRESH canvas per frame, raw rgb24 straight into ffmpeg
+const W = Number(arg('w', 1280)); const H = Number(arg('h', 720));
+const FPS = Number(arg('fps', 30));
+const manifest = await buildManifest();
+const tl = buildTimeline(manifest, FPS);
+const fromMs = flag('full') ? 0 : Number(arg('from', 0));
+const toMs = flag('full') ? tl.durationMs : Math.min(Number(arg('to', 10000)), tl.durationMs);
+const total = Math.ceil(((toMs - fromMs) / 1000) * FPS);
+console.log(`film ${(tl.durationMs / 60000).toFixed(1)} min${arg('cut') === 'first' ? ' (FIRST-UPLOAD CUT)' : ''} — rendering ${total} frames ${fromMs}→${toMs}ms @ ${W}x${H} ${FPS}fps`);
+
+const OUT = arg('out', 'clip.mp4');
+const ff = spawn('ffmpeg', [
+  '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-r', String(FPS),
+  '-i', '-', '-an',
+  '-c:v', 'libx264', '-preset', arg('preset', 'medium'), '-crf', arg('crf', '18'), '-pix_fmt', 'yuv420p',
+  '-movflags', '+faststart', OUT,
+], { stdio: ['pipe', 'inherit', 'inherit'] });
+
+const OPTS = { captions: 'karaoke', channelName: 'The Estate Ledger', nextVideoTitle: 'The Trust Nobody Audits · Episode 6', watermark: true, progressBar: true };
+const frameBytes = W * H * 4; // node-canvas toBuffer('raw') is premultiplied BGRA
+let last = Date.now();
+for (let i = 0; i < total; i++) {
+  const tMs = fromMs + (i / FPS) * 1000;
+  // THE QUARANTINE — fresh canvas per frame (see header note)
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  drawFrame(ctx, tl, tMs, OPTS);
+  const buf = canvas.toBuffer('raw');
+  if (buf.length !== frameBytes) { // node-canvas resize guard
+    const scaled = createCanvas(W, H); scaled.getContext('2d').drawImage(canvas, 0, 0, W, H);
+    if (!ff.stdin.write(scaled.toBuffer('raw'))) await onceDrain(ff.stdin);
+  } else if (!ff.stdin.write(buf)) await onceDrain(ff.stdin);
+  if (i % 60 === 0) { console.log(`  frame ${i}/${total} (+${((Date.now() - last) / 1000).toFixed(1)}s)`); last = Date.now(); }
+}
+ff.stdin.end();
+await new Promise((res) => ff.on('close', res));
+console.log('saved', OUT, fs.statSync(OUT).size, 'bytes');
+
+/** (U1 FIX) pipe backpressure — the old loop wrote every frame into the
+ *  ffmpeg stdin without waiting for drain, so a long run buffered the
+ *  WHOLE FILM in Node's memory and was OOM-killed mid-render (the reason
+ *  full renders died here and would die on Kaggle). Await drain: memory
+ *  stays flat at one frame + the encoder's own buffer. */
+function onceDrain(stream) {
+  return new Promise((res) => stream.once('drain', res));
+}
+
+// ── 5) THE AUDIO MIX (U1/L8) — the headless path mixes the film's own
+// score: the same beds, the same duck law (0.35 floor + room tone + the
+// payoff riser), the same SFX grammar, and the measured TTS voice placed
+// at the timeline's sentence starts. When EDGE_TTS=1 measured the lines,
+// the MP4 ships with the full mix; without network, video-only (the
+// estimator manifest still paced the film deterministically).
+if (process.env.EDGE_TTS) {
+  console.log('mixing the estate score (beds, room tone, duck law, voice)…');
+  const SR = 48000;
+  const totalSamples = Math.ceil((tl.durationMs / 1000) * SR);
+  const mixL = new Float32Array(totalSamples);
+  const mixR = new Float32Array(totalSamples);
+  // beds per chapter (tiled), the theme over the cold open
+  tl.chapters.forEach((ch, ci) => {
+    const mood = audio.CHAPTER_MOODS[Math.min(ci, audio.CHAPTER_MOODS.length - 1)];
+    const loop = audio.renderMoodLoopDsp(mood, ci % 2, 0.85);
+    const from = Math.max(0, Math.floor(ch.startMs / 1000 * SR));
+    const to = Math.min(totalSamples, Math.ceil(ch.endMs / 1000 * SR));
+    const fadeLen = Math.round(0.7 * SR);
+    for (let i = from; i < to; i++) {
+      const li = i % loop.L.length;
+      let g = 1;
+      if (i - from < fadeLen) g *= (i - from) / fadeLen;
+      if (to - i < fadeLen) g *= (to - i) / fadeLen;
+      mixL[i] += loop.L[li] * g;
+      mixR[i] += loop.R[li] * g;
+    }
+  });
+  for (const n of audio.themeScore()) {
+    audio.VOICE_FN[n.voice](mixL, SR, n.t, n.d, n.midi, n.g * 0.9);
+    audio.VOICE_FN[n.voice](mixR, SR, n.t, n.d, n.midi, n.g * 0.86);
+  }
+  // room tone + the duck law (mirrors audio.ts / L8)
+  {
+    let lpL = 0, lpR = 0;
+    for (let i = 0; i < totalSamples; i++) {
+      const wL = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+      const wR = (Math.sin(i * 78.233) * 12543.1234) % 1;
+      lpL += (wL - lpL) * 0.045;
+      lpR += (wR - lpR) * 0.045;
+      mixL[i] += lpL * 0.05;
+      mixR[i] += lpR * 0.05;
+    }
+  }
+  for (const sw of tl.silenceWindows) {
+    const s0 = Math.max(0, Math.floor(sw.start / 1000 * SR));
+    const s1 = Math.min(totalSamples, Math.ceil(sw.end / 1000 * SR));
+    for (let i = s0; i < s1; i++) {
+      const p = (i - s0) / Math.max(1, s1 - s0);
+      const duck = 0.35 + 0.65 * p * p;
+      mixL[i] *= duck;
+      mixR[i] *= duck;
+    }
+    audio.addWhoosh(mixL, mixR, SR, Math.max(0, sw.end - 700), 1, 0.14);
+  }
+  // the voice — each measured line decoded to PCM and placed at its start
+  const allSent = tl.beats.flatMap((b) => b.sentences);
+  const voiceCache = path.join(REPO, 'tts-cache');
+  for (const s of allSent) {
+    const mp3 = path.join(voiceCache, s.lineId + '.mp3');
+    if (!fs.existsSync(mp3)) continue;
+    const raw = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', mp3, '-f', 's16le', '-ar', String(SR), '-ac', '2', '-'], { encoding: 'buffer', maxBuffer: 1 << 26 });
+    if (!raw.stdout || !raw.stdout.length) continue;
+    const pcm = new Int16Array(raw.stdout.buffer, raw.stdout.byteOffset, Math.floor(raw.stdout.length / 2));
+    const at = Math.round(s.startMs / 1000 * SR);
+    const n = Math.min(pcm.length >> 1, Math.max(0, totalSamples - at));
+    for (let i = 0; i < n; i++) {
+      mixL[at + i] += (pcm[i * 2] / 32768) * 0.62;
+      mixR[at + i] += (pcm[i * 2 + 1] / 32768) * 0.62;
+    }
+  }
+  // SFX: silk at the cuts, glass at the data dings
+  for (const cut of tl.cutTimes) audio.addWhoosh(mixL, mixR, SR, cut, 1, 0.34);
+  for (const d of tl.dataDingTimes) audio.addDing(mixL, mixR, SR, d, 0.20);
+  // the soft-knee limiter, then write the WAV
+  for (let i = 0; i < totalSamples; i++) {
+    for (let c = 0; c < 2; c++) {
+      const ch = c === 0 ? mixL : mixR;
+      const v = ch[i];
+      const a = Math.abs(v);
+      const limited = a > 0.72 ? 0.72 + (a - 0.72) * 0.35 : a;
+      ch[i] = Math.sign(v) * limited * 0.92;
+    }
+  }
+  const wavPath = OUT.replace(/\.(mp4|mov|mkv)$/, '') + '.wav';
+  writeWav(wavPath, mixL, mixR, SR);
+  const finalPath = OUT.replace(/\.(mp4|mov|mkv)$/, '') + '.with-audio.mp4';
+  const mux = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', OUT, '-i', wavPath,
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', finalPath], { stdio: 'inherit' });
+  if (mux.status === 0) {
+    fs.renameSync(finalPath, OUT);
+    console.log('audio mixed →', OUT, fs.statSync(OUT).size, 'bytes');
+  }
+  fs.rmSync(wavPath, { force: true });
+}
+
+/** minimal 44-byte WAV writer (s16le stereo) */
+function writeWav(p, L, R, sr) {
+  const n = L.length;
+  const buf = Buffer.alloc(44 + n * 4);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 4, 4); buf.write('WAVE', 8);
+  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(2, 22); buf.writeUInt32LE(sr, 24); buf.writeUInt32LE(sr * 4, 28);
+  buf.writeUInt16LE(4, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(n * 4, 40);
+  for (let i = 0; i < n; i++) {
+    const l = Math.max(-1, Math.min(1, L[i]));
+    const r = Math.max(-1, Math.min(1, R[i]));
+    buf.writeInt16LE(Math.round(l * 32767), 44 + i * 4);
+    buf.writeInt16LE(Math.round(r * 32767), 46 + i * 4);
+  }
+  fs.writeFileSync(p, buf);
+}
+
+// ── 6) SAVE TO HUGGING FACE (U1) — `HF_TOKEN=hf_xxx node tools/kaggle-render.mjs … --hf-upload`
+// shells to tools/hf-upload.py (huggingface_hub), which Kaggle images carry.
+if (flag('hf-upload')) {
+  const repo = process.env.HF_REPO || 'Manoj46-boos/estate-ledger-renders';
+  const py = spawnSync('python3', [path.join(REPO, 'tools', 'hf-upload.py'), OUT,
+    '--repo', repo, '--path-in-repo', path.basename(OUT)], { stdio: 'inherit' });
+  if (py.status !== 0) console.error('hf-upload failed — set HF_TOKEN and pip install huggingface_hub');
+}

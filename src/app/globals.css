@@ -140,3 +140,15 @@ body {
   background: rgba(201, 162, 90, 0.35);
   border-radius: 6px;
 }
+
+/* (M13) the proverb beat's CJK face — a bundled OFL subset of Noto Sans
+   SC carrying exactly the glyphs the proverb line renders. Without it the
+   line depends on whatever CJK font the viewer's OS happens to have (and
+   renders tofu on hosts without one). Same file the offline harness
+   registers. */
+@font-face {
+  font-family: "Noto Sans SC";
+  src: url("/fonts/NotoSansSC-proverb-subset.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}

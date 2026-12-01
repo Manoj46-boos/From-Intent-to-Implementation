@@ -13,7 +13,7 @@
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
     "thumb": "node tools/frame-dump.mjs --thumb 0 --out public/thumbnail.png",
-    "thumb:variants": "for v in 0 1 2 3 4 5; do node tools/frame-dump.mjs --thumb $v --out public/thumbnail-v$v.png; done",
+    "thumb:variants": "for v in 0 1 2 3 4 5 6; do node tools/frame-dump.mjs --thumb $v --out public/thumbnail-v$v.png; done",
     "gates": "node tools/render-check.mjs --guard && node tools/novelty-audit.mjs && node tools/gate-check.mjs && node tools/interrupt-sweep.mjs && node tools/walk-probe.mjs --strip evidence/walk-probe-strip.png && node tools/feed-gate.mjs",
     "evidence": "node tools/frame-dump.mjs --sweep 4000 --out-dir evidence/ --guard",
     "analytics:ingest": "node scripts/ingest-analytics.mjs",
