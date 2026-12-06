@@ -18,12 +18,13 @@ import {
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
   deskEdgeY,
 } from './theme';
-import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse } from './effects';
+import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse, microShake } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerFigureArea, scaleForFigureArea } from './composition';
 import { registerText } from './collision';
 import { speakerIsSecond, activeRow } from './narration';
 import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
+import { accentPulse } from './stickman';
 import { drawStickmanV3, figureHeadRegistry } from './stickman-v3';
 
 // the blocking set — three stage blocks the host walks between. (A8)
@@ -32,8 +33,10 @@ import { drawStickmanV3, figureHeadRegistry } from './stickman-v3';
 // the hero rect, inside the reach+lean envelope, so "engage the
 // headline" lands ON the type instead of hovering short of it.
 const BLOCKS = [0.285, 0.345, 0.405];
-/** the block-to-block move: walk (or tween) the gap in this window (B3) */
-const BLOCK_MOVE_MS = 620;
+/** the block-to-block move: walk (or tween) the gap in this window (B3)
+ *  (U5 MOTION PASS) 800ms — the largest block gap (0.12W) walks at the
+ *  boardroom cap 0.29 px/ms in 794ms, so the stride never sprints */
+const BLOCK_MOVE_MS = 800;
 
 /** (C1/E5) THE BOTTOM-BAND LAW: the caption pill owns the band below
  *  0.85H; the stage ground sits at 0.80H so every figure's feet and
@@ -113,7 +116,10 @@ export function hostScene(g: SceneCtx): void {
   // CHAPTER, so each act hangs its own art (estate → heirs → ledger …)
   // and the seed keys to the scene so the hang never repeats inside an
   // act.
-  const HOST_PLATE_FAMILIES = ['ledger', 'heirs', 'case', 'heirs', 'system', 'court', 'heirs', 'ledger', 'heirs'];
+  // (S16 FIX) ch0 hangs the ESTATE wall plate — the same family the cold
+  // open establishes. The old 'ledger' seat put a ledger wall behind the
+  // reunion host: two different rooms for one chapter.
+  const HOST_PLATE_FAMILIES = ['estate', 'heirs', 'case', 'heirs', 'system', 'court', 'heirs', 'ledger', 'heirs'];
   const hostFamily = HOST_PLATE_FAMILIES[Math.min(g.chapterIdx, HOST_PLATE_FAMILIES.length - 1)] ?? 'estate';
   scenePlate(ctx, W, H, g.chapterTone, 1, hostFamily as any, { seed: String(`${g.chapterIdx}-${g.beat.scene.sceneKey ?? 'host'}`) });
   // the host's stage light
@@ -150,7 +156,9 @@ export function hostScene(g: SceneCtx): void {
   let landAt: number | undefined;
   if (entry === 'walk') {
     // (B24) the landing gates on the walk's OWN clock (walkMs)
-    const w = walkIn(W * 0.08, targetX, t, 1500);
+    // (U5 MOTION PASS) the entry walk runs at the boardroom cap
+    const entryWalkMs = Math.max(1500, Math.ceil((targetX - W * 0.08) / 0.29));
+    const w = walkIn(W * 0.08, targetX, t, entryWalkMs);
     if (t < w.walkMs) {
       hx = w.x;
       walkPhase = w.phase;
@@ -184,7 +192,18 @@ export function hostScene(g: SceneCtx): void {
     wordTimes: g.gWordTimes,
     pointBias: 'right',
   });
-  const facePop = clamp01((t - (g.d - 900)) / 900) * 0;
+  // (A6 FIX) THE FACE-REACTION SYSTEM IS ON. The old line multiplied the
+  // whole envelope by 0 — the headline promise "the face enlarges on
+  // reactions" never rendered. The face now leans in on CONTENT beats:
+  // when the words around the current frame carry a number (%/$/digit),
+  // the feature frame pops 16% with a per-word accent pulse, keyed to the
+  // same BEAT-LOCAL word clocks the gestures use (g.t is beat-local; the
+  // first cut mixed it with the group-local gWordTimes and the pulses
+  // never fired).
+  const actIsNumeric = /\d|%|\$/.test(g.wordTexts.join(' '));
+  const facePop = actIsNumeric
+    ? 0.16 * accentPulse(g.t, g.wordTimes)
+    : 0;
   // ── the host ENGAGES the headline (B1): when the gesture is
   // presentational the near hand takes the block — point at the
   // headline, present the copy. The API existed; nothing called it.
@@ -307,7 +326,11 @@ export function duoCounselScene(g: SceneCtx): void {
     poseB = poseAt(t + 1000, { gesture: 'presentL', speaking: false });
     secondVariant = 'skeptic';
     // the Skeptic jabs at the founder while making the owner/manager case
-    secondPoint = { x: W * 0.40, y: H * 0.30, w: W * 0.055, h: H * 0.42, hand: 'point' };
+    // (S46 FIX) THE JAB LANDS SHORT OF THE FOUNDER'S HAND LANE. The old
+    // target (0.40W) sat ~20px from the founder's cycle-gesture reach —
+    // two hands meeting in mid-air between the figures. The jab rect
+    // seats at 0.43W: a jab INTO the gap between them, never a touch.
+    secondPoint = { x: W * 0.43, y: H * 0.30, w: W * 0.055, h: H * 0.42, hand: 'point' };
   } else if (mode === 'speed') {
     poseB = POSES.weigh;
     secondVariant = 'skeptic';
@@ -549,13 +572,31 @@ export function reckoningScene(g: SceneCtx): void {
   ];
   const synthesis = (s.synthesis as string) ?? 'WHICH FAMILY SUCCEEDED?';
   paintBg(ctx, W, H, t, g.chapterTone);
+  // (S45/U3 FIX) THE BEAT MAP — REVEAL → COLLIDE → SYNTHESIS. The old
+  // staging flanked the host with two static cards for 26s: one state
+  // change in the whole hold. The claims now live on the hold's clock —
+  // they flank at the cut, STEP IN at 40% of the hold, and near-collide
+  // at 70% — so the synthesis stamp lands on two claims that visibly
+  // met. The host's palm tracks the card he engages.
+  const holdP = clamp01(t / Math.max(1, g.d));
+  const w1 = easeInOutCubic(clamp01((holdP - 0.40) / 0.06));
+  const w2 = easeInOutCubic(clamp01((holdP - 0.70) / 0.06));
+  // the slide steps respect the HOST'S LANE: the 0.30W cards stop where
+  // the 0.5W host's torso band (±0.072W) still clears both edges — the
+  // near-collide seats the cards at 0.275/0.725W, just off his envelope.
+  const cardCx = (i: number): number => {
+    const base = W * (i === 0 ? 0.20 : 0.80);
+    const step1 = W * (i === 0 ? 0.24 : 0.76);
+    const step2 = W * (i === 0 ? 0.275 : 0.725);
+    return lerp(lerp(base, step1, w1), step2, w2);
+  };
   claims.forEach((c, i) => {
     const pop = clamp01((t - i * 260) / 600);
     ctx.save();
     ctx.globalAlpha = pop;
     const cw = W * 0.30;
     const ch = H * 0.18;
-    const cx = W * (i === 0 ? 0.20 : 0.80);
+    const cx = cardCx(i);
     const cy = H * 0.32;
     estateCard(ctx, cx - cw / 2, cy, cw, ch, { tone: c.tone as any, shadow: 0.4 * pop });
     setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 700);
@@ -585,8 +626,8 @@ export function reckoningScene(g: SceneCtx): void {
     subject: true,
     figureTag: 'host',
     pointAt: actClaim === 0
-      ? { x: W * 0.35 + 8, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' }   // the LEFT chip's right edge
-      : { x: W * 0.65 - 45, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' }, // the RIGHT chip's left edge
+      ? { x: cardCx(0) + W * 0.15 + 8, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' }   // the LEFT chip's right edge, tracking the beat map
+      : { x: cardCx(1) - W * 0.15 - 45, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' }, // the RIGHT chip's left edge
   });
   // the connector — each claim card links to the synthesis while it stamps
   const stampAtC = Math.max(2200, g.d * 0.42);
@@ -613,10 +654,14 @@ export function reckoningScene(g: SceneCtx): void {
   const stampAt = Math.max(2200, g.d * 0.42);
   const age = t - stampAt;
   if (age > 0) {
+    // (A2/U5) THE SYNTHESIS SLAM LANDS WITH FURNITURE — the ring + the
+    // 220ms jolt, the same impact grammar as the verdict stamps.
+    impactRing(ctx, W * 0.5, H * 0.155, age, 44, 280);
+    const shake = microShake(t, stampAt, 6);
     sealRing(ctx, W * 0.5, H * 0.155, W * 0.09, age);
     ctx.save();
     ctx.globalAlpha = clamp01(age / 400) * 0.97;
-    ctx.translate(W * 0.5, H * 0.155);
+    ctx.translate(W * 0.5 + shake.dx, H * 0.155 + shake.dy);
     ctx.rotate(-0.02);
     setFont(ctx, FONT_UI, 46, 800);
     ctx.strokeStyle = rgba(PALETTE.gold, 0.9);
@@ -681,9 +726,22 @@ export function commentPromptScene(g: SceneCtx): void {
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
   ctx.fillStyle = PALETTE.ivory;
   ctx.textAlign = 'left';
-  // (B13) word-wrap, never a mid-word slice — the old cut shipped
-  // "No names need / ed."
-  const lines = wrapWords((w) => ctx.measureText(w).width, prompt, pw - 130, 2);
+  // (S49 FIX) THE WRAP RESPECTS CLAUSES. The old word-wrap broke the
+  // conversion line mid-clause ("…would your family fail? No / names
+  // needed.") — the caption pill's clause-aware wrap was never ported
+  // here. Clauses split first (on ?!.—·:), then each clause word-wraps
+  // inside the plate: no sentence ever straddles the line break.
+  const clauseWrap = (text: string, maxW: number, maxLines: number): string[] => {
+    const clauses = text.split(/(?<=[?!.—·:])\s+/).filter(Boolean);
+    const out: string[] = [];
+    for (const cl of clauses) {
+      const clLines = wrapWords((w) => ctx.measureText(w).width, cl, maxW, 2);
+      out.push(...clLines);
+      if (out.length >= maxLines) break;
+    }
+    return out.slice(0, maxLines);
+  };
+  const lines = clauseWrap(prompt, pw - 130, 2);
   lines.forEach((ln, i) => {
     ctx.fillText(ln, px + 70, py + ph * (0.52 + (i - (lines.length - 1) / 2) * 0.24));
   });
@@ -712,7 +770,8 @@ export function commentPromptScene(g: SceneCtx): void {
   let landAt: number | undefined;
   {
     // (B24) the landing gates on the walk's OWN clock (walkMs)
-    const w = walkIn(W * 0.95, figX, t, 950);
+    // (U5 MOTION PASS) the entry walk at the boardroom cap
+    const w = walkIn(W * 0.95, figX, t, Math.max(950, Math.ceil((W * 0.95 - figX) / 0.29)));
     if (t < w.walkMs) {
       fx = w.x;
       walkPhase = w.phase;
@@ -859,9 +918,15 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(n.tag, px + 74, py + wnH * 0.30);
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 8), 700);
+    // (S50 FIX) THE TITLE FITS WITH REAL PADDING. The old fillText ran
+    // with a maxWidth argument — canvas glyph-squeezes the string to the
+    // plate's edge, which read as type crammed edge-to-edge on the film's
+    // last frame. fitText shrinks the SIZE instead: the title keeps its
+    // letterforms and a real right margin.
+    const wnSize = fitText(ctx, n.title, wnW - 110, FONT_UI, Math.max(22, LABEL_FLOOR - 8), 700, 16);
+    setFont(ctx, FONT_UI, wnSize, 700, 'watch-next-title', { raw: wnSize < LABEL_FLOOR - 8 });
     ctx.fillStyle = PALETTE.ivory;
-    ctx.fillText(n.title, px + 74, py + wnH * 0.58, wnW - 92);
+    ctx.fillText(n.title, px + 74, py + wnH * 0.58);
     // the duration chip
     setFont(ctx, FONT_UI, Math.max(15, LABEL_FLOOR - 15), 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);

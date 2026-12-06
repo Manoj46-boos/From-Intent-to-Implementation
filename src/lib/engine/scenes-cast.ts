@@ -237,17 +237,25 @@ export function statementSeal(
 ): { x: number; y: number; w: number; h: number } {
   const { ctx, t } = g;
   // the palm arrives ~t900 (the presenter's raise); the seal answers
+  // (S18 FIX) THE SEAL IS VISIBLE AND UNCOVERED. Two problems: the seal
+  // drew at alpha 0.15→0.075 (a smudge on navy — the palm "dimmed" and
+  // "cracked" nothing a viewer could see) AND the 0.80W seat sat under
+  // the presenter's raised arm (his gesture envelope covers 0.72–0.83W
+  // at chest height, so even the fixed alpha hid behind the arm). The
+  // seal seats at 0.735W / 0.27H — above the arm lane, left of the
+  // torso, still inside the palm's reach — and draws at 0.65, dimming
+  // to 0.42 under the palm.
   const dimP = clamp01((t - 900) / 900);
   const crackP = clamp01((t - 1900) / 700);
-  const alpha = 0.15 - dimP * 0.075;
+  const alpha = 0.65 - dimP * 0.23;
   ctx.save();
   ctx.globalAlpha = alpha;
   drawSeal(ctx, cx, cy, r * 0.42, 1);
   ctx.restore();
   // the ledger line across the seal — and its crack
   ctx.save();
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.28 - dimP * 0.10);
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.60 - dimP * 0.18);
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(cx - r, cy + r * 0.18);
   ctx.lineTo(cx - r * 0.06, cy + r * 0.18);

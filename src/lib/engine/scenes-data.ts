@@ -6,13 +6,13 @@
  * object. Each drawer is compact and pure in (t, W, H).
  */
 
-import { clamp, clamp01, easeOutExpo, easeOutCubic, easeOutBack, easeInOutCubic, easeInOutSine, stagger as staggerFn, hash01, hashStr, lerp, mix, seamArrival, fmtCountUp, wrapWords } from './easing';
+import { clamp, clamp01, easeOutExpo, easeOutCubic, easeOutBack, easeInOutCubic, easeInOutSine, stagger as staggerFn, hash01, hashStr, lerp, mix, seamArrival, fmtCountUp, wrapWords, settleSquash } from './easing';
 import {
   PALETTE, rgba, hexMix, setFont, fitText, roundRect, drawSeal, cornerTicks,
   estateCard, chip, chipWidth, paintBg, scenePlate, drawSpaced,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, TONE, CAPTION_ZONE_TOP, PANEL_INK,
 } from './theme';
-import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve, cadencePulse, lampBloom, subjectHalo } from './effects';
+import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve, cadencePulse, lampBloom, subjectHalo, glints, microShake } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea, registerFigureArea, frameContext } from './composition';
 import { documentPlate, sourceTag, sourceDock, lineChart, barRow, dotGrid, pieChart, gauge, statCard } from './charts';
@@ -206,34 +206,87 @@ function drawGhostBust(
     ctx.lineTo(bx + br * 0.36, by + br * 1.1);
     ctx.stroke();
   }
-  // the hair — silhouettes from the film's own style bank, grey-flecked
-  // on the elders (generations 0-1), dark on the young
+  // the hair — (S13 FIX) SEVEN DISTINCT ANCESTORS. The old i%4 tables
+  // gave 7 portraits 4 hair shapes and 4 dress codes — visible
+  // near-duplicates in a film about lineage. Hair is now a per-index
+  // table (6 shapes across 7 frames) with a signature extra per
+  // ancestor: the beard, the pearls, the glasses.
+  const HAIR_FOR = ['swept', 'flat', 'bun', 'crest', 'parted', 'curly', 'cropped'];
+  const hair = HAIR_FOR[Math.min(i, HAIR_FOR.length - 1)];
   ctx.globalAlpha = 0.92 * dim;
-  ctx.fillStyle = i <= 1 ? '#4A4238' : '#18233B';
+  ctx.fillStyle = i <= 1 ? '#4A4238' : i >= 4 ? '#2A2420' : '#18233B';
   ctx.beginPath();
-  if (i % 4 === 0) {
+  if (hair === 'swept') {
     // swept — the Commodore's line
     ctx.moveTo(bx - br * 0.98, by - br * 0.02);
     ctx.quadraticCurveTo(bx - br * 1.06, by - br * 0.78, bx, by - br * 1.06);
     ctx.quadraticCurveTo(bx + br * 1.0, by - br * 0.86, bx + br * 0.94, by - br * 0.12);
     ctx.quadraticCurveTo(bx + br * 0.4, by - br * 0.5, bx - br * 0.2, by - br * 0.44);
     ctx.closePath();
-  } else if (i % 4 === 1) {
+  } else if (hair === 'flat') {
     // flat block
     ctx.moveTo(bx - br * 0.96, by - br * 0.3);
     ctx.lineTo(bx - br * 0.94, by - br * 1.02);
     ctx.lineTo(bx + br * 0.9, by - br * 0.98);
     ctx.lineTo(bx + br * 0.86, by - br * 0.34);
     ctx.closePath();
-  } else if (i % 4 === 2) {
+  } else if (hair === 'bun') {
     // the bun — the matriarchs
     ctx.arc(bx, by - br * 1.12, br * 0.34, 0, Math.PI * 2);
-  } else {
+  } else if (hair === 'crest') {
     // full crest
     ctx.arc(bx - br * 0.3, by - br * 0.72, br * 0.52, Math.PI * 0.9, Math.PI * 2.1);
     ctx.arc(bx + br * 0.34, by - br * 0.7, br * 0.5, Math.PI * 1.1, Math.PI * 2.3);
+  } else if (hair === 'parted') {
+    // the side part — a lower asymmetric sweep with a part line
+    ctx.moveTo(bx - br * 0.95, by - br * 0.10);
+    ctx.quadraticCurveTo(bx - br * 0.90, by - br * 0.86, bx + br * 0.05, by - br * 0.98);
+    ctx.quadraticCurveTo(bx + br * 0.85, by - br * 0.80, bx + br * 0.92, by - br * 0.22);
+    ctx.quadraticCurveTo(bx + br * 0.30, by - br * 0.55, bx - br * 0.30, by - br * 0.48);
+    ctx.closePath();
+  } else if (hair === 'curly') {
+    // the curly cloud — three lobes
+    ctx.arc(bx - br * 0.52, by - br * 0.66, br * 0.42, 0, Math.PI * 2);
+    ctx.arc(bx + br * 0.02, by - br * 0.98, br * 0.44, 0, Math.PI * 2);
+    ctx.arc(bx + br * 0.56, by - br * 0.62, br * 0.40, 0, Math.PI * 2);
+  } else {
+    // cropped — the tight modern cap
+    ctx.moveTo(bx - br * 0.94, by - br * 0.14);
+    ctx.quadraticCurveTo(bx - br * 0.92, by - br * 0.94, bx, by - br * 1.0);
+    ctx.quadraticCurveTo(bx + br * 0.92, by - br * 0.94, bx + br * 0.94, by - br * 0.14);
+    ctx.quadraticCurveTo(bx, by - br * 0.52, bx - br * 0.94, by - br * 0.14);
+    ctx.closePath();
   }
   ctx.fill();
+  // the per-ancestor signature extras — the last three frames stop
+  // reading as clones of the first four
+  if (i === 4) {
+    // REGINALD — the beard
+    ctx.fillStyle = rgba('#2A2420', 0.85 * dim);
+    ctx.beginPath();
+    ctx.moveTo(bx - br * 0.34, by + br * 0.30);
+    ctx.quadraticCurveTo(bx, by + br * 0.98, bx + br * 0.34, by + br * 0.30);
+    ctx.quadraticCurveTo(bx, by + br * 0.52, bx - br * 0.34, by + br * 0.30);
+    ctx.closePath();
+    ctx.fill();
+  } else if (i === 5) {
+    // GLORIA — the pearls
+    ctx.strokeStyle = rgba('#EFE7D3', 0.9 * dim);
+    ctx.lineWidth = Math.max(1.2, br * 0.07);
+    ctx.beginPath();
+    ctx.arc(bx, by + br * 0.86, br * 0.30, Math.PI * 0.12, Math.PI * 0.88);
+    ctx.stroke();
+  } else if (i === 6) {
+    // THE 120 — the round glasses
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.8 * dim);
+    ctx.lineWidth = Math.max(1, br * 0.055);
+    ctx.beginPath();
+    ctx.arc(bx - br * 0.30, by - br * 0.18, br * 0.20, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(bx + br * 0.30, by - br * 0.18, br * 0.20, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   // the sideburn shading on the elders — the grey temples read as AGE
   if (i <= 1) {
     ctx.fillStyle = rgba('#8A8272', 0.5 * dim);
@@ -245,15 +298,20 @@ function drawGhostBust(
   ctx.restore();
 }
 
-/** (B32) the salon's engraved plates — the lineage the film is about. */
+/** (B32) the salon's engraved plates — the lineage the film is about.
+ *  (S13 FIX) THE PLATES ARE THE ACTUAL LINE, NOT FILLER. "GEN III" /
+ *  "HEIRS" / "FAMILY" were placeholders on a film about lineage; the
+ *  salon now names the real five-generation Vanderbilt line the VO
+ *  narrates (all public record), closing on the 120 — the reunion the
+ *  film opens on. */
 const PORTRAIT_PLATES = [
-  'VANDERBILT',
-  'THE SON',
-  'GEN III',
-  'GEN IV',
-  'HEIRS',
-  'FAMILY',
-  '1973',
+  'CORNELIUS',
+  'WILLIAM H.',
+  'CORNELIUS II',
+  'WILLIAM K.',
+  'REGINALD',
+  'GLORIA',
+  'THE 120',
 ];
 
 function deskRoom(g: SceneCtx, family: string): void {
@@ -279,10 +337,17 @@ export const DESK_DOCK = 0.645;
  * deskSettle (U8) — the object SLIDES onto the desk and settles on the
  * ledger line inside the first ~300ms of its reveal window, instead of
  * popping in place. Returns the (dx, dy) offset to translate by.
+ * (U5 FIX) THE SETTLE SQUASHES: the arriving plate now routes its pop
+ * through the engine's own settleSquash — a 5%/3% compress-and-release
+ * on landing (the documented panel land-squash, coded in easing.ts
+ * since the first cut and never called). Every arriving plate shares
+ * one settle, on screen, not just in prose. The caller applies
+ * (sx, sy) around the plate's own center.
  */
-function deskSettle(pop: number, slidePx = 54): { dx: number; dy: number } {
+function deskSettle(pop: number, slidePx = 54): { dx: number; dy: number; sx: number; sy: number } {
   const p = easeOutCubic(clamp01(pop * 1.75));
-  return { dx: (1 - p) * slidePx, dy: (1 - p) * 12 };
+  const sq = settleSquash(p * 226);
+  return { dx: (1 - p) * slidePx, dy: (1 - p) * 12, sx: sq.sx, sy: sq.sy };
 }
 /**
  * deskContactShadow (U8) — the soft shadow an object casts on the ledger
@@ -335,7 +400,12 @@ export function portraitWallScene(g: SceneCtx): void {
   const seedN = (s.seed as number) ?? 1;
 
   // the figure's anchor — he stands into the wall's left third
-  const figX = phase === 'legacy' ? W * 0.74 : W * 0.26;
+  // (S12 FIX) the legacy callback stages him in a REAL clear lane: the
+  // hang compresses into the left 58% of the frame and the stance moves
+  // to 0.78W — his torso owns 0.73–0.83W, 50px clear of the last frame.
+  const figX = phase === 'legacy' ? W * 0.78 : W * 0.26;
+  // (S12) the legacy hang compresses so the salon never sits under him
+  const hangK = phase === 'legacy' ? 0.66 : 1;
 
   paintBg(ctx, W, H, t, 'gold');
   scenePlate(ctx, W, H, 'gold', 0.9, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'c0-reunion') });
@@ -345,8 +415,13 @@ export function portraitWallScene(g: SceneCtx): void {
   let fx = W * 0.10;
   const wallY = H * 0.20;
   for (let i = 0; i < frameN; i++) {
-    const fw = W * spans[i % spans.length];
-    const fh = fw * 1.28;
+    const fw = W * spans[i % spans.length] * hangK;
+    // (S11 FIX) THE SALON CLEARS THE FORTUNE CARD. The tall frames'
+    // bottoms reached ~0.488H and the $100M card's top sits at 0.485H —
+    // the card overlapped portrait 3's brass plate from frame 0. Frame
+    // heights cap at 0.26H and each frame's y CLAMPS so its bottom keeps
+    // 10px of air above the card band.
+    const fh = Math.min(fw * 1.28, H * 0.26);
     // (E4/C2) the wall hangs 500ms ahead of the beat — frame 0 opens on
     // a partly hung salon, not a flat navy field
     // (C6/U4-3) THE COLD OPEN STARTS LIT: the hang runs 1300ms ahead of
@@ -362,10 +437,17 @@ export function portraitWallScene(g: SceneCtx): void {
     const handDist = Math.abs(frameCx - figX);
     const dimDelay = phase === 'dim' ? 420 + handDist * 0.9 : 0;
     const dimP = phase === 'dim' ? clamp01((t - dimDelay) / 700) : phase === 'legacy' ? 1 : 0;
-    const dim = phase === 'dim' ? 1 - dimP * 0.65 : phase === 'legacy' ? 0.85 : 1;
+    const dim = phase === 'dim' ? 1 - dimP * 0.45 : phase === 'legacy' ? 0.85 : 1;
     ctx.save();
     ctx.globalAlpha = pop * dim;
-    const fy = wallY + hash01(seedN * 9 + i * 3.1) * H * 0.06;
+    const fy = Math.min(wallY + hash01(seedN * 9 + i * 3.1) * H * 0.06, H * 0.475 - fh);
+    // (S12) the salon registers for the LAYOUT ENGINE only where a staged
+    // figure must keep out of the frames — the legacy callback. In the
+    // gather/dim phases the presenter is deliberately staged IN FRONT of
+    // the wall (depth-correct occlusion — the portraits are behind him by
+    // design), and registering them there would read intentional staging
+    // as a collision.
+    if (phase === 'legacy') registerText(`portrait-${i}`, fx, fy, fw, fh);
     // the frame
     ctx.fillStyle = rgba('#141F36', 0.92);
     roundRect(ctx, fx, fy, fw, fh, 6);
@@ -464,7 +546,7 @@ export function portraitWallScene(g: SceneCtx): void {
   const figPose = poseAt(t + 200, {
     gesture: walkPhase !== undefined
       ? 'walkPose'
-      : phase === 'gather' ? 'counsel' : 'presentL',
+      : phase === 'gather' ? 'counsel' : 'counsel',
     speaking: g.speaking,
     sentenceId: g.sentenceId,
     prevSentenceId: g.prevSentenceId,
@@ -483,13 +565,14 @@ export function portraitWallScene(g: SceneCtx): void {
     shadow: 0.5,
     walkPhase,
     landAt,
-    // mid-story: his hand engages the FIRST PORTRAIT of the line he is
-    // about to dim (A4: the hand lands on the ancestor, not the label card)
+    // (S12) the palm engages the FIRST PORTRAIT only in the gather beat
+    // (the hand lands on the ancestor he is about to dim). The LEGACY
+    // callback keeps his hands at rest — the registered salon must stay
+    // clear of the reach envelope, and the wall + the NO SYSTEM card
+    // carry the beat's visual story.
     pointAt: t > 600 && phase === 'gather'
       ? { x: W * 0.10, y: H * 0.20, w: W * 0.125, h: H * 0.34, hand: 'palm' as const }
-      : phase === 'gather'
-        ? undefined
-        : { x: W * 0.22, y: H * 0.19, w: W * 0.36, h: H * 0.30, hand: 'palm' as const },
+      : undefined,
   });
 
   goldMotes(ctx, W, H, t, 1.1);
@@ -518,8 +601,13 @@ export function proverbRowScene(g: SceneCtx): void {
   // (U8/guard) the proverb cards STAND ON the ledger desk AND keep their
   // lowest edge above the CAPTION_ZONE_TOP reservation (the old geometry
   // crossed the reserved band by 66px — the guard's caption-zone law)
+  // (S20 FIX) THE CARDS STAND ON THE SURFACE, NOT ON THE FRONT FACE. The
+  // old bottoms at 0.76H crossed the desk's gold edge and landed the
+  // contact shadows on the walnut FRONT — the "stand on the ledger desk"
+  // law was visually violated. Bottoms now seat at 0.65H: the shadows
+  // land on the surface, above the gold edge.
   const ch = H * 0.32;
-  const cy = H * 0.44;
+  const cy = H * 0.33;
   proverbs.forEach((pr, i) => {
     const pop = staggerFn(t, i, 220, 700);
     const cx = W * (0.335 + i * 0.245);
@@ -530,6 +618,10 @@ export function proverbRowScene(g: SceneCtx): void {
     deskContactShadow(ctx, cx, cy2 + ch, cw, pop);
     ctx.save();
     ctx.translate(st.dx, 0);
+    // (U5) the land-squash — around the card's own center
+    ctx.translate(cx, cy2 + ch / 2);
+    ctx.scale(st.sx, st.sy);
+    ctx.translate(-cx, -(cy2 + ch / 2));
     estateCard(ctx, cx - cw / 2, cy2, cw, ch, { tone: 'gold', shadow: 0.45 });
     cornerTicks(ctx, cx - cw / 2 + 16, cy2 + 16, cw - 32, ch - 32, 20, 0.7);
     setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
@@ -583,7 +675,12 @@ export function statCardsScene(g: SceneCtx): void {
   const kicker = (g.s.kicker as string) ?? '';
   const source = (g.s.source as string) ?? '';
   const n = cards.length;
-  const gw = W * 0.155;
+  // (S22 FIX) THE NON-HERO CARD IS LEGIBLE AT MOBILE BITRATE. The old
+  // 0.155W plate with a 22–28px three-line label was unreadable at 480p
+  // while the hero dominated the row. The non-hero card widens to
+  // 0.172W and the label ladder floors at 26px (the 480p floor for
+  // Manrope 600 on ivory).
+  const gw = W * 0.172;
   const gap = W * 0.024;
   // (U8) the claim cards STAND ON the ledger desk — bottoms ON the gold
   // edge at 0.66H, each with a contact shadow on the surface, sliding
@@ -605,7 +702,7 @@ export function statCardsScene(g: SceneCtx): void {
     const w100 = Math.max(1, ctx.measureText(c.big).width);
     const byHeight = (H * 0.22) / 0.72;
     const byWidth = (W * 0.34 - 96) / (w100 / 100);
-    const heroSize = Math.min(Math.max(byHeight, byWidth, H * 0.26), H * 0.27);
+    const heroSize = Math.min(Math.max(byHeight, byWidth, H * 0.24), H * 0.25);
     const heroW = (w100 / 100) * heroSize;
     const isAct = i === act && n > 0;
     // the hero rises after the card lands (pop ≥ 0.7), falls when the
@@ -657,7 +754,9 @@ export function statCardsScene(g: SceneCtx): void {
     // (A1) rig 2.8 on the audit floor; the stand clamps inside the frame
     // so the walk-in always lands fully staged, never cut at the edge
     const standX = W * 0.885; // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
-    const walkDur = 1200;
+    // (U5 MOTION PASS) the walk-in runs at the boardroom cap: 0.155W in
+    // ~1.97s, and the push/lean choreography keys off walkDur
+    const walkDur = Math.ceil((W * 1.04 - standX) / 0.29);
     const rig = 2.8; // (U9) the claim-card beat carries the largest data rig
     const ground = stageGroundY(H); // (C1)
     let fx = standX;
@@ -758,14 +857,26 @@ export function statCardsScene(g: SceneCtx): void {
     // 0.62ch so the 0.72em caps stay INSIDE the card and clear the label
     // band that follows (displayNumeral is baseline-anchored).
     const seatSize = Math.min(128, gw * 0.28);
-    const bigSize = seatSize + (h.heroSize - seatSize) * h.heroK;
-    const bigY = cy2 + ch * mix(0.48, 0.62, h.heroK);
+    const bigSize0 = seatSize + (h.heroSize - seatSize) * h.heroK;
+    // (S21 FIX) THE HERO CLEARS ITS OWN CARD. The old numeral kissed the
+    // top hairline and ran its '%' onto the right border — typographic
+    // crowding on the film's money shots. The hero size caps at 0.25H,
+    // the baseline seats deeper in the card, and the drawn size is
+    // FIT-GUARDED against the card's measured width with a 32px pad.
+    setFont(ctx, FONT_UI, bigSize0, 800);
+    const drawnW = ctx.measureText(c.big).width;
+    const fitK = drawnW > cw - 64 ? (cw - 64) / drawnW : 1;
+    const bigSize = bigSize0 * fitK;
+    const bigY = cy2 + ch * mix(0.52, 0.64, h.heroK);
     if (h.heroK > 0.12 && pop >= 0.9) {
       lampBloom(ctx, cx + cw / 2, bigY - bigSize * 0.3, h.heroW * 0.62, g.t - actOnset - 420, 1.3);
     }
     displayNumeral(ctx, fmtCountUp(c.big, pop), cx + cw / 2, bigY, bigSize, PALETTE.ink, 'center');
     if (h.heroK > 0.12 && pop >= 0.9) {
       lightSweep(ctx, cx + cw / 2 - h.heroW * 0.62, bigY - bigSize * 0.8, h.heroW * 1.24, bigSize * 0.95, g.t - actOnset - 620, 1.1);
+      // (U5) THE HERO'S LANDING HAS A SPARK: the 6px gold glint fires at
+      // the numeral's top edge exactly when the pop lands (actOnset+480)
+      glints(ctx, [{ x: cx + cw / 2, y: bigY - bigSize * 0.5, at: actOnset + 480 }], g.t);
     }
     // (B19 FIX) THE LABEL FIT LAW — the label block is MEASURED, shrunk
     // and (only as a last resort) word-ellipsized to fit the card's foot:
@@ -780,7 +891,8 @@ export function statCardsScene(g: SceneCtx): void {
       const fullWords = c.label.split(/\s+/).filter(Boolean);
       let labelSize = 28;
       let labelLines: string[] = [];
-      for (const s of [28, 26, 24, 22]) {
+      // (S22) the label ladder floors at 26px — the 480p legibility floor
+      for (const s of [30, 28, 26]) {
         setFont(ctx, FONT_UI, s, 600);
         const lines = wrapWords((tt) => ctx.measureText(tt).width, c.label, labelW, 3);
         const lastBase = labelBandTop + (lines.length - 1) * 30;
@@ -793,7 +905,7 @@ export function statCardsScene(g: SceneCtx): void {
       if (labelLines.join(' ').split(/\s+/).filter(Boolean).length < fullWords.length) {
         // the label never lies: shrink, then word-truncate with an
         // ellipsis — never a mid-word slice, never a silent drop
-        setFont(ctx, FONT_UI, 22, 600);
+        setFont(ctx, FONT_UI, 26, 600);
         let words = fullWords.slice();
         while (words.length > 1) {
           const lines = wrapWords((tt) => ctx.measureText(tt).width, words.join(' '), labelW, 3);
@@ -849,8 +961,14 @@ export function citeCollapseScene(g: SceneCtx): void {
     const st = deskSettle(pop, 44);
     const cy = y0 + i * linkH * 1.16 + st.dy;
     const collapse = clamp01((t - 1400 - i * 500) / 500);
-    const scale = 1 - collapse * 0.22;
-    const alpha = pop * (i === n - 1 ? 1 : 1 - collapse * 0.6);
+    // (S24/U3 FIX) THE COLLAPSE NEVER EMPTIES THE FRAME. The old fade
+    // took links to alpha ~0.35 while the "surviving" link SHRANK —
+    // 25 seconds of near-black navy mid-Act I, the film's worst hold and
+    // a violation of the engine's own 18% hero-area floor. The links now
+    // floor at 0.55 alpha, and the survivor GROWS 10% into the verdict —
+    // the collapse reads as focus, not as a dying frame.
+    const scale = i === n - 1 ? 1 + collapse * 0.10 : 1 - collapse * 0.22;
+    const alpha = pop * (i === n - 1 ? 1 : Math.max(0.55, 1 - collapse * 0.45));
     ctx.save();
     ctx.globalAlpha = clamp01(alpha);
     deskContactShadow(ctx, cx + linkW / 2, cy + linkH, linkW, alpha * (i === n - 1 ? 1 : 1 - collapse));
@@ -867,6 +985,11 @@ export function citeCollapseScene(g: SceneCtx): void {
     ctx.fillText(c.sub, 40, linkH * 0.68);
     ctx.restore();
     registerText(`cite-link-${i}`, cx, cy, linkW, linkH);
+    if (i === n - 1) {
+      // (S24/U3) the surviving link is the frame's hero area — it grows
+      // into the verdict instead of shrinking out of the layout law
+      registerHeroArea(String(g.beat.scene.sceneKey ?? 'citeCollapse'), 'surviving-link', linkW * scale, linkH * scale, W, H);
+    }
     // the connector
     if (i < n - 1) {
       ctx.save();
@@ -885,7 +1008,13 @@ export function citeCollapseScene(g: SceneCtx): void {
   const stampAt = 1600 + n * 500;
   const age = t - stampAt;
   if (age > 0) {
+    // (A2/U5) THE VERDICT SLAM LANDS WITH FURNITURE: the ring expands
+    // from the verdict line and the frame takes the 220ms jolt — the
+    // same impact grammar the stampCard uses.
+    impactRing(ctx, W * 0.80, H * 0.19, age, 50, 300);
+    const shake = microShake(t, stampAt, 6);
     ctx.save();
+    ctx.translate(shake.dx, shake.dy);
     ctx.globalAlpha = clamp01(age / 400);
     setFont(ctx, FONT_UI, Math.max(30, LABEL_FLOOR + 4), 800);
     ctx.fillStyle = rgba(PALETTE.fail, 0.95);
@@ -940,9 +1069,20 @@ export function treeCollapseScene(g: SceneCtx): void {
   ctx.restore();
   registerText('tree-plate', plateX, plateY, plateW2, plateH2);
   // the swipe choreography — strike windows and walking path
-  const swipe1 = { t0: 1380, t1: 1680 };
-  const stride1 = { t0: swipe1.t1, t1: 2350 };
-  const swipe2 = { t0: 2350, t1: 3060 };
+  // (S25/U5 FIX) THE WALKS RUN AT THE BOARDROOM PACE — 0.29 px/ms, the
+  // gait law's own cap. The wide-cluster walk compressed 0.36W (691px)
+  // into 710ms — a 0.97 px/ms sprint with near-frozen legs: the skate
+  // read the B24 gait laws were written to kill. At the cap the walk
+  // takes ~2.4s and the swipe breathes with it.
+  const WALK_PACE = 0.29; // px/ms — the B24 boardroom cap
+  // (U5 MOTION PASS) the whole route runs at the cap: walk1 gets its
+  // window FROM the swipe clock (0.34W in 2560ms = 0.255 px/ms), the
+  // stride gets its true pace (0.10W in 662ms), and the wide swipe2
+  // walks 0.36W in 2384ms — ~2.4s of boardroom stride, not a 0.71s
+  // sprint with frozen legs.
+  const swipe1 = { t0: 2560, t1: 2860 };
+  const stride1 = { t0: swipe1.t1, t1: swipe1.t1 + Math.ceil((W * 0.10) / WALK_PACE) };
+  const swipe2 = { t0: stride1.t1 + 80, t1: stride1.t1 + 80 + Math.ceil((W * 0.36) / WALK_PACE) };
   const rowW = W * 0.56;
   const cx0 = W * 0.12;
   const dotR = W * 0.013;
@@ -958,43 +1098,71 @@ export function treeCollapseScene(g: SceneCtx): void {
     const p = easeInOutCubic(clamp01((tt - w.t0) / (w.t1 - w.t0)));
     return from + (to - from) * p;
   };
+  // (S26/S28 FIX) DOTS POP ON THE SEEN FIST. The body's own walk x during
+  // the wide swipe, and the clamp the drawn fist obeys — dotPop now uses
+  // the CLAMPED hand, so no dot can materialize ahead of or behind the
+  // body: every pop happens exactly where the viewer sees the fist.
+  const figX2 = (tt: number): number =>
+    walkIn(W * 0.40, W * 0.76, tt - swipe2.t0, swipe2.t1 - swipe2.t0).x;
+  const fistX2 = (tt: number): number =>
+    clamp(sweepX(2, tt), figX2(tt) - 20, figX2(tt) + 178);
   // when does dot (i,k) pop? — when the sweeping fist passes it
   const dotPop = (i: number, k: number): number => {
     if (i === 0) return staggerFn(t, 0, 200, 500); // the founder's dot arrives on its own
     const count = gens[i]?.count ?? 1;
     const w = i <= 1 ? swipe1 : swipe2;
     if (t < w.t0) return 0;
-    const hx = sweepX(i, t);
+    const hx = i <= 1 ? sweepX(i, t) : fistX2(t);
     const dx = dotX(i, k, count);
     return clamp01((hx - (dx - 14)) / 26);
   };
+  // the carve instant for dot (i,k) — inverted from the same clamped fist
+  // the glints read, so the chip-flash fires exactly when the node lands
+  const carveAt = (i: number, k: number): number => {
+    const count = gens[i]?.count ?? 1;
+    const w = i <= 1 ? swipe1 : swipe2;
+    const target = dotX(i, k, count) - 7;
+    let lo = w.t0;
+    let hi = w.t1;
+    for (let it = 0; it < 14; it++) {
+      const mid = (lo + hi) / 2;
+      const hx = i <= 1 ? sweepX(i, mid) : fistX2(mid);
+      if (hx < target) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  // (S27 FIX) THE THREAD FAN READS AS LINEAGE, NOT SCRIBBLE. All
+  // generation threads now draw in ONE pass BEFORE any dot or label: at
+  // alpha 0.32 / width 2.2, with the control point at the TRUE midpoint
+  // (the old +14 bias bowed every arc past its cluster, over the row
+  // labels and off the plate edge — the 1→3→9 fan crossed itself). Then
+  // the dots, then the labels — a fixed z-order, no crossings.
+  for (let i = 1; i < gens.length; i++) {
+    const gen = gens[i];
+    const rowP = i === 1
+      ? clamp01((t - (swipe1.t0 - 300)) / 240)
+      : clamp01((t - (swipe2.t0 - 300)) / 240);
+    ctx.save();
+    ctx.globalAlpha = rowP * 0.32;
+    const parentCount = gens[i - 1]?.count ?? 1;
+    for (let k = 0; k < gen.count; k++) {
+      const px0 = dotX(i - 1, k % parentCount, parentCount);
+      const py0 = y0 + (i - 1) * rowH + rowH * 0.2;
+      const cx2 = dotX(i, k, gen.count);
+      const cy2 = y0 + i * rowH + rowH * 0.2;
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px0, py0);
+      ctx.quadraticCurveTo((px0 + cx2) / 2, (py0 + cy2) / 2, cx2, cy2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   gens.forEach((gen, i) => {
     const rowP = i === 0 ? 1 : clamp01((t - (i === 1 ? swipe1.t0 - 300 : swipe2.t0 - 300)) / 240);
     const pop = i === 0 ? staggerFn(t, i, 550, 700) : rowP;
     const cx1 = clusterX(i);
-    // (B23 FIX) the lineage — one TAPERED gold thread per ancestor→child
-    // pair, drawn as the row is struck: a hairline stroke with a soft
-    // alpha tail and a branch bead at the split. The old single uniform
-    // thread ran through every row like a wire through pearls.
-    if (i > 0) {
-      ctx.save();
-      ctx.globalAlpha = pop;
-      const parentCount = gens[i - 1]?.count ?? 1;
-      for (let k = 0; k < gen.count; k++) {
-        // each child's thread leaves its PARENT dot (k mod parentCount)
-        const px0 = dotX(i - 1, k % parentCount, parentCount);
-        const py0 = y0 + (i - 1) * rowH + rowH * 0.2;
-        const cx2 = dotX(i, k, gen.count);
-        const cy2 = y0 + i * rowH + rowH * 0.2;
-        ctx.strokeStyle = rgba(PALETTE.gold, 0.62);
-        ctx.lineWidth = 3.4;
-        ctx.beginPath();
-        ctx.moveTo(px0, py0);
-        ctx.quadraticCurveTo((px0 + cx2) / 2, (py0 + cy2) / 2 + 14, cx2, cy2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
     const { tone } = gen;
     const toneHex = tone === 'gold' ? PALETTE.gold : tone === 'fail' ? PALETTE.fail : PALETTE.steel;
     // (B23 FIX) THE DILUTION READS THROUGH SCALE: the founder's medallion
@@ -1070,6 +1238,19 @@ export function treeCollapseScene(g: SceneCtx): void {
       ctx.globalAlpha = 1;
     }
   });
+  // (U5) THE CARVE HAS A SPARK: each popped dot fires the engine's own
+  // 6px gold chip-flash (glints — built since the first cut, never
+  // called) at the exact instant the clamped fist passes it. The
+  // film's central mechanism now reads as carved, not as random popping.
+  {
+    const spots: { x: number; y: number; at: number }[] = [];
+    for (let i = 1; i < gens.length; i++) {
+      for (let k = 0; k < gens[i].count; k++) {
+        spots.push({ x: dotX(i, k, gens[i].count), y: y0 + i * rowH + rowH * 0.2, at: carveAt(i, k) });
+      }
+    }
+    glints(ctx, spots, t);
+  }
   // (gate 2) the hand on the object — the swipe choreography above IS the
   // interaction; the ledger fires through its contact windows
   // the dilution note
@@ -1295,8 +1476,15 @@ export function gapBarsScene(g: SceneCtx): void {
   // RIGHT numeral is seated so its glyph edge sits inside the presenter's
   // REACH BAND — the point lands ON the numeral, the arm never pole-stretches.
   const c1x = W * 0.235;
-  const c2x = W * 0.62;
-  const numY = H * 0.42;
+  // (S30) the right numeral shifts one step left so the seated plate's
+  // right edge clears the presenter's reach band (the plate at 0.62W ran
+  // 18px behind his torso once the desk law seated it at 0.655H)
+  const c2x = W * 0.608;
+  // (S30 FIX) THE NUMERAL PLATES STAND ON THE DESK. The old group floated
+  // with bottoms at ~0.55H and no contact shadow — the only card family
+  // outside the desk-settle law. The numerals seat so the plate bottoms
+  // land at 0.655H, each with a desk contact shadow on the surface.
+  const numY = H * 0.525;
   const pair = (v: number, cx: number, col: string, i: number, label: string): void => {
     const pop = staggerFn(t, i, 260, 800);
     const val = Math.round(v * pop);
@@ -1319,6 +1507,8 @@ export function gapBarsScene(g: SceneCtx): void {
     const cardX2 = cx - cardW2 / 2;
     const cardY2 = numY - numSize * 0.78 - cardPadY;
     estateCard(ctx, cardX2, cardY2, cardW2, cardH2, { tone: 'ivory', rule: false, shadow: 0.5 });
+    // (S30) the desk law — the plate casts its shadow ON the surface
+    deskContactShadow(ctx, cx, cardY2 + cardH2, cardW2, pop);
     cornerTicks(ctx, cardX2 + 14, cardY2 + 14, cardW2 - 28, cardH2 - 28, 18, 0.6);
     registerText(`gap-card-${i}`, cardX2, cardY2, cardW2, cardH2);
     // the bloom + sweep fire when the numeral lands (its stagger end)
@@ -1355,7 +1545,10 @@ export function gapBarsScene(g: SceneCtx): void {
   const inP = clamp01((t - 1100) / 600);
   const chipSlide = (1 - inP) * 70;
   if (inP > 0) {
-    const bridgeY = H * 0.585;
+    // (S30) the bridge rides BELOW the seated plates, ON the walnut
+    // surface band (0.66H→0.80H) — the old 0.585H seat crossed the
+    // floating plates; at the new desk seat it would cross them.
+    const bridgeY = H * 0.705;
     const chipText = `THE GAP: ${Math.max(0, left - right)} POINTS`;
     const chipW = chipWidth(ctx, chipText, 28) + 44;
     const bridgeCx = (c1x + c2x) / 2;
@@ -1382,7 +1575,8 @@ export function gapBarsScene(g: SceneCtx): void {
     // his reach band, so the fingertips land ON the numeral (B13:
     // touching, not covering; never a stretched pole arm).
     const standX = W * 0.885;
-    const walkDur = 1050;
+    // (U5 MOTION PASS) the walk-in at the boardroom cap
+    const walkDur = Math.ceil((W * 1.04 - standX) / 0.29);
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
     let fx = standX;
@@ -1472,12 +1666,21 @@ export function contrastColumnsScene(g: SceneCtx): void {
   // numeral leak that ghosted labels across the seam is dead), every row
   // registers its rect, and the presenter's hand lands ON the right
   // panel's edge — never on a numeral.
-  const colW = W * 0.37;
+  // (S31 FIX) THE RIGHT PLATE CLEARS THE PRESENTER. The old geometry
+  // (colW 0.37W, right col at 0.50W) ran the plate's right edge to 0.87W
+  // — 60px of torso overlap with the 0.885W presenter column, the arm
+  // arcing over the plate corner. The columns cap at 0.345W with the
+  // right col at 0.475W: right edge 0.82W, 60px of clear air before the
+  // presenter. (S32 FIX) THE GRID IS ACTUALLY SHARED: one rowH derived
+  // from the DENSER column — rows align across the seam (the old
+  // per-column rowH misaligned every row on a 2-vs-3-row beat).
+  const colW = W * 0.345;
   const colH = H * 0.41;
   const cy = H * 0.24;
+  const sharedRowH = (colH - 110) / Math.max(1, Math.max(left.rows.length, right.rows.length));
   const cols = [
     { ...left, x: W * 0.10 },
-    { ...right, x: W * 0.50 },
+    { ...right, x: W * 0.475 },
   ];
   cols.forEach((col, ci) => {
     const pop = clamp01((t - ci * 300) / 600);
@@ -1496,7 +1699,7 @@ export function contrastColumnsScene(g: SceneCtx): void {
     ctx.moveTo(col.x + 36, cy + 72);
     ctx.lineTo(col.x + 36 + 120, cy + 72);
     ctx.stroke();
-    const rowH = (colH - 110) / Math.max(1, col.rows.length);
+    const rowH = sharedRowH;
     col.rows.forEach((rw, ri) => {
       const [label, value] = rw;
       const rp = staggerFn(t, ci * 3 + ri, 200, 800);
@@ -1542,7 +1745,7 @@ export function contrastColumnsScene(g: SceneCtx): void {
     const standX = W * 0.885;                // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
     let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
     let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
-    const rowHc = (colH - 110) / Math.max(1, rc.rows.length);
+    const rowHc = sharedRowH;
     for (let ri = 0; ri < rc.rows.length; ri++) {
       const g0 = 950 + ri * 460;
       const g1 = g0 + 420;
@@ -1630,20 +1833,28 @@ export function readinessSplitScene(g: SceneCtx): void {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
       ctx.fillText(`${Math.round(sg.value)}%`, cx, barY - 22);
-      setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
+      // (S33/A7 FIX) THE LEFT-EDGE STACK BREATHES — WITHOUT A NEW
+      // COLLISION. The designed 20–24px two-line sub-label was silently
+      // rewritten to 32px by the TYPE floor and collided with the source
+      // dock at the bar's left end. The fix keeps the two-LINE stack (a
+      // one-line label on a 9% segment spills into its neighbours and
+      // reads as overprint) but draws it RAW at the designed 20px — the
+      // stack was measured at that size, the value numeral above carries
+      // the legibility load, and the source dock files onDesk below.
+      setFont(ctx, FONT_UI, LABEL_FLOOR - 8, 700, 'readiness-sublabel', { raw: true });
       ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
       const words = sg.label.split(' ');
       const lines = [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')];
       lines.forEach((ln, j) => {
-        ctx.fillText(ln.toUpperCase(), cx, barY + barH + 30 + j * 26);
+        ctx.fillText(ln.toUpperCase(), cx, barY + barH + 26 + j * 22);
       });
       ctx.restore();
     }
     sx += segW;
   });
-  // (B12) the UBS citation docks above the caption band — the old cut
-  // parked it at 78% of frame height, inside the pill's zone
-  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1400) / 500), barX);
+  // (B12) the UBS citation docks ON THE DESK (S33: the old wall seat sat
+  // inside the label stack at the bar's left end)
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1400) / 500), barX, { onDesk: true });
   // (gate 2) the hand on the object — the presenter opens the stacked bar:
   // the palm lands ON the bar's left edge through the contact pad
   // (B13), his body clear of the 9% segment (P3.2).
@@ -1699,7 +1910,14 @@ export function wealthRiverScene(g: SceneCtx): void {
     ctx.lineWidth = H * 0.035 * (f.value / total);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(W * 0.5, H * 0.50);
+    // (S35 FIX) THE RIVER POURS FROM UNDER THE NUMBER, NOT FROM THE
+    // BANKER'S CHEST. The old start (0.5W, 0.5H) sat INSIDE the junction
+    // figure's torso: the gold stream visibly grew out of his body before
+    // pinching. The start lifts to the clear air just below the hero's
+    // baseline (0.487W, 0.375H) — left of his crest, under the $124T —
+    // and the pinch target reads the SAME curve (p0 matches the start),
+    // so the hand still pinches the heirs ribbon at u=0.16.
+    ctx.moveTo(W * 0.487, H * 0.375);
     // the water stops just ABOVE the numeral band — the river pours into
     // the number instead of running across its glyphs (gold-on-gold)
     ctx.quadraticCurveTo(fx + pull, H * 0.55, fx, fy - H * 0.115);
@@ -1765,8 +1983,8 @@ export function wealthRiverScene(g: SceneCtx): void {
     // the panel's re-review caught the fingertip still grazing the "0" at
     // u = 0.24 — the pinch now seats two steps higher up the curve).
     const u = 0.16;
-    const p0x = W * 0.5, p0y = H * 0.50;
-    const pcx = W * 0.30 + pullP * 22, pcy = H * 0.55;
+    const p0x = W * 0.487, p0y = H * 0.375; // (S35) the river's true start
+    const pcx = W * 0.265 + pullP * 22, pcy = H * 0.55; // (S35) matches the DRAWN control point (fx + pull)
     const p1x = W * 0.265, p1y = H * 0.60;
     const pinchX = (1 - u) * (1 - u) * p0x + 2 * u * (1 - u) * pcx + u * u * p1x;
     const pinchY = (1 - u) * (1 - u) * p0y + 2 * u * (1 - u) * pcy + u * u * p1y;
@@ -1809,12 +2027,33 @@ export function wealthRiverScene(g: SceneCtx): void {
     if (ap > 0) {
       ctx.save();
       ctx.globalAlpha = ap;
-      // (C5/U3 fix) the rider seats in the TOP-RIGHT clear lane — the old
-      // desk-edge seat put the chip in the junction figure's knee zone and
-      // the layout engine's nudge cascaded him into it
-      chip(ctx, W * 0.80, H * 0.155, `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`, { tone: 'gold', size: 30, align: 'center', solid: true });
+      // (S34/U2d FIX — CRITICAL) THE CHIP NO LONGER DEFACES THE HERO.
+      // The chip seated at a fixed 0.80W and its gold face printed ON the
+      // "T" of "$124T" — the hero the P4.3 rule exists to protect. The
+      // seat now MEASURES the drawn hero's right edge and docks beside
+      // it, and the chip steps down to the legend register (allowSmall)
+      // when the lane is narrower than the 32px chip — the hero's glyph
+      // band is untouchable, the chip adapts.
+      const chipText = `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`;
+      const heroRight = W * 0.5 + heroW / 2;
+      const laneL = heroRight + 48;
+      const laneR = W - 16;
+      // the raw measure — chipWidth floors at LABEL_FLOOR, which is the
+      // width that got the hero defaced in the first place
+      const measureChip = (sz: number): number => {
+        setFont(ctx, FONT_UI, sz, 700, 'apac-chip', { raw: true });
+        return ctx.measureText(chipText.toUpperCase()).width + sz * 0.78 * 2;
+      };
+      let cSize = 30;
+      let cw2 = measureChip(cSize) + 12;
+      while (cw2 > laneR - laneL && cSize > 20) {
+        cSize -= 2;
+        cw2 = measureChip(cSize) + 12;
+      }
+      const chipX = Math.min(Math.max(laneL, laneR - cw2), laneR - cw2);
+      chip(ctx, chipX + cw2 / 2, H * 0.155, chipText, { tone: 'gold', size: cSize, align: 'center', solid: true, allowSmall: cSize < 26 });
       ctx.restore();
-      registerText('apac-chip', W * 0.80 - W * 0.155, H * 0.155 - 2, W * 0.31, 58);
+      registerText('apac-chip', chipX, H * 0.155 - 2, cw2, 58);
     }
   }
   // (B12/U5) the Cerulli citation docks ON the desk surface — the old
@@ -1864,8 +2103,23 @@ export function passRatesScene(g: SceneCtx): void {
     ctx.fill();
     const w0 = trackW * clamp01(r.range[0] / max) * pop;
     const w1 = trackW * clamp01(r.range[1] / max) * pop;
+    // (S29/U6 FIX) THE BARS READ FROM A ZERO BASELINE. The old bar body
+    // started at w0*0.3 — France's "14–20%" began 4.2% into the track
+    // with no ruler, so the ranges floated mid-track and the lengths
+    // lied. The bar now starts at its true w0, and every track carries a
+    // zero tick + baseline hairline underneath — a ruler, not a float.
+    ctx.strokeStyle = rgba(PALETTE.ink, 0.30);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(trackX, y + rowH * 0.36 + rowH * 0.28 + 6);
+    ctx.lineTo(trackX + trackW, y + rowH * 0.36 + rowH * 0.28 + 6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(trackX, y + rowH * 0.36 - 4);
+    ctx.lineTo(trackX, y + rowH * 0.36 + rowH * 0.28 + 10);
+    ctx.stroke();
     ctx.fillStyle = rgba(TONE(r.tone).main, 0.85);
-    roundRect(ctx, trackX + w0 * 0.3, y + rowH * 0.36, Math.max(4, w1 - w0 * 0.3), rowH * 0.28, rowH * 0.14);
+    roundRect(ctx, trackX + w0, y + rowH * 0.36, Math.max(4, w1 - w0), rowH * 0.28, rowH * 0.14);
     ctx.fill();
     displayNumeral(ctx, `${Math.round(r.range[0] * pop)}\u2013${Math.round(r.range[1] * pop)}%`, bx + 190, y + rowH * 0.5, 40, PALETTE.ink, 'left');
   });
@@ -1948,7 +2202,10 @@ export function caseTimelineScene(g: SceneCtx): void {
   setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 6), 800);
   ctx.fillStyle = rgba(PALETTE.ivoryFaint, 0.9);
   ctx.letterSpacing = '6px';
-  ctx.fillText('CASE FILE', W * 0.09 + ctx.measureText(brand).width / (W * 0.032) * W * 0.032 / 6, H * 0.125);
+  // (S37 FIX) THE KICKER DOES NOT DRIFT PER BRAND. Its x was 0.09W +
+  // brandWidth/6 — a magic number that landed differently for GUCCI /
+  // HERMÈS / PRITZKER. The masthead is one fixed seat for every case.
+  ctx.fillText('CASE FILE', W * 0.09, H * 0.125);
   ctx.letterSpacing = '0px';
   ctx.restore();
   // the spine
@@ -2000,10 +2257,14 @@ export function caseTimelineScene(g: SceneCtx): void {
     ctx.strokeStyle = rgba(PALETTE.ivory, 0.5);
     ctx.lineWidth = 2;
     ctx.stroke();
-    // the card
-    const cw = W * 0.58;
-    const chh = rowH * 0.78;
+    // the card — (S36 FIX) the card's right edge clamps at 0.76W so it
+    // can never run behind the presenter's torso (the 2005 card's edge
+    // vanished behind his coat), and the text budget is TIED TO THE ROW
+    // HEIGHT: rows under 62px draw ONE ellipsized line instead of a
+    // 2-line wrap that bled past the card into the next row.
     const cx = spineX + W * 0.06;
+    const cw = Math.min(W * 0.58, W * 0.76 - cx);
+    const chh = rowH * 0.78;
     const cy = ey - chh / 2;
     estateCard(ctx, cx, cy, cw, chh, { tone: ev.tone as any ?? 'steel', shadow: 0.35 * epop, tick: 0 });
     setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
@@ -2017,10 +2278,19 @@ export function caseTimelineScene(g: SceneCtx): void {
     registerTextPair(`case-year-${i}`, yearInk, PALETTE.panel);
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = PALETTE.ink;
-    const lines = wrapWords((t) => ctx.measureText(t).width, ev.text, cw - 190, 2);
-    lines.forEach((ln, j) => {
-      ctx.fillText(ln, cx + 140, ey - 14 + j * 30);
-    });
+    if (chh < 62) {
+      // the tight-row budget: one line, word-ellipsized, never bleeding
+      setFont(ctx, FONT_UI, 24, 600, 'case-row-tight', { raw: true });
+      let txt = ev.text;
+      while (txt.length > 8 && ctx.measureText(txt + '\u2026').width > cw - 190) txt = txt.slice(0, -1);
+      if (txt.length < ev.text.length) txt += '\u2026';
+      ctx.fillText(txt, cx + 140, ey + 8);
+    } else {
+      const lines = wrapWords((t) => ctx.measureText(t).width, ev.text, cw - 190, 2);
+      lines.forEach((ln, j) => {
+        ctx.fillText(ln, cx + 140, ey - 14 + j * 30);
+      });
+    }
     ctx.restore();
   });
   // (B12) the citation docks above the caption band
@@ -2054,7 +2324,7 @@ export function h51LockScene(g: SceneCtx): void {
   const cx = W * 0.315;
   const cy = H * 0.44;
   const r = H * 0.19;
-  const turnP = clamp01((t - 1400) / 1250);
+  const turnP = clamp01((t - 3650) / 1250); // (U5) the wrist turns after the boardroom-pace walk
   const ringP = turnP * clamp01(pct / 100);
   ctx.save();
   ctx.globalAlpha = clamp01(t / 400);
@@ -2085,7 +2355,8 @@ export function h51LockScene(g: SceneCtx): void {
     chip(ctx, cx, cy - r - 130, `${years}-YEAR LOCK \u00b7 RIGHT OF FIRST REFUSAL`, { tone: 'gold', size: 28, align: 'center', solid: true });
     ctx.restore();
   }
-  // the heirs line
+  // the heirs line — (S38) the column seats one step right of the
+  // figure's bulk so the text breathes instead of starting at his edge
   const heirIn = clamp01((t - 1200) / 500);
   if (heirs && heirIn > 0) {
     ctx.save();
@@ -2094,7 +2365,7 @@ export function h51LockScene(g: SceneCtx): void {
     ctx.fillStyle = PALETTE.ivory;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(heirs, W * 0.635, H * 0.38);
+    ctx.fillText(heirs, W * 0.655, H * 0.38);
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
     const lines = [
@@ -2103,10 +2374,10 @@ export function h51LockScene(g: SceneCtx): void {
       'in the document, before the war.',
     ];
     lines.forEach((ln, i) => {
-      ctx.fillText(ln, W * 0.635, H * 0.44 + i * 42);
+      ctx.fillText(ln, W * 0.655, H * 0.44 + i * 42);
     });
     ctx.restore();
-    drawRule(ctx, W * 0.635 + W * 0.14, H * 0.42, W * 0.1, 0.6);
+    drawRule(ctx, W * 0.655 + W * 0.14, H * 0.42, W * 0.1, 0.6);
   }
   // (B12) the citation docks above the caption band
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 1500) / 500), W * 0.08);
@@ -2122,30 +2393,34 @@ export function h51LockScene(g: SceneCtx): void {
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
-    if (t < 1050) {
-      const w = walkIn(W * 1.04, standX, t, 1050);
+    // (U5 MOTION PASS) THE WALK RUNS AT THE BOARDROOM CAP: 0.495W takes
+    // ~3.3s at 0.29 px/ms, and the key insert + wrist turn shift with it
+    // — the ring still completes ONLY as the wrist turns.
+    const walkDur = Math.ceil((W * 1.04 - standX) / 0.29);
+    if (t < walkDur) {
+      const w = walkIn(W * 1.04, standX, t, walkDur);
       fx = w.x;
       walkPhase = w.phase;
-    } else if (t < 1050 + 226) {
-      landAt = t - 1050;
+    } else if (t < walkDur + 226) {
+      landAt = t - walkDur;
     }
     // the key seat on the ring's upper-right rim
     const keyA = -Math.PI * 0.19;
     const kx = cx + Math.cos(keyA) * r;
     const ky = cy + Math.sin(keyA) * r;
-    const insertP = clamp01((t - 1150) / 250);
+    const insertP = clamp01((t - (walkDur + 50)) / 250);
     const turnA = keyA + turnP * (Math.PI * 0.42);
     const handR = 26;
-    const handX = t >= 1150
+    const handX = t >= walkDur + 50
       ? kx + Math.cos(turnA) * handR * insertP
       : kx + Math.cos(keyA) * (handR + 40);
-    const handY = t >= 1150
+    const handY = t >= walkDur + 50
       ? ky + Math.sin(turnA) * handR * insertP
       : ky + Math.sin(keyA) * (handR + 40);
-    const contact = t >= 1150
+    const contact = t >= walkDur + 50
       ? { x: handX, y: handY, hand: 'grip', bend: 1 as 1 | -1 }
       : undefined;
-    const pointAt = t < 1150 && t > 700
+    const pointAt = t < walkDur + 50 && t > walkDur * 0.6
       ? { x: kx - 60, y: ky - 60, w: 120, h: 120, hand: 'palm' as const }
       : undefined;
     const pose = poseAt(t + 200, {
@@ -2323,6 +2598,22 @@ export function threeCircleScene(g: SceneCtx): void {
     chip(ctx, nx, ny, nt.text, { tone: 'gold', size: 26 });
     ctx.restore();
   });
+  // (S40 FIX) THE CENTER ZONE CARRIES ITS NAME. The overlap field — the
+  // successor, the model's whole point — drew as an unlabeled tint. A
+  // solid gold chip seats at the Venn's centroid: the model now says
+  // what the intersection IS.
+  {
+    const ccx = (centers[0].x + centers[1].x + centers[2].x) / 3;
+    const ccy = (centers[0].y + centers[1].y + centers[2].y) / 3;
+    const cPop = clamp01((t - 900) / 500);
+    if (cPop > 0) {
+      ctx.save();
+      ctx.globalAlpha = cPop;
+      chip(ctx, ccx, ccy - 14, 'THE SUCCESSOR', { tone: 'gold', size: 24, align: 'center', solid: true, allowSmall: true });
+      ctx.restore();
+      registerText('threecircle-center', ccx - 130, ccy - 40, 260, 52);
+    }
+  }
   // (B12/B18) the Tagiuri & Davis citation files ON THE DESK SURFACE —
   // the old 0.645H seat ran behind the audit-stage presenter's legs once
   // the desk stopped burying them (B16), so the citation now sits on the
@@ -2440,17 +2731,20 @@ export function constitutionDocScene(g: SceneCtx): void {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     // (B13) word-wrap, never a mid-word slice; the budget fits ALL words
-    const lines = wrapWords((t) => ctx.measureText(t).width, note, W * 0.26, 6);
+    // (S42) the note column rides with the presenter's half-step right
+    const lines = wrapWords((t) => ctx.measureText(t).width, note, W * 0.24, 6);
     lines.forEach((ln, i) => {
-      ctx.fillText(ln, W * 0.635, H * 0.30 + i * 46);
+      ctx.fillText(ln, W * 0.655, H * 0.30 + i * 46);
     });
     ctx.restore();
-    drawRule(ctx, W * 0.635 + W * 0.11, H * 0.26, W * 0.12, 0.8);
-    registerText('constitution-note', W * 0.635, H * 0.26, W * 0.28, lines.length * 46 + 20);
+    drawRule(ctx, W * 0.655 + W * 0.11, H * 0.26, W * 0.12, 0.8);
+    registerText('constitution-note', W * 0.655, H * 0.26, W * 0.26, lines.length * 46 + 20);
   }
   // (gate 2) the hand on the object — the presenter presents the clauses
+  // (S42) one half-step right so the parchment's right edge stops
+  // grazing his arm
   deskPresenter(g, {
-    x: W * 0.585, groundY: stageGroundY(H), rig: 2.6, // (C1) bottom-band law
+    x: W * 0.60, groundY: stageGroundY(H), rig: 2.6, // (C1) bottom-band law
     gesture: 'presentL',
     pointAt: { x: W * 0.075, y: H * 0.165, w: W * 0.44, h: H * 0.565, hand: 'palm' },
   });
@@ -2462,14 +2756,18 @@ export function orgBodiesScene(g: SceneCtx): void {
   deskRoom(g, 'system');
   const bodies = (g.s.bodies as { title: string; sub: string; tone: string }[]) ?? [];
   const test = (g.s.test as string) ?? '';
-  // (A1) the body cards narrow (0.225W) and shift right of the presenter
-  // column, so the audit-stage figure at 0.115W is clear
-  const cw = W * 0.225;
+  // (A1) the body cards narrow and shift right of the presenter column, so
+  // the audit-stage figure at 0.115W is clear
+  // (S39/U6 FIX) THE ROW LIVES INSIDE THE 0.72W CONTENT BAND. The old
+  // 3×0.225W row ran its third card to 0.976W — past the 0.72W cap every
+  // other data scene observes, nearly touching the frame edge. The row
+  // now solves cw FROM the band: x0 + 3cw + 2gap = 0.72W.
+  const gap = W * 0.018;
+  const cw = (W * 0.72 - W * 0.245 - 2 * gap) / 3;
   // (U8) the body cards STAND ON the ledger desk — bottoms at 0.56H with
   // the test line docked just ON the desk edge below them
   const ch = H * 0.26;
   const cy = H * 0.30;
-  const gap = W * 0.028;
   const x0 = W * 0.245;
   bodies.forEach((b, i) => {
     const pop = staggerFn(t, i, 280, 640);
@@ -2479,14 +2777,17 @@ export function orgBodiesScene(g: SceneCtx): void {
     ctx.globalAlpha = pop;
     estateCard(ctx, bx, by, cw, ch, { tone: b.tone as any, shadow: 0.45 });
     drawSeal(ctx, bx + cw / 2, by + ch * 0.30, ch * 0.10, 1);
-    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 800);
+    // (S39) the title shrink-to-fits the narrower card; the sub-lines draw
+    // RAW at their designed 20px — the measured stack A7 protects
+    const tSize = Math.max(22, fitText(ctx, b.title, cw - 56, FONT_UI, 26, 800));
+    setFont(ctx, FONT_UI, tSize, 800, 'org-title', { raw: tSize < 26 });
     ctx.fillStyle = PALETTE.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.letterSpacing = '3px';
+    ctx.letterSpacing = '2px';
     ctx.fillText(b.title, bx + cw / 2, by + ch * 0.52);
     ctx.letterSpacing = '0px';
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 600);
+    setFont(ctx, FONT_UI, 20, 600, 'org-sub', { raw: true });
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
     const words = b.sub.split(' ');
     const lines: string[] = [''];
@@ -2641,6 +2942,27 @@ export function ruleCardsScene(g: SceneCtx): void {
   // (P3.2 / audit B10) the deck caps at 0.50W: the cards' right edge was
   // under the presenter's body (frame 26)
   const actRu = activeRow(g, Math.max(1, rules.length));
+  // (S44/U3 FIX) THE COLUMN READS COMPLETE FROM SECOND ONE. Two cards on
+  // a 30s hold left the left half of the frame as empty parchment below
+  // them. Every rule slot now pre-draws a 0.18-alpha ghost card — the
+  // rulebook's geometry is visible from the cut, and the ink still
+  // arrives on the VO.
+  rules.forEach((r, i) => {
+    const popPre = narratedReveal(g, i, rules.length, { dur: 640 });
+    if (popPre > 0) return;
+    const chG = H * 0.112;
+    const cyG = H * (0.235 + i * 0.101);
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = rgba('#FFFFFF', 0.5);
+    roundRect(ctx, W * 0.245, cyG, W * 0.50, chG, 12);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.ink, 0.25);
+    ctx.lineWidth = 1;
+    roundRect(ctx, W * 0.245, cyG, W * 0.50, chG, 12);
+    ctx.stroke();
+    ctx.restore();
+  });
   rules.forEach((r, i) => {
     const pop = narratedReveal(g, i, rules.length, { dur: 640 });
     const isActive = i === actRu && pop > 0.9;
@@ -2667,20 +2989,18 @@ export function ruleCardsScene(g: SceneCtx): void {
     ctx.fillText(`${i + 1}. ${r.rule}`, cx + 40, cy + ch / 2, cw - 80);
     ctx.restore();
   });
-  // the note + source — both lifted into the safe band (B12)
-  // (U8) the note docks ON the ledger desk edge
+  // the note + source — (S43/U2a FIX) THE OVERPRINT GARBLE IS DEAD. The
+  // note drew manually at H*0.645 and sourceDock defaulted to the SAME
+  // 0.645H seat: "only one accountable name per row — written down" and
+  // the est.-1988 strategy line printed on top of each other for the
+  // scene's whole 30s. The note keeps its wall-side line THROUGH the
+  // dock (same seat, same ink law), and the source files ON the desk at
+  // 0.718H — two readable lines, one column.
   const inP = clamp01((t - 1300) / 600);
   if (note && inP > 0) {
-    ctx.save();
-    ctx.globalAlpha = inP;
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
-    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
-    ctx.textAlign = 'left';
-    ctx.fillText(note, W * 0.09, H * DESK_DOCK);
-    ctx.restore();
-    registerText('lkk-note', W * 0.09, H * DESK_DOCK - 24, ctx.measureText(note).width, 32);
+    sourceDock(ctx, W, H, note, inP, W * 0.09, { y: H * DESK_DOCK });
   }
-  if (source) sourceDock(ctx, W, H, source, inP, W * 0.09);
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1500) / 500), W * 0.09, { onDesk: true });
   // (gate 2) the hand on the object — the presenter presents the rulebook
   // (A1: audit stage; P3.2: the 0.87W column on the desk edge — B11 —
   // the palm lands ON the deck's right edge strip, B13)
@@ -2745,7 +3065,13 @@ export function purposeSentenceScene(g: SceneCtx): void {
   // the presenter's reach, so his palm acts on the seal (it dims; the
   // ledger line cracks as the question lands) instead of pointing at a
   // seal 1000px away it could never touch.
-  const seal = statementSeal(g, W * 0.80, H * 0.30, 74);
+  const seal = statementSeal(g, W * 0.735, H * 0.27, 74); // (S18) clear of the presenter's arm lane
+  // (S41 FIX) THE HEADLINE OWNS ITS TAIL. The held document prop
+  // overlapped the "OR?" of "WHAT IS THE CAPITAL FOR?" and the ghost
+  // seal — a folder shading the film's central question. The beat's
+  // object IS the seal (the palm dims it and cracks its line); the
+  // second prop competed for the same hand and covered the type. The
+  // folder is retired on this beat; the palm-on-seal stays.
   deskPresenter(g, {
     side: 'right',
     x: W * 0.85,
@@ -2753,7 +3079,6 @@ export function purposeSentenceScene(g: SceneCtx): void {
     rig: 2.7,
     gesture: 'counsel',
     pointAt: t > 1150 ? { ...seal, hand: 'palm' as const } : undefined,
-    prop: 'document',
   });
 }
 
@@ -2764,7 +3089,10 @@ export function heirsLadderScene(g: SceneCtx): void {
   const rungs = (g.s.rungs as { title: string; sub: string }[]) ?? [];
   const n = rungs.length;
   // (M14) the ladder widens one step so the sub-lines carry 32px copy
-  const lw = W * 0.48;
+  // (S42 FIX) the ladder narrows one step back so the rungs' right edge
+  // clears the presenter's torso — the old 0.48W width tucked ~20px of
+  // every rung behind his coat
+  const lw = W * 0.455;
   // (U8) the ladder STANDS ON the ledger desk — the last rung's foot at
   // ~0.655H with the rails planting on the edge
   const lh = H * 0.108;

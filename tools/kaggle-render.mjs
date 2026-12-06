@@ -133,6 +133,12 @@ const W = Number(arg('w', 1280)); const H = Number(arg('h', 720));
 const FPS = Number(arg('fps', 30));
 const manifest = await buildManifest();
 const tl = buildTimeline(manifest, FPS);
+// (U1) --probe prints the cut's duration + frame count and exits — the
+// 10-minute envelope check without rendering a frame.
+if (flag('probe')) {
+  console.log(`PROBE: duration ${(tl.durationMs / 60000).toFixed(2)} min (${Math.round(tl.durationMs)} ms), frames @${FPS}fps: ${Math.ceil((tl.durationMs / 1000) * FPS)}, ${W}x${H}, language: en (Microsoft/Edge neural VO)`);
+  process.exit(0);
+}
 const fromMs = flag('full') ? 0 : Number(arg('from', 0));
 const toMs = flag('full') ? tl.durationMs : Math.min(Number(arg('to', 10000)), tl.durationMs);
 const total = Math.ceil(((toMs - fromMs) / 1000) * FPS);
@@ -292,6 +298,23 @@ function writeWav(p, L, R, sr) {
 
 // ── 6) SAVE TO HUGGING FACE (U1) — `HF_TOKEN=hf_xxx node tools/kaggle-render.mjs … --hf-upload`
 // shells to tools/hf-upload.py (huggingface_hub), which Kaggle images carry.
+// (U7) --finalize runs the delivery pass first: the YouTube loudnorm
+// (-14 LUFS integrated, -1.5 dBTP, LRA 11) + a slow x264 at crf 18 with
+// faststart — the exact delivery command from the upgrade plan.
+if (flag('finalize')) {
+  const finalPath = OUT.replace(/\.(mp4|mov|mkv)$/, '') + '.final.mp4';
+  console.log('finalizing (loudnorm I=-14 TP=-1.5 LRA=11, x264 slow crf18 faststart)…');
+  const fin = spawnSync('ffmpeg', ['-y', '-loglevel', 'warning', '-i', OUT,
+    '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11',
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
+    '-movflags', '+faststart', '-pix_fmt', 'yuv420p', finalPath], { stdio: 'inherit' });
+  if (fin.status === 0) {
+    fs.renameSync(finalPath, OUT);
+    console.log('finalized →', OUT, fs.statSync(OUT).size, 'bytes');
+  } else {
+    console.error('finalize failed — keeping the unmastered file');
+  }
+}
 if (flag('hf-upload')) {
   const repo = process.env.HF_REPO || 'Manoj46-boos/estate-ledger-renders';
   const py = spawnSync('python3', [path.join(REPO, 'tools', 'hf-upload.py'), OUT,

@@ -34,24 +34,27 @@ export function cadencePulse(
 ): void {
   const act = cadenceAct(t);
   const phase = cadencePhase(t);
-  // each pulse lives inside the first ~1.1s of its act
+  // each pulse lives inside the first ~1.4s of its act
+  // (S15 FIX) THE CADENCE IS ABOVE THE PERCEPTUAL FLOOR. The report's
+  // 200ms motion strips read the holds as near-static: the pulse
+  // amplitudes (bloom 1.25, sweep 0.3-alpha) sat under what a viewer
+  // notices between sentence re-stagings, so the "one perceptible state
+  // change every ~3.6s" law never landed on screen. The bloom swells to
+  // 1.7, the sweep runs 0.55 alpha over a wider band, and the pulse
+  // lives 1.4s — felt at 200ms sampling, still light, never an overlay.
   const pulseAge = phase * 3600;
-  if (pulseAge > 1100) return;
+  if (pulseAge > 1400) return;
   const kind = act % 2;
   if (kind === 0) {
     // the lamp bloom — a warm pool that swells behind the desk
     const ax = W * (0.22 + hash01(seed * 13.7 + act) * 0.56);
     const ay = H * (0.36 + hash01(seed * 7.1 + act * 3.3) * 0.22);
-    lampBloom(ctx, ax, ay, W * 0.24, pulseAge, 1.25);
+    lampBloom(ctx, ax, ay, W * 0.24, pulseAge, 1.7);
   } else {
     // the light sweep — the signature blade crossing the mid band
     const sy = H * (0.24 + hash01(seed * 5.3 + act) * 0.30);
-    // (L5) THE ROOM'S BREATH READS AS LIGHT, NOT AS A PATTERN: the old
-    // 0.8-alpha blade over a 0.34H band crossed quiet holds as a visible
-    // grid shimmer (the audit caught it at 6:26). The sweep drops to a
-    // 0.3-alpha whisper over half the band — felt at the threshold of
-    // attention, never an overlay.
-    lightSweep(ctx, 0, sy, W, H * 0.17, pulseAge, 0.3);
+    // (L5) felt at the threshold of attention — now actually felt
+    lightSweep(ctx, 0, sy, W, H * 0.22, pulseAge, 0.55);
   }
 }
 
@@ -207,7 +210,10 @@ export function subjectHalo(
   // not a palette failure — the wall answers it.
   glowPool(ctx, cx, cy, r * 1.55, PALETTE.key, 0.11 * strength);
   glowPool(ctx, cx, cy, r, PALETTE.key, 0.30 * strength);
-  glowPool(ctx, cx, cy - r * 0.34, r * 0.5, '#FFEFC9', 0.18 * strength);
+  // (A9 FIX) the hot core pool was a white egg behind the skull —
+  // #FFEFC9 at 0.18 over r*0.5 read as a blob on every host/statement
+  // frame. 0.10 over r*0.42 keeps the stage light, kills the egg.
+  glowPool(ctx, cx, cy - r * 0.34, r * 0.42, '#FFEFC9', 0.10 * strength);
 }
 
 // ── The estate seal ring ────────────────────────────────────────────────────

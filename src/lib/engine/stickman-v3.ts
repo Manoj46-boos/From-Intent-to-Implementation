@@ -447,12 +447,19 @@ function drawHand(
     ctx.lineWidth = Math.max(1, mw * 0.13);
     ctx.stroke();
   };
-  // the two finger lines — the separation the eye needs to read FINGERS
+  // (A5 FIX) THE FINGER LINES ARE WEIGHTED OFF THE MITT, not floored at
+  // 1px — at data rigs (2.6-2.8) mw falls to 12-14px and the old
+  // max(1, mw*0.11) lines (~1.4px) sank under the ink edge weight: the
+  // near hand read as a mitten pressed on the data. Fingers now draw at
+  // SILHOUETTE weight — max(2.4, mw*0.22) ≈ 3px at the data rigs, long
+  // enough to break the mitt's outline — and the line tone INVERTS on the
+  // dark far hand (dark-on-dark was the second way the fingers vanished):
+  // near hands crease in ink, far hands catch a parchment hairline.
   const fingerLines = (depth = 1): void => {
-    ctx.strokeStyle = rgba('#141F36', far ? 0.5 : 0.62);
-    ctx.lineWidth = Math.max(1, mw * 0.11);
+    ctx.strokeStyle = far ? rgba('#EFE3C8', 0.38) : rgba('#141F36', 0.72);
+    ctx.lineWidth = Math.max(2.4, mw * 0.22);
     ctx.lineCap = 'round';
-    const fl = palmLen * 0.42 * depth;
+    const fl = palmLen * 0.62 * depth;
     ctx.beginPath();
     ctx.moveTo(-mw * 0.36, -palmLen * 0.92);
     ctx.quadraticCurveTo(-mw * 0.40, -palmLen * 0.92 + fl * 0.5, -mw * 0.34, -palmLen * 0.92 + fl);
@@ -615,7 +622,10 @@ function drawHead(
   // into the shirt, the jaw casts its shadow across it (the single
   // strongest head/torso separation cue in portrait work), and the shirt
   // collar closes the base before the coat takes over.
-  const neckGrad = ctx.createLinearGradient(0, ry * 0.5, 0, ry * 1.45);
+  // (A3 FIX) the wedge now TUCKS UNDER the collar chevron at ry*1.84 —
+  // the old 1.45 stop left a navy slit between jaw-shadow and collar at
+  // every medium/close rig (the head floated off the torso).
+  const neckGrad = ctx.createLinearGradient(0, ry * 0.5, 0, ry * 1.86);
   neckGrad.addColorStop(0, '#E2D3B2');   // in the jaw's shadow
   neckGrad.addColorStop(0.55, '#EFE3C8');
   neckGrad.addColorStop(1, '#D9CBA8');
@@ -623,8 +633,8 @@ function drawHead(
   ctx.beginPath();
   ctx.moveTo(-rx * 0.26, ry * 0.5);
   ctx.lineTo(rx * 0.26, ry * 0.5);
-  ctx.lineTo(rx * 0.4, ry * 1.45);
-  ctx.lineTo(-rx * 0.4, ry * 1.45);
+  ctx.lineTo(rx * 0.42, ry * 1.86);
+  ctx.lineTo(-rx * 0.42, ry * 1.86);
   ctx.closePath();
   ctx.fill();
   // the jaw's cast shadow — the separation the old figure never had
@@ -1497,12 +1507,16 @@ export function drawStickmanV3(
     const shadowA = (o.shadow ?? 0.5) * 1.1;
     groundShadowV3(ctx, (legL.ax + legR.ax) / 2, groundY0, scale, Math.min(0.62, shadowA), pose.lean * 3.2);
   }
-  const farRim = { rim: true, rimTone: spec.limbRim, rimAlpha: 0.42 };
+  // (A4 FIX) the far rim rises 0.42 -> 0.6 and the far ink lifts one step
+  // (#22314E -> #2A3B5E): on the navy walls at data rigs the old rim
+  // read as nothing and every staged figure read one-armed.
+  const FAR_INK = '#2A3B5E';
+  const farRim = { rim: true, rimTone: spec.limbRim, rimAlpha: 0.6 };
   taperStroke(ctx, o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY, farArm.ex, farArm.ey, 4.0 * scale, 3.4 * scale, { ink: true, ...farRim });
   taperStroke(ctx, farArm.ex, farArm.ey, farArm.hx, farArm.hy, 3.4 * scale, 2.9 * scale, { ink: true, ...farRim });
   // (B4) the far elbow cap + (U11d) the normal bridge
-  jointCap(ctx, farArm.ex, farArm.ey, 3.0 * scale, '#22314E');
-  jointBridge(ctx, farArm.ex, farArm.ey, o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY, farArm.hx, farArm.hy, 3.4 * scale, 2.9 * scale, '#22314E');
+  jointCap(ctx, farArm.ex, farArm.ey, 3.0 * scale, FAR_INK);
+  jointBridge(ctx, farArm.ex, farArm.ey, o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY, farArm.hx, farArm.hy, 3.4 * scale, 2.9 * scale, FAR_INK);
   // (P0.2) the far hand takes the far forearm's OWN terminal widths —
   // wrist 4.2·scale, forearm cap 4.8·scale — the mitt is built off them.
   // (P1.2) the far cuff hairlines ride in just before the hand.
@@ -1530,8 +1544,8 @@ export function drawStickmanV3(
   taperStroke(ctx, farLeg.kx, farLeg.ky, farLeg.ax, farLeg.ay, 8.4 * scale, 7.0 * scale, { ink: true });
   // (B4) the knee cap — the bend reads as a joint, not a notch
   // (U11d) + the normal bridge across the two segment normals
-  jointCap(ctx, farLeg.kx, farLeg.ky, 7.6 * scale, '#22314E');
-  jointBridge(ctx, farLeg.kx, farLeg.ky, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.ax, farLeg.ay, 8.4 * scale, 7.0 * scale, '#22314E');
+  jointCap(ctx, farLeg.kx, farLeg.ky, 7.6 * scale, '#2A3B5E');
+  jointBridge(ctx, farLeg.kx, farLeg.ky, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.ax, farLeg.ay, 8.4 * scale, 7.0 * scale, '#2A3B5E');
   drawShoe(ctx, farLeg.ax, farLeg.ay, scale, o.flip ? pose.rToe : pose.lToe, o.flip ? -1 : 1);
   bbTouch(farLeg.ax, farLeg.ay, 9);
 

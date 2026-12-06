@@ -18,7 +18,7 @@
  *      Gold is the ONE bright mass per frame; ink on ivory is the dark.
  */
 
-import { clamp01, drift, hash01, hashStr, mix } from './easing';
+import { clamp, clamp01, drift, hash01, hashStr, mix } from './easing';
 import { drawStageWorld } from './stage';
 
 // ── Palette ─────────────────────────────────────────────────────────────────
@@ -235,20 +235,41 @@ export function roundRect(
  * clamp lives inside setFont so the floors stop being documentation and
  * become behavior: captions, chips, source docks and every scene label
  * inherit the law by construction.
+ *
+ * (A7 FIX) THE FLOORS STOP REWRITING MEASURED LAYOUTS SILENTLY. The old
+ * clamp silently rewrote designed 19–28px sub-lines to 32–40px, crowding
+ * the stacks that were measured at the designed size (readinessSplit's
+ * value+label+source dock, orgBodies' card sub-lines). A caller whose
+ * layout was MEASURED at its designed size passes { raw: true } and gets
+ * exactly the size it asked for — the floor stays the default for
+ * everything the viewer must read at arm's length, the rewrite stops
+ * being silent, and the warn fires once per site, not per frame.
  */
+const floorWarned = new Set<string>();
 export function setFont(
   ctx: CanvasRenderingContext2D,
   font: string,
   size: number,
   weight: number | string = 400,
-  site = ''
+  site = '',
+  opts: { raw?: boolean } = {}
 ): void {
+  if (opts.raw) {
+    ctx.font = `${weight} ${size}px ${font}`;
+    return;
+  }
   // the UI stack carries the LABEL floor; the display stack (and any CJK
   // fallback list) carries the TYPE floor
   const isUi = font === FONT_UI || font === FONT_UI_SEMI || font.includes('Manrope');
   const floor = isUi ? LABEL_FLOOR : TYPE_FLOOR;
   const s = Math.max(size, floor);
-  if (s !== size) typeFloorWarn(site || font, size);
+  if (s !== size) {
+    const key = site || font;
+    if (!floorWarned.has(key)) {
+      floorWarned.add(key);
+      typeFloorWarn(key, size);
+    }
+  }
   ctx.font = `${weight} ${s}px ${font}`;
 }
 
@@ -1111,6 +1132,17 @@ export function drawDeskFootwell(
   x1: number,
   t = 0
 ): void {
+  // (A10 FIX) THE BLIT IS CLAMPED INSIDE THE ENGINE. The duoCounsel
+  // leave walk hands the footwell a leg footprint that runs off the
+  // right edge (target W*1.02+80 ≈ 2038 at 1920): a negative/empty clip
+  // rect here is what corrupted the node-canvas context and froze the
+  // film's last five minutes. The kaggle harness quarantined the damage
+  // with one fresh canvas per frame; any OTHER headless consumer of the
+  // engine was still exposed. The band now normalizes its own inputs —
+  // an empty band returns before the clip is ever created.
+  x0 = clamp(x0, 0, W);
+  x1 = clamp(x1, 0, W);
+  if (x1 - x0 < 1) return;
   const deskTop = deskEdgeY(H);
   const bandTop = deskTop - 3;
   const bandH = H - bandTop;

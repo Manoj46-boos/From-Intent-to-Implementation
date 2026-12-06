@@ -11,7 +11,7 @@ import {
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
   chip, chipWidth,
 } from './theme';
-import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing } from './effects';
+import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing, microShake } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea, frameContext } from './composition';
 import { registerText } from './collision';
@@ -101,7 +101,7 @@ export function bigTextScene(g: SceneCtx): void {
   // 0.80W it sits inside the presenter's reach, so his palm ACTS on it
   // (dims it, cracks the ledger line) instead of pointing at a target
   // ~580px away it cannot touch.
-  const seal = statementSeal(g, W * 0.80, H * 0.30, 74);
+  const seal = statementSeal(g, W * 0.735, H * 0.27, 74); // (S18) clear of the presenter's arm lane
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
@@ -112,7 +112,8 @@ export function bigTextScene(g: SceneCtx): void {
     {
       // (B24) the landing gates on the walk's OWN clock (walkMs) — the
       // squash fires on the real footfall, never on a guessed duration
-      const w = walkIn(W * 1.04, standX, t, 900);
+      // (U5 MOTION PASS) the entry walk at the boardroom cap
+      const w = walkIn(W * 1.04, standX, t, Math.max(900, Math.ceil((W * 1.04 - standX) / 0.29)));
       if (t < w.walkMs) {
         fx = w.x;
         walkPhase = w.phase;
@@ -139,7 +140,11 @@ export function bigTextScene(g: SceneCtx): void {
       subject: true,
       figureTag: 'presenter',
       shadow: 0.4,
-      prop: 'document',
+      // (S17 FIX) THE PROP RIDES THE FIGURE, NOT THE FRAME EDGE. The
+      // document attached from t=0: during the walk-in the white folder
+      // poked in from the frame edge alone for ~0.5s — a floating prop
+      // with no carrier. The folder lands WITH the hand that holds it.
+      prop: walkPhase === undefined ? 'document' : undefined,
       flip: true,
       walkPhase,
       landAt,
@@ -183,18 +188,25 @@ export function quoteCardScene(g: SceneCtx): void {
   ctx.fillStyle = rgba(PALETTE.gold, 0.34);
   ctx.fillText('\u201C', px + 26, py + plateH * 0.36);
   ctx.restore();
-  // the quote
-  const qSize = fitText(ctx, quote, plateW - 150, FONT_DISPLAY, 56, 600);
+  // the quote — vertically CENTERED in the plate band (S19 FIX): short
+  // quotes no longer leave the lower third blank for 15–45s holds, and
+  // a one-line quote steps up a size class so the plate keeps its mass.
+  const qSize = Math.min(
+    fitText(ctx, quote, plateW - 150, FONT_DISPLAY, 56, 600) * (quote.split('\n').length === 1 ? 1.22 : 1),
+    plateH * 0.30
+  );
   setFont(ctx, FONT_DISPLAY, Math.max(qSize, TYPE_FLOOR), 600);
   ctx.fillStyle = PALETTE.ivory;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   const qLines = quote.split('\n');
+  const qBlockH = qLines.length * qSize * 1.18;
+  const qTop = py + plateH * 0.5 - qBlockH * 0.42;
   qLines.forEach((ln, i) => {
     const pop = staggerFn(t, i, 150, 700);
     ctx.save();
     ctx.globalAlpha = inP * pop;
-    ctx.fillText(ln, px + 90, py + plateH * 0.40 + i * qSize * 1.18);
+    ctx.fillText(ln, px + 90, qTop + i * qSize * 1.18);
     ctx.restore();
   });
   // the attribution
@@ -221,7 +233,8 @@ export function quoteCardScene(g: SceneCtx): void {
     let landAt: number | undefined;
     {
       // (B24) the landing gates on the walk's OWN clock (walkMs)
-      const w = walkIn(W * 1.05, standX, t, 950);
+      // (U5 MOTION PASS) the entry walk at the boardroom cap
+      const w = walkIn(W * 1.05, standX, t, Math.max(950, Math.ceil((W * 1.05 - standX) / 0.29)));
       if (t < w.walkMs) {
         fx = w.x;
         walkPhase = w.phase;
@@ -288,11 +301,18 @@ export function stampCardScene(g: SceneCtx): void {
     ctx.fillText(sub, W / 2, H * 0.60);
   }
   if (age > 0) {
+    // (A2/U5 FIX) THE SLAM LANDS WITH IMPACT FURNITURE. The verdict stamp
+    // — one of the film's three biggest slams — hit with no jolt and no
+    // ring: microShake and impactRing were imported by this file since
+    // the first cut and never invoked. The 220ms camera jolt + the gold
+    // expansion ring fire exactly at stampAt.
+    impactRing(ctx, W / 2, H * 0.46, age, 60, 340);
+    const shake = microShake(t, stampAt, 7);
     sealRing(ctx, W / 2, H * 0.46, W * 0.13, age);
     const pop = easeOutExpo(clamp01(age / 340));
     const sh = Math.max(0, 1 - age / 240);
     ctx.save();
-    ctx.translate(W / 2, H * 0.46);
+    ctx.translate(W / 2 + shake.dx, H * 0.46 + shake.dy);
     ctx.rotate(-0.045 + (hash01(7) - 0.5) * 0.02);
     const punch = 1 + sh * 0.015;
     ctx.scale(punch, punch);
@@ -346,7 +366,8 @@ export function stampCardScene(g: SceneCtx): void {
     let landAt: number | undefined;
     {
       // (B24) the landing gates on the walk's OWN clock (walkMs)
-      const w = walkIn(W * 1.05, standX, t, 900);
+      // (U5 MOTION PASS) the witness walk at the boardroom cap
+      const w = walkIn(W * 1.05, standX, t, Math.max(900, Math.ceil((W * 1.05 - standX) / 0.29)));
       if (t < w.walkMs) {
         fx = w.x;
         walkPhase = w.phase;
@@ -455,16 +476,35 @@ export function auditCardScene(g: SceneCtx): void {
   const rowH = (cardH - 152 - 74) / questions.length;
   const verdict = mode === 'verdict';
   const actQ = activeRow(g, questions.length);
+  // (S48/U3 FIX) THE BLANK HALF IS GONE: rows that the VO has not reached
+  // yet pre-draw as 0.18-alpha ghost rows — the card's geometry reads
+  // COMPLETE from second one (a 5-question layout, not an empty
+  // parchment below one row), while the ink still arrives on the VO.
+  const ghostRow = (gy: number): void => {
+    ctx.save();
+    ctx.globalAlpha = inP * 0.18;
+    ctx.fillStyle = rgba('#FFFFFF', 0.5);
+    roundRect(ctx, px + 26, gy - 6, cardW - 52, rowH - 6, 10);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.ink, 0.22);
+    ctx.lineWidth = 1;
+    roundRect(ctx, px + 26, gy - 6, cardW - 52, rowH - 6, 10);
+    ctx.stroke();
+    ctx.restore();
+  };
   questions.forEach((q, i) => {
     const pop = mode === 'intro' && i > 0 ? 0 : narratedReveal(g, i, questions.length);
-    if (pop <= 0) return;
+    if (pop <= 0) { ghostRow(py + 136 + i * rowH); return; }
     const isActive = mode !== 'intro' && i === actQ;
     // (U4-2/H17) the active question re-lays out at +4% around its own
     // center; the idle questions dim one step — the save artifact
     // recomposes on every sentence onset
-    const liftK = rowLiftK(g, i, questions.length);
+    // (S47 FIX) the 1.04 lift only fires when the row has HEADROOM
+    // (rowH > 96) — at the five-question geometry the lift pushed the
+    // active row's second text line INTO the next row's kicker.
+    const liftK = rowH > 96 ? rowLiftK(g, i, questions.length) : 1;
     const dimK = rowDimA(g, i, questions.length);
-    const ry = py + 136 + i * rowH - (isActive ? 4 : 0);
+    const ry = py + 136 + i * rowH - (isActive && liftK !== 1 ? 4 : 0);
     // (U20) the camera drifts to the question the VO is on
     if (isActive) setRevealFocus(px + cardW * 0.5, ry + rowH * 0.45, frameContext().t);
     ctx.save();
@@ -495,12 +535,21 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.letterSpacing = '3px';
     ctx.fillText(q.kicker, px + 92, ry + Math.min(rowH * 0.18, 18));
     ctx.letterSpacing = '0px';
-    // the question — 36px leading so 32px wrapped lines never kiss the kicker
+    // (S47 FIX) THE ROW'S TYPE BUDGET IS TIED TO THE ROW HEIGHT. The old
+    // fixed 36px leading ran a 3-line question's tail onto the NEXT row's
+    // kicker (Q1's "decision?" printed onto "THE MONDAY TEST" — 30s of
+    // garble on the film's most screenshot-able frame). qStart caps at
+    // ry+40, leading caps at 30px (0.30·rowH), and the wrap budget is 2
+    // lines: the deepest possible baseline now clears the next row's
+    // kicker band by a full text height at every question count.
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = PALETTE.ink;
-    const wrap = wrapWords((t) => ctx.measureText(t).width, q.q, cardW - 140, 3);
+    const qStart = ry + Math.min(rowH * 0.46, 40);
+    const qLead = Math.min(30, rowH * 0.30);
+    const wrap = wrapWords((t) => ctx.measureText(t).width, q.q, cardW - 140, 2);
     wrap.forEach((ln, j) => {
-      ctx.fillText(ln, px + 92, ry + Math.max(rowH * 0.42, 44) + j * 36);
+      if (j > 1) return;                        // the 2-line budget
+      ctx.fillText(ln, px + 92, qStart + j * qLead);
     });
     ctx.restore();
   });

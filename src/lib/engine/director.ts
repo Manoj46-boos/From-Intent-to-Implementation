@@ -367,6 +367,11 @@ export function drawFrame(
       // arrives over content, and the beat's own clock takes over at the
       // cut. (The B22 strays are gone — the preview is the incoming beat
       // ITSELF, not the outgoing scene.)
+      // (A8 FIX — CRITICAL) the preview drew at FULL strength around the
+      // plate: two overlapping slides for ~0.9s per chapter, 8 chapters —
+      // a compositing error at every chapter cut. The preview is now a
+      // 0.28-alpha GHOST and a 0.5 navy veil glasses the frame before the
+      // plate lands: one slide reads through the card, not two.
       const nextBeat = tl.beats.find((b) => b.chapter === cardNow.chapter) ?? null;
       const wipeP = clamp01((t - cardNow.startMs) / Math.max(1, cardNow.endMs - cardNow.startMs));
       const previewClock = Math.min(1300, wipeP * 1600);
@@ -396,7 +401,12 @@ export function drawFrame(
             sentenceOnsets: [],
             chapterIdx: cardNow.chapter,
           };
+          ctx.save();
+          ctx.globalAlpha = 0.28;              // the preview becomes a ghost, not a second slide
           nextDrawer(gp);
+          ctx.restore();
+          ctx.fillStyle = rgba('#0A1424', 0.5); // the glass veil under the card plate
+          ctx.fillRect(0, 0, 1920, 1080);
           drew = true;
         }
       }
@@ -414,6 +424,13 @@ export function drawFrame(
     paintBg(ctx, 1920, 1080, gt, chapterTone);
   }
   ctx.restore(); // camera
+
+  // (A1 FIX) THE ATMOSPHERE EMITTERS ACTUALLY RENDER. drawParticles was
+  // imported since the engine's first cut and never called — the README's
+  // "three adaptive audio emitters (gold dust, cold ash, paper motes)"
+  // produced zero on-screen particles across all 47,739 frames. The layer
+  // sits between the scene world and the lens, in camera space.
+  drawParticles(ctx, W, H, t, emitterKindFor(sceneType), chapterIdx + 1, gt);
 
   // ── the fixed architecture (screen-space, outside the camera) ──────────
   // (P2.5) THE NAVY DIP — the 120ms before a chapter cut dips the frame

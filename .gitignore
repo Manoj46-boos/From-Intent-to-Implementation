@@ -112,3 +112,9 @@ harness-frames/
 .estate-build-b2/
 .estate-sweep/
 .estate-build-m/
+
+# frame-audit evidence (heavy renders live outside git; the rubric sheets ship)
+evidence/before/
+evidence/after/
+evidence/render/
+evidence/sweep/
