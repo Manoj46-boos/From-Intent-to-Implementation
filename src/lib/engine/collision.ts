@@ -60,6 +60,7 @@ export function setGuardCaptions(on: boolean): void {
 export function resetGuard(context = ''): void {
   REG = [];
   void context;
+  NO_OVERLAP_SITES.length = 0;
 }
 
 export function registerRect(r: GuardRect): void {
@@ -86,8 +87,11 @@ export function contrastPairs(): { id: string; fg: string; bg: string }[] {
   return PAIRS.slice();
 }
 
-export function registerText(id: string, x: number, y: number, w: number, h: number): void {
-  registerRect({ id, kind: 'content', x, y, w, h, depth: 6 });
+export function registerText(id: string, x: number, y: number, w: number, h: number, z = 0): void {
+  // (U2) the optional z layer — rects registered above the frame's base
+  // layer (chrome, chips, stamps) are the intruders the text-overlap
+  // sweep checks assertNoOverlap sites against.
+  registerRect({ id, kind: 'content', x, y, w, h, depth: 6, z } as GuardRect & { z: number });
 }
 
 /** (U3) the live content registry, read at draw time. The layout engine
@@ -135,6 +139,18 @@ export function registerCaptionPill(x: number, y: number, w: number, h: number):
   registerRect({ id: 'caption-pill', kind: 'pill', x, y, w, h, depth: 4 });
 }
 
+// (U2) THE TEXT-OVERLAP LAW — assertNoOverlap. After registerText(...),
+// a site may declare "my measured ink rectangle must never intersect a
+// higher-z registered rect on this frame". The sweep fires inside
+// collectViolations as the same GUARD VIOLATION class the frame-gate
+// counts, so the regression class that shipped the kicker-inside-the-
+// question bug and the dock-under-the-plate bug fails the build instead
+// of shipping.
+const NO_OVERLAP_SITES: { id: string; x: number; y: number; w: number; h: number; z: number }[] = [];
+export function assertNoOverlap(id: string, x: number, y: number, w: number, h: number, z = 0): void {
+  if (!collisionGuard.enabled) return;
+  NO_OVERLAP_SITES.push({ id, x, y, w, h, z });
+}
 export function collectViolations(): Violation[] {
   if (!collisionGuard.enabled) return [];
   const out: Violation[] = [];
@@ -191,6 +207,29 @@ export function collectViolations(): Violation[] {
           rect: { x: f.x, y: f.y, w: f.w, h: f.h },
           pill: { x: c.x, y: c.y, w: c.w, h: c.h },
           depth: Math.round(depth),
+        });
+      }
+    }
+  }
+  // ── sweep 4 (U2): the text-overlap law. Every site that called
+  // assertNoOverlap this frame is checked against every registered
+  // content rect with a higher z — the two type registers the audit
+  // caught interleaving (kicker/question, dock/plate) can never share
+  // pixels again without the gate failing.
+  for (const s of NO_OVERLAP_SITES) {
+    for (const r of REG) {
+      if (r.id === s.id) continue;
+      const rz = (r as GuardRect & { z?: number }).z ?? 0;
+      if (rz <= s.z) continue;
+      const dx = Math.max(0, Math.min(s.x + s.w, r.x + r.w) - Math.max(s.x, r.x));
+      const dy = Math.max(0, Math.min(s.y + s.h, r.y + r.h) - Math.max(s.y, r.y));
+      if (dx > 2 && dy > 2) {
+        out.push({
+          id: s.id,
+          kind: 'text-overlap',
+          rect: { x: s.x, y: s.y, w: s.w, h: s.h },
+          pill: { x: r.x, y: r.y, w: r.w, h: r.h },
+          depth: Math.round(Math.min(dx, dy)),
         });
       }
     }

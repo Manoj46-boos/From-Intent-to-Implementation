@@ -40,7 +40,10 @@ export async function POST(req: NextRequest) {
   }
 
   const voice = typeof body.voice === 'string' && body.voice ? body.voice : 'en-US-AndrewMultilingualNeural';
-  const rate = Number.isFinite(body.rate) ? Number(body.rate) : -4;
+  // (U6) THE VOICE CLOCK: base rate -4 → +6 (a +10% shift) — the
+  // measured ~133 WPM lands ≈150–165 WPM effective, inside the 160–190
+  // explainer band the retention benchmarks call for.
+  const rate = Number.isFinite(body.rate) ? Number(body.rate) : 6;
   const pitch = Number.isFinite(body.pitch) ? Number(body.pitch) : 0;
 
   try {

@@ -427,7 +427,7 @@ export function barRow(
   labelLines.forEach((ln, i) => {
     const ly = labelLines.length === 1
       ? y + h / 2
-      : y + h / 2 + (i - (labelLines.length - 1) / 2) * labelSize * 0.72;
+      : y + h / 2 + (i - (labelLines.length - 1) / 2) * labelSize * 1.12;
     ctx.fillText(ln, x, ly);
   });
   registerTextPair('bar-label', PALETTE.ink, PALETTE.panel);
@@ -470,13 +470,25 @@ export function barRow(
     ctx.lineTo(tx, y + h * 0.86 + 6);
     ctx.stroke();
   }
-  // the value
+  // the value — (SI FIX) THE NUMERAL NEVER COLLIDES WITH THE PANEL EDGE.
+  // The old draw clamped the value to x + w - 10: a bar reaching the
+  // track's end printed its value glyph INTO the plate's right edge. The
+  // value now measures itself — with room right of the tip it sits after
+  // the bar (as designed); without room it moves INSIDE the bar's head
+  // in ivory ink, the standard bar-chart reversal, always fully inside.
   setFont(ctx, FONT_UI, opts.big ? 44 : 34, 800);
-  ctx.fillStyle = PALETTE.ink;
   ctx.textAlign = 'left';
   const vt = opts.valueText ?? `${Math.round(value)}${opts.suffix ?? ''}`;
   const shown = grow > 0.05 ? fmtCountUp(parseFloat(vt.replace(/[^0-9.]/g, '')) || 0, grow, { suffix: opts.suffix ?? '' }) : vt;
-  ctx.fillText(shown, Math.min(bx + bwc + 16, x + w - 10), y + h / 2);
+  const valueW = ctx.measureText(shown).width;
+  if (bx + bwc + 16 + valueW <= x + w - 14) {
+    ctx.fillStyle = PALETTE.ink;
+    ctx.fillText(shown, bx + bwc + 16, y + h / 2);
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    ctx.textAlign = 'right';
+    ctx.fillText(shown, Math.max(bx + bwc - 12, x + lw + 40), y + h / 2);
+  }
   ctx.restore();
 }
 

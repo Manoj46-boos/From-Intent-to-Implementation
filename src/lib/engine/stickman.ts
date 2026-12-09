@@ -444,7 +444,12 @@ export interface PoseOpts {
 export function poseAt(t: number, o: PoseOpts): Pose {
   const base = POSES[o.gesture && POSES[o.gesture] ? o.gesture : 'neutral'];
   const speaking = o.speaking;
-  const cycle = speaking ? 4600 : 6400;
+  // (FIX-F9) THE GESTURE CLOCK SPEEDS UP. The old 4.6s cycle spent 72%
+  // of its time NEAR-STILL — a mannequin with a 1.3s blink of life. The
+  // cycle re-stages every 3.4s while speaking (5.2s idle) and the blend
+  // now owns 60% of the cycle (was 28%): the figure is mid-gesture far
+  // more often than it is parked.
+  const cycle = speaking ? 3400 : 5200;
   const drift01 = (drift(t, hashStr(o.sentenceId ?? 'idle') * 7) + 1) / 2;
   // the per-sentence gesture target (deterministic per sentence)
   let target = base;
@@ -460,12 +465,14 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // the cycle blend: the host drifts between the base and the target on
   // the sentence clock (a slow, deliberate re-staging, never a twitch)
   const cycleT = (t % cycle) / cycle;
-  const blend = clamp01((cycleT - 0.72) / 0.28) * (drift01 > 0.45 ? 1 : 0.7);
+  // (FIX-F9) the blend window opens at 40% of the cycle (was 72%):
+  // gestures READ for most of the cycle instead of a 1.3s flicker.
+  const blend = clamp01((cycleT - 0.40) / 0.60) * (drift01 > 0.45 ? 1 : 0.7);
   let pose = blendPose(base, target, blend);
   // (U16) the head-lag: the head follows the torso a beat late — the
   // gesture blend for the head runs on t−70ms, so during every blend the
   // tilt and yaw trail the shoulders, then catch up. Weight at the neck.
-  const blendLag = clamp01((((t - 70) % cycle) / cycle - 0.72) / 0.28) * (drift01 > 0.45 ? 1 : 0.7);
+  const blendLag = clamp01((((t - 70) % cycle) / cycle - 0.40) / 0.60) * (drift01 > 0.45 ? 1 : 0.7);
   if (Math.abs(blendLag - blend) > 0.005) {
     const headPose = blendPose(base, target, blendLag);
     pose = { ...pose, headTilt: headPose.headTilt, headYaw: headPose.headYaw };
@@ -479,8 +486,8 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // the shoulder 6.5px and nods the head — a real weight-shift wind-up
   // the eye reads at any rig, then the gesture springs out of it.
   const preWin = 260 / cycle;
-  if (cycleT > 0.72 - preWin && cycleT < 0.72) {
-    const preP = easeInOutSine(clamp01((cycleT - (0.72 - preWin)) / preWin));
+  if (cycleT > 0.40 - preWin && cycleT < 0.40) {
+    const preP = easeInOutSine(clamp01((cycleT - (0.40 - preWin)) / preWin));
     const dLean = target.lean - base.lean;
     pose = {
       ...pose,
@@ -492,8 +499,10 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   }
   // ── the follow-through settle (B5): as the gesture lands, the body
   // overshoots the target slightly and eases back — motion carries.
-  if (blend > 0.72 && blend < 1) {
-    const over = Math.sin(((blend - 0.72) / 0.28) * Math.PI) * 0.22;
+  if (blend > 0.4 && blend < 1) {
+    // (FIX-F9) the overshoot rides the NEW blend window: it peaks at 78%
+    // of the blend (the landing), not at the old fixed 0.86 mark.
+    const over = Math.sin(clamp01((blend - 0.55) / 0.45) * Math.PI) * 0.22;
     const dLean = target.lean - base.lean;
     pose = {
       ...pose,
@@ -506,15 +515,19 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // (U21) above the perception floor at the data rigs: accent lean boost
   // 4.8° → 7°, brow raise 0.16 → 0.28 — the narrator visibly REACTS to
   // his own sentence instead of idling through it
+  // (FIX-F9) and ABOVE THE ONE-SECOND READ: 7° → 11° lean, brow 0.28 →
+  // 0.44, yaw 2.6° → 3.4°, root lift 2.4 → 3.4px — a word strike now
+  // moves the figure ≥6px at data rigs (the old pass moved ~2px, under
+  // the phone-motion floor the market's channels clear every second).
   const acc = accentPulse(t, o.wordTimes ?? []);
   if (acc > 0.01) {
-    const leanBoost = pose.lean + 7 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
+    const leanBoost = pose.lean + 11 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
     pose = {
       ...pose,
       lean: leanBoost,
-      headYaw: pose.headYaw + 2.6 * acc,
-      browRaise: Math.min(1, pose.browRaise + 0.28 * acc),
-      rootY: pose.rootY - 2.4 * acc,
+      headYaw: pose.headYaw + 3.4 * acc,
+      browRaise: Math.min(1, pose.browRaise + 0.44 * acc),
+      rootY: pose.rootY - 3.4 * acc,
     };
   }
   // (U21) the sentence-boundary re-point: the gesture target fires ON

@@ -18,7 +18,7 @@
  *      Gold is the ONE bright mass per frame; ink on ivory is the dark.
  */
 
-import { clamp, clamp01, drift, hash01, hashStr, mix } from './easing';
+import { clamp, clamp01, drift, easeOutCubic, hash01, hashStr, mix } from './easing';
 import { drawStageWorld } from './stage';
 
 // ── Palette ─────────────────────────────────────────────────────────────────
@@ -1319,6 +1319,52 @@ export function vignette(
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
   ctx.restore();
+}
+
+// ── (U4) THE DRAW-ON REVEAL ─────────────────────────────────────────────────
+/**
+ * drawOnReveal — the progressive construction pass (the proven whiteboard
+ * mechanism, PMC 2023 2x2 study: content that visibly constructs in sync
+ * with the narration lowers cognitive load and lifts retention vs fade/slide
+ * plates). The plate's CONTENT is unmasked left-to-right behind a gold pen
+ * tip with a hairline build edge; p is the beat-local 0..1 reveal clock.
+ *
+ * The caller keeps its own content code untouched — the helper only owns
+ * the mask + the pen furniture, so any existing plate body becomes a
+ * draw-on without a rewrite:
+ *   drawOnReveal(ctx, plate.x, plate.y, plate.w, plate.h,
+ *                clamp01((t - 300) / 1100), () => { ...existing content... });
+ */
+export function drawOnReveal(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  p: number,
+  drawContent: () => void
+): void {
+  const e = easeOutCubic(clamp01(p));
+  // (guard) before the reveal starts nothing draws — the old clip math
+  // would still leak a 4px sliver of content at the left edge.
+  if (e <= 0.001) return;
+  const cut = x + w * e;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x - 4, y - 4, cut - x + 4, h + 8);
+  ctx.clip();
+  drawContent();
+  ctx.restore();
+  // the pen tip + build edge — visible only while the construction is live
+  if (e > 0.02 && e < 0.995) {
+    glowPool(ctx, cut, y + h * 0.5, 26, PALETTE.gold, 0.5);
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cut, y + 6);
+    ctx.lineTo(cut, y + h - 6);
+    ctx.stroke();
+  }
 }
 
 /** Legacy alias used by older scene code paths. */

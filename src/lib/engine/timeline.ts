@@ -51,7 +51,7 @@ export interface AudioManifest {
   lines: Record<string, { key: string; durationMs: number; words: { t: number; d: number; w: string }[] }>;
 }
 
-const SENTENCE_GAP = 130;
+const SENTENCE_GAP = 90; // (U6) the voice clock retunes toward the 160–190 WPM explainer band
 const BEAT_LEAD_IN = 80;
 // (M7/U4-4) THE MAP COSTS WHAT THE RETENTION CURVE CAN PAY. The old card
 // held 2800ms of quiet room — eight interruptions of non-content, 22s of
@@ -69,14 +69,19 @@ const END_SCREEN_HOLD = 6800;
  */
 export function breathAfter(sentence: string): number {
   const s = sentence.replace(/[""\u201d\u2019]+$/, '').trim();
-  let gap = 130;
-  if (/[.!?]/.test(s.slice(-2))) gap += 300;
+  // (U6) THE VOICE CLOCK. The measured ~133 WPM + 130ms base gaps spent
+  // ~4.2 minutes of the film on dead air. The base drops 130 -> 90ms, the
+  // full-stop bonus 300 -> 220ms, the payoff bonus 300 -> 260ms - net ~95s
+  // shorter, a denser felt pace - while the dramatic-silence windows keep
+  // their relative weight against the denser base.
+  let gap = 90;
+  if (/[.!?]/.test(s.slice(-2))) gap += 220;
   else if (/[,;:\u2014\u2013]/.test(s.slice(-2))) gap += 110;
   if (
     /[.!?]$/.test(s) &&
     /\b(fortune|system|conversation|later|audit|definition|insurance|heirs|institution)\b/i.test(s)
   ) {
-    gap += 300;
+    gap += 260;
   }
   return gap;
 }

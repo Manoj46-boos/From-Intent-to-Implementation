@@ -9,12 +9,12 @@ import { clamp, clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
-  chip, chipWidth,
+  chip, chipWidth, drawOnReveal,
 } from './theme';
 import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing, microShake } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea, frameContext } from './composition';
-import { registerText } from './collision';
+import { registerText, assertNoOverlap } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
 import { setRevealFocus } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
@@ -477,24 +477,36 @@ export function auditCardScene(g: SceneCtx): void {
   const verdict = mode === 'verdict';
   const actQ = activeRow(g, questions.length);
   // (S48/U3 FIX) THE BLANK HALF IS GONE: rows that the VO has not reached
-  // yet pre-draw as 0.18-alpha ghost rows — the card's geometry reads
-  // COMPLETE from second one (a 5-question layout, not an empty
-  // parchment below one row), while the ink still arrives on the VO.
-  const ghostRow = (gy: number): void => {
+  // yet pre-draw as ghost rows — the card's geometry reads COMPLETE from
+  // second one (a 5-question layout, not an empty parchment below one
+  // row), while the ink still arrives on the VO.
+  // (U8) THE GHOST CARRIES INFORMATION, NOT EMPTINESS. The old 0.18-alpha
+  // blank plate read as an unloaded asset for ~10s on the save artifact —
+  // the classic mid-video drop-off signature. The ghost now prints the
+  // row's REAL number + kicker at waiting ink and hatches the question
+  // area at 8% gold ("coming"), so every pixel of the card says content.
+  const ghostRow = (gy: number, gi: number): void => {
     ctx.save();
-    ctx.globalAlpha = inP * 0.18;
-    ctx.fillStyle = rgba('#FFFFFF', 0.5);
-    roundRect(ctx, px + 26, gy - 6, cardW - 52, rowH - 6, 10);
-    ctx.fill();
-    ctx.strokeStyle = rgba(PALETTE.ink, 0.22);
-    ctx.lineWidth = 1;
-    roundRect(ctx, px + 26, gy - 6, cardW - 52, rowH - 6, 10);
-    ctx.stroke();
+    ctx.globalAlpha = inP;
+    setFont(ctx, FONT_DISPLAY, Math.max(40, rowH * 0.42), 700);
+    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.55);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(gi + 1), px + 44, gy + rowH * 0.34);
+    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.5);
+    ctx.letterSpacing = '3px';
+    ctx.fillText(questions[gi].kicker, px + 92, gy + 14);
+    ctx.letterSpacing = '0px';
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.14);
+    ctx.lineWidth = 6;
+    for (let hy = gy + 30; hy < gy + rowH - 12; hy += 10) {
+      ctx.beginPath(); ctx.moveTo(px + 92, hy); ctx.lineTo(px + 92 + (hy % 20 ? 22 : 34), hy); ctx.stroke();
+    }
     ctx.restore();
   };
   questions.forEach((q, i) => {
     const pop = mode === 'intro' && i > 0 ? 0 : narratedReveal(g, i, questions.length);
-    if (pop <= 0) { ghostRow(py + 136 + i * rowH); return; }
+    if (pop <= 0) { ghostRow(py + 136 + i * rowH, i); return; }
     const isActive = mode !== 'intro' && i === actQ;
     // (U4-2/H17) the active question re-lays out at +4% around its own
     // center; the idle questions dim one step — the save artifact
@@ -508,12 +520,19 @@ export function auditCardScene(g: SceneCtx): void {
     // (U20) the camera drifts to the question the VO is on
     if (isActive) setRevealFocus(px + cardW * 0.5, ry + rowH * 0.45, frameContext().t);
     ctx.save();
-    ctx.globalAlpha = inP * pop * dimK;
+    ctx.globalAlpha = inP * dimK;
     if (liftK !== 1) {
       ctx.translate(px + cardW * 0.52, ry + rowH * 0.45);
       ctx.scale(liftK, liftK);
       ctx.translate(-(px + cardW * 0.52), -(ry + rowH * 0.45));
     }
+    // (U4) THE QUESTION DRAWS ON. The old row popped as a fade — the
+    // whiteboard mechanism that lifts retention is content that visibly
+    // CONSTRUCTS in sync with the narration. The row's full ink is
+    // unmasked left→right behind the gold pen tip on the beat-local
+    // narratedReveal clock; the kicker/question bands (K4/K5) are
+    // untouched inside the mask.
+    drawOnReveal(ctx, px + 26, ry - 6, cardW - 52, rowH - 6, pop, () => {
     if (isActive) {
       // the active row's gold edge — the hold's staged change
       ctx.fillStyle = rgba(PALETTE.gold, 0.12);
@@ -529,27 +548,39 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.goldDeep, isActive ? 1 : 0.9);
     ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), px + 44, ry + rowH * 0.34);
-    // the kicker
+    // (FIX-K4) THE KICKER OWNS ITS OWN BAND. The old kicker baseline
+    // (ry + rowH*0.18 ≈ ry+16 at the five-row geometry) sat inside the
+    // question's first-line glyph band (top ≈ ry+16 at the 32px floor) —
+    // kicker and question printed as one interleaved garble on the film's
+    // save artifact. The kicker caps at ry+14; the question block starts
+    // at ry+48, so the two registers never share a scanline.
     setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.letterSpacing = '3px';
-    ctx.fillText(q.kicker, px + 92, ry + Math.min(rowH * 0.18, 18));
+    ctx.fillText(q.kicker, px + 92, ry + 14);
     ctx.letterSpacing = '0px';
-    // (S47 FIX) THE ROW'S TYPE BUDGET IS TIED TO THE ROW HEIGHT. The old
-    // fixed 36px leading ran a 3-line question's tail onto the NEXT row's
-    // kicker (Q1's "decision?" printed onto "THE MONDAY TEST" — 30s of
-    // garble on the film's most screenshot-able frame). qStart caps at
-    // ry+40, leading caps at 30px (0.30·rowH), and the wrap budget is 2
-    // lines: the deepest possible baseline now clears the next row's
-    // kicker band by a full text height at every question count.
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600);
+    // (FIX-K5) THE QUESTION FITS ITS ROW INSTEAD OF LOSING ITS TAIL. The
+    // old fixed 32px / 2-line budget silently DROPPED any overflow — a
+    // question that needed three lines lost its ending words. The size
+    // now shrinks until the FULL question fits two lines (min 24px,
+    // drawn raw and site-tagged when below the label floor).
+    let qSize = 32;
+    const qMaxW = cardW - 140;
+    setFont(ctx, FONT_UI, qSize, 600);
+    while (wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99).length > 2 && qSize > 24) {
+      qSize -= 2;
+      setFont(ctx, FONT_UI, qSize, 600);
+    }
     ctx.fillStyle = PALETTE.ink;
-    const qStart = ry + Math.min(rowH * 0.46, 40);
-    const qLead = Math.min(30, rowH * 0.30);
-    const wrap = wrapWords((t) => ctx.measureText(t).width, q.q, cardW - 140, 2);
+    const qStart = ry + 48;
+    const qLead = Math.max(30, Math.min(34, rowH * 0.36));
+    const wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 2);
     wrap.forEach((ln, j) => {
-      if (j > 1) return;                        // the 2-line budget
+      if (j > 1) return;                        // the 2-line budget (the fit above makes this safe)
+      if (qSize < 32) setFont(ctx, FONT_UI, qSize, 600, 'audit-question', { raw: true });
       ctx.fillText(ln, px + 92, qStart + j * qLead);
+      if (qSize < 32) setFont(ctx, FONT_UI, 32, 600);
+    });
     });
     ctx.restore();
   });
@@ -577,9 +608,18 @@ export function auditCardScene(g: SceneCtx): void {
       ctx.lineTo(px + cardW - 40, py + cardH - 52);
       ctx.stroke();
       const completeText = 'AUDIT COMPLETE \u00b7 RUN IT AT THE NEXT FAMILY MEETING';
-      chip(ctx, px + cardW - 44 - chipWidth(ctx, completeText, 26), py + cardH - 52, completeText, { tone: 'gold', size: 26, solid: true });
+      // (FIX-K3) GOLD TEXT ON THE IVORY CARD IS THE B14 BUG CLASS: the
+      // default chip register lands ~2.9:1 on the panel — the completion
+      // chip printed as pale outline text on the film's screenshot frame.
+      // inkText inverts to solid gold with navy ink (~7:1), and the seat
+      // moves up 10px so the chip's full pill height stays on the card.
+      chip(ctx, px + cardW - 44 - chipWidth(ctx, completeText, 26), py + cardH - 62, completeText, { tone: 'gold', size: 26, solid: true, inkText: true });
       ctx.restore();
-      registerText('audit-complete', px + cardW - 560, py + cardH - 52, 520, 44);
+          // (U2) THE LAW WIRED: the completion chip registers one layer
+      // ABOVE the frame and the question band asserts itself — the K3
+      // bug class (the chip printing onto Q5's line) fails the gate now.
+      registerText('audit-complete', px + cardW - 560, py + cardH - 52, 520, 44, 1);
+      assertNoOverlap('audit-question-band', px + 92, py + 136, cardW - 140, questions.length * rowH, 0);
     }
   }
   // the verdict banner — INSIDE the safe band (B12): a solid fail strip

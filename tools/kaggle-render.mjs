@@ -129,7 +129,11 @@ async function mp3DurationMs(buf) {
 }
 
 // 4) render — one FRESH canvas per frame, raw rgb24 straight into ffmpeg
-const W = Number(arg('w', 1280)); const H = Number(arg('h', 720));
+// (U10) THE 1080P DEFAULT. The Kaggle path shipped 720p — the first
+// casualty of 720p+bitrate is exactly this film's gold hairlines and the
+// 24-28px text class. The default now renders 1920x1080; --w/--h still
+// override.
+const W = Number(arg('w', 1920)); const H = Number(arg('h', 1080));
 const FPS = Number(arg('fps', 30));
 const manifest = await buildManifest();
 const tl = buildTimeline(manifest, FPS);

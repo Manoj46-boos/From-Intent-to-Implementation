@@ -51,17 +51,25 @@ export const SCRIPT: ChapterSpec[] = [
     id: 'ch0',
     title: 'The reunion',
     beats: [
+      // (U9) THE FIRST 30 SECONDS ARE HARDENED. The cold open used to
+      // spend its first ~8s on portrait frames before the first number
+      // landed — the benchmarks put the highest-leverage acquisition
+      // number at >75% of viewers alive at 0:30, and the film opened on
+      // a wall. The '100M → DILUTED' beat now OPENS the film (the number
+      // lands inside the first 6s) and the reunion context follows it;
+      // beat 0's pause trims to 120ms so the contract line arrives a
+      // step earlier.
+      {
+        vo: 'Ninety-six years earlier, the Commodore had died leaving roughly one hundred million dollars \u2014 the largest private fortune in America. No crash did this. No revolution. No single catastrophic trade. What did it was four generations of excellent lawyers, mediocre decisions, and conversations that never happened.',
+        pauseAfter: 120,
+        voStyle: 'reveal',
+        scene: P('portraitWall', 'c0-reunion', { phase: 'dim', seed: 2 }),
+      },
       {
         vo: 'In 1973, one hundred and twenty descendants of Cornelius Vanderbilt gathered at Vanderbilt University for a family reunion. The family\u2019s own historian recorded what came next: among all one hundred and twenty of them, there was not a single millionaire.',
         pauseAfter: 900,
         voStyle: 'reveal',
         scene: P('portraitWall', 'c0-reunion', { phase: 'gather', seed: 1 }),
-      },
-      {
-        vo: 'Ninety-six years earlier, the Commodore had died leaving roughly one hundred million dollars \u2014 the largest private fortune in America. No crash did this. No revolution. No single catastrophic trade. What did it was four generations of excellent lawyers, mediocre decisions, and conversations that never happened.',
-        pauseAfter: 700,
-        voStyle: 'reveal',
-        scene: P('portraitWall', 'c0-reunion', { phase: 'dim', seed: 2 }),
       },
       {
         vo: 'This video is about those conversations \u2014 the governance of families, the unglamorous paperwork that decides whether a fortune is an inheritance or an episode. And two warnings before we start. First: the most famous statistic in this entire field \u2014 the one your private banker has probably put in front of you \u2014 does not survive scrutiny. I\u2019ll show you why, and what replaces it. Second: later in this video, a family that did the exact opposite of what the industry recommends \u2014 and won anyway.',

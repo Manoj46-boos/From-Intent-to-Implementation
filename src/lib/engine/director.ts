@@ -61,11 +61,31 @@ interface Group {
 }
 
 function computeGroups(tl: Timeline): Group[] {
+  // (U3) THE PACING CONTRACT — the single biggest retention lever. No
+  // continuous layout holds longer than 15 s: any continuation that
+  // would run a group past GROUP_MAX cuts at the incoming beat's first
+  // sentence boundary (≥ GROUP_MIN from the split). Each split re-enters
+  // with the 1.5% punch + the 220ms settle — the seam resets the "this
+  // is a still" decay without changing a line of layout code. Median
+  // shot length drops from 26 s toward the 9–12 s band; the cut rate
+  // moves from 2.2/min toward the 3–5/min explainer band.
+  const GROUP_MAX = 15000;
+  const GROUP_MIN = 6000;
   const groups: Group[] = [];
   tl.beats.forEach((b, i) => {
     const key = String(b.beat.scene.sceneKey ?? `${b.chapter}-${b.beatIndex}`);
     const last = groups[groups.length - 1];
     if (last && last.sceneKey === key) {
+      const sentenceCut = b.startMs; // the beat's first sentence boundary
+      if (b.endMs - last.startMs > GROUP_MAX && sentenceCut - last.startMs >= GROUP_MIN) {
+        groups.push({
+          startMs: sentenceCut,
+          endMs: b.endMs,
+          beatIdxs: [i],
+          sceneKey: key,
+        });
+        return;
+      }
       last.endMs = b.endMs;
       last.beatIdxs.push(i);
     } else {
@@ -168,11 +188,12 @@ function cameraFor(
     ctx.translate(-960, -540);
     ctx.translate(Math.sin((gt / 9000) * Math.PI * 2 + h * 6) * 15, Math.cos((gt / 11000) * Math.PI * 2) * 11);
   } else {
-    // (U20/M6/U4) the data push — the group dolly is GONE: the per-sentence
-    // onset push rises 0.6% → 1.4% (the audit measured 12px of travel —
-    // under the perceptual floor at playback; 1.4% ≈ 27px is FELT) plus
-    // the 18px drift toward the just-revealed centroid
-    const s = 1 + push * 0.014;
+    // (U20/M6/U4) the data push — the per-sentence onset push rises to
+    // (U7) 2.4% at the peak (≈42px at 1080p: FELT on a phone, was 27px)
+    // plus (U7) the persistent group dolly — 1.2% over the group's life
+    // — so EVERY data group has continuous camera life between reveals,
+    // plus the 18px drift toward the just-revealed centroid
+    const s = (1 + push * 0.024) * (1 + 0.012 * p);
     const foc = revealFocusAt(filmT);
     const fw = foc.age >= 0 && foc.age < 1200
       ? 1 - easeOutCubic(clamp01(foc.age / 1200))

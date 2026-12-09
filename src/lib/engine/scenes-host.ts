@@ -251,8 +251,14 @@ export function hostScene(g: SceneCtx): void {
   // the hairline rule
   drawRule(ctx, tx + W * 0.07, H * 0.30 + lines.length * hSize * 1.16 - hSize * 0.24, W * 0.1, 0.7);
   // the sub — word-wrapped to the column
-  setFont(ctx, FONT_UI, Math.max(26, TYPE_FLOOR - 8), 500);
-  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
+  // (SQ FIX) THE THESIS LINE STEPS UP. The sub rendered at 32px ivorySoft
+  // — ~21px at the 720p delivery the Kaggle path ships, the smallest
+  // body text in the host register, on the beat that carries the film's
+  // thesis ("It kills your ownership of the asset."). It now floors at
+  // 36px in the full ivory ink — a full size class above the caption
+  // floor and readable at 480p compression.
+  setFont(ctx, FONT_UI, Math.max(36, TYPE_FLOOR - 4), 500);
+  ctx.fillStyle = rgba(PALETTE.ivory, 0.95);
   const subY0 = H * 0.30 + lines.length * hSize * 1.16 + 40;
   const wrapped = sub
     ? sub.split('\n').flatMap((para) => {
@@ -285,7 +291,7 @@ export function hostScene(g: SceneCtx): void {
  *   definition — Rockefeller vs the pile
  */
 export function duoCounselScene(g: SceneCtx): void {
-  const { ctx, W, H, t } = g;
+  const { ctx, W, H, t, d } = g;
   const s = g.s;
   const mode = (s.mode as string) ?? 'roles';
   const caption = (s.caption as string) ?? '';
@@ -347,6 +353,43 @@ export function duoCounselScene(g: SceneCtx): void {
     bWalk = w;
     secondVariant = 'heir';
   }
+
+  // (U5) THE CALLED-BACK BEAT. On the beat's twist line (the last
+  // sentence's onset) the LISTENER TURNS and starts to walk away — then
+  // is called back before the beat ends. The duo's 35s holds stop being
+  // two men standing: the staging itself carries the conversation's
+  // turn. Built from the existing walkIn primitive — no new rig code —
+  // and the leave mode keeps its own full exit. (guard) the arc needs
+  // ~4.3s of runway: on short beats (U3's split groups) the walk keys to
+  // the latest onset that leaves the full arc room, else it stays off.
+  let heirAway = false;
+  if ((mode === 'roles' || mode === 'speed' || mode === 'definition') && !bWalk) {
+    const onsets = g.sentenceOnsets ?? [];
+    const beatDur = d ?? 20000;
+    const ARC = 4300;
+    let twist = -1;
+    for (let i = onsets.length - 1; i >= 0; i--) {
+      if (beatDur - onsets[i] >= ARC) { twist = onsets[i]; break; }
+    }
+    if (twist < 0 && beatDur >= ARC) twist = beatDur - ARC;
+    if (twist >= 0) {
+      const awayDur = 1500, holdDur = 900, backDur = 1600;
+      const tSince = t - twist;
+      if (tSince > 0 && tSince < awayDur) {
+        const w = walkIn(W * 0.62, W * 0.705, tSince, awayDur);
+        bWalk = { x: w.x, phase: w.phase };
+        heirAway = true;
+      } else if (tSince >= awayDur && tSince < awayDur + holdDur) {
+        bWalk = { x: W * 0.705 };
+        heirAway = true;
+      } else if (tSince >= awayDur + holdDur && tSince < awayDur + holdDur + backDur) {
+        const w = walkIn(W * 0.705, W * 0.62, tSince - awayDur - holdDur, backDur);
+        bWalk = { x: w.x, phase: w.phase };
+      }
+    }
+  }
+  // the second figure is mid-departure — the speech furniture gates on it
+  const secondMoving = !!bWalk && (heirAway || mode === 'leave');
 
   // (3.1) the hand-across timing — the document travels across the table
   // plane from the founder's reach to the heir's, at their hand height.
@@ -421,7 +464,7 @@ export function duoCounselScene(g: SceneCtx): void {
     subjectGroup: 'duo',
     alpha: speaker2 ? 1 : 0.9,
     shadow: 0.38,
-    flip: mode !== 'leave' || bWalk === null,
+    flip: heirAway ? false : (mode !== 'leave' || bWalk === null),
     // (B14) the heir RECEIVES the document — his palm grips the far edge
     // (ON the object) as it arrives, overlapping the founder's hold
     // through the 0.38–0.62 exchange window
@@ -441,7 +484,7 @@ export function duoCounselScene(g: SceneCtx): void {
   // so the arcs sit at cheek height, outside the face's silhouette,
   // fanning AWAY from the head at every pose and look-at. Drawn AFTER
   // the figures so they read over the halo.
-  if (!bWalk) {
+  if (!secondMoving || !speaker2) {
     const head = figureHeadRegistry.get(speaker2 ? 'second' : 'host');
     const side = speaker2 ? -1 : 1;
     const ax = head ? head.x + side * (head.r * 1.12 + 6) : (speaker2 ? heirX : W * 0.285) + side * 46;
@@ -505,10 +548,15 @@ export function duoCounselScene(g: SceneCtx): void {
     const cy = H * 0.052;
     estateCard(ctx, cx - cw / 2, cy, cw, ch, { tone: 'gold', shadow: 0.35 });
     // the wrap MUST measure with the caption's own font — set it first
-    setFont(ctx, FONT_UI, 28, 600);
+    // (SP FIX) THE DIALOG IS THE SMALLEST BODY TEXT NO MORE. The plate's
+    // 27–29px copy was the smallest reading text on screen while the
+    // scene had nothing else to read. The caption now floors at the
+    // 32px label register and MEASURES at its drawn size, so the wrap
+    // never lies about the line widths.
+    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR), 600);
     const capLines = wrapWords((w) => ctx.measureText(w).width, caption, cw - 90, 2);
-    const capSize = capLines.length > 1 ? 27 : 29;
-    setFont(ctx, FONT_UI, Math.max(capSize, TYPE_FLOOR - 12), 600);
+    const capSize = capLines.length > 1 ? 30 : 32;
+    setFont(ctx, FONT_UI, capSize, 600);
     ctx.fillStyle = PALETTE.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -522,7 +570,7 @@ export function duoCounselScene(g: SceneCtx): void {
     // beside the face (audit B15): the anchor reads the figure's TRUE
     // drawn head, so the chevron lands just off the cheek — never above
     // the hair crest, never floating in space.
-    if (!bWalk) {
+    if (!secondMoving || !speaker2) {
       const tailP = easeOutCubic(clamp01((t - 500) / 500));
       const head = figureHeadRegistry.get(speaker2 ? 'second' : 'host');
       const spX = speaker2 ? heirX : W * 0.285;

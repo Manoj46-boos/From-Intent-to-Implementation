@@ -13,7 +13,7 @@
  * Scrub-safe: every pixel is a pure function of (t, pose, scale).
  */
 
-import { clamp, clamp01, lerp, mix, hash01, landPulse, springTo } from './easing';
+import { clamp, clamp01, lerp, mix, hash01, landPulse, springTo, easeOutCubic } from './easing';
 import { PALETTE, rgba, hexMix, drawDeskFootwell, snapshotDeskBand } from './theme';
 import {
   type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt, walkPoseAt,
@@ -289,23 +289,22 @@ function jointBridge(
   bx: number, by: number,
   w1: number, w2: number, tone: string
 ): void {
-  // (L2) the bridge quad narrows to 80% of the limb widths at the joint
-  // — the old full-width quad's corners poked past the cap on raised
-  // reaches and the elbow read as a gold diamond plate instead of a
-  // joint. The cap owns the joint; the bridge only fills the crease.
-  const k = 0.8;
-  const l1 = Math.max(1, Math.hypot(jx - ax, jy - ay));
-  const n1x = -(jy - ay) / l1;
-  const n1y = (jx - ax) / l1;
-  const l2 = Math.max(1, Math.hypot(bx - jx, by - jy));
-  const n2x = -(by - jy) / l2;
-  const n2y = (bx - jx) / l2;
+  // (U1b) THE LENS, not the wedge. The old quad bridged the two segment
+  // normals with straight facets — every bend read as a folding-ruler
+  // plate. The lens is two arcs spanned between the limb directions
+  // around the joint: the bend now SWELLS like a knuckle (outer radius
+  // full blend, inner radius 0.58) instead of faceting. Edge-on it
+  // collapses to the limb width; bent it rounds — the anatomical read.
+  const r = ((w1 + w2) / 2) * 0.92;
+  const aA = Math.atan2(ay - jy, ax - jx);
+  const aB = Math.atan2(by - jy, bx - jx);
+  let dA = aB - aA;
+  while (dA > Math.PI) dA -= Math.PI * 2;
+  while (dA < -Math.PI) dA += Math.PI * 2;
   ctx.fillStyle = tone;
   ctx.beginPath();
-  ctx.moveTo(jx + n1x * w1 * k, jy + n1y * w1 * k);
-  ctx.lineTo(jx + n2x * w2 * k, jy + n2y * w2 * k);
-  ctx.lineTo(jx - n2x * w2 * k, jy - n2y * w2 * k);
-  ctx.lineTo(jx - n1x * w1 * k, jy - n1y * w1 * k);
+  ctx.arc(jx, jy, r, aA, aB, dA < 0);
+  ctx.arc(jx, jy, r * 0.58, aB, aA, dA >= 0);
   ctx.closePath();
   ctx.fill();
 }
@@ -377,15 +376,34 @@ export const figureArmRegistry = new Map<string, {
  * Local frame: the wrist sits at (0, 0), the hand extends along −y
  * (the fingers lead), rotated by the arm's own terminal angle.
  */
+// (U1a) the per-hand morph ledger — the last glyph each keyed hand drew
+// and when it changed. A glyph swap used to be an affine POP (the point
+// wedge / finger lines appeared at full size in one frame); with the
+// ledger the new glyph's distinctive parts grow in over 140ms.
+const handMorphRegistry = new Map<string, { glyph: string; changedAt: number }>();
+
 function drawHand(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, scale: number,
   glyph: string, angleDeg: number, near: boolean,
   variant: FigureVariant = 'principal',
   wristW = 4.4 * scale,     // (P0.2) the forearm's terminal HALF-width
-  capW = 5.2 * scale        // (P0.2) the forearm's widest HALF-width
+  capW = 5.2 * scale,       // (P0.2) the forearm's widest HALF-width
+  morphKey?: string,        // (U1a) the per-hand ledger key
+  morphT?: number           // (U1a) the frame's absolute ms
 ): void {
   const spec = VARIANTS[variant];
+  // (U1a) the morph clock: 0 the frame the glyph changes, 1 after 140ms.
+  let morphK = 1;
+  if (morphKey && morphT !== undefined) {
+    const prev = handMorphRegistry.get(morphKey);
+    if (!prev || prev.glyph !== glyph) handMorphRegistry.set(morphKey, { glyph, changedAt: morphT });
+    const changedAt = handMorphRegistry.get(morphKey)!.changedAt;
+    morphK = easeOutCubic(clamp01((morphT - changedAt) / 140));
+  }
+  // the glyph's distinctive parts (wedge / finger lines / thumb) grow
+  // in with the morph instead of popping — the palm stays continuous.
+  const ms = 0.3 + 0.7 * morphK;
   // the mitt's half-width: wrist × 1.15, never wider than the forearm
   const mw = Math.min(wristW * 1.15, capW * 0.98);
   // the palm's length rides the mitt (anatomically ~1.2× its width)
@@ -423,7 +441,7 @@ function drawHand(
   const thumb = (): void => {
     ctx.beginPath();
     ctx.moveTo(mw * 0.34, -palmLen * 0.30);
-    ctx.quadraticCurveTo(mw * 0.96, -palmLen * 0.52, mw * 1.02, -palmLen * 0.86);
+    ctx.quadraticCurveTo(mw * (0.34 + 0.62 * ms), -palmLen * (0.30 + 0.22 * ms), mw * (0.34 + 0.68 * ms), -palmLen * (0.30 + 0.56 * ms));
     ctx.quadraticCurveTo(mw * 1.04, -palmLen * 1.0, mw * 0.82, -palmLen * 0.94);
     ctx.quadraticCurveTo(mw * 0.42, -palmLen * 0.68, mw * 0.26, -palmLen * 0.16);
     ctx.closePath();
@@ -435,7 +453,7 @@ function drawHand(
   };
   // the point/index wedge — a tapered finger capped at 0.8 × headRX
   const pointWedge = (): void => {
-    const tip = Math.min(palmLen * 1.05, 0.8 * RIG.headRX * scale);
+    const tip = Math.min(palmLen * 1.05, 0.8 * RIG.headRX * scale) * ms;
     ctx.beginPath();
     ctx.moveTo(-mw * 0.16, -palmLen * 0.72);
     ctx.lineTo(mw * 0.02, -palmLen * 0.78 - tip);
@@ -459,7 +477,7 @@ function drawHand(
     ctx.strokeStyle = far ? rgba('#EFE3C8', 0.38) : rgba('#141F36', 0.72);
     ctx.lineWidth = Math.max(2.4, mw * 0.22);
     ctx.lineCap = 'round';
-    const fl = palmLen * 0.62 * depth;
+    const fl = palmLen * 0.62 * depth * ms;
     ctx.beginPath();
     ctx.moveTo(-mw * 0.36, -palmLen * 0.92);
     ctx.quadraticCurveTo(-mw * 0.40, -palmLen * 0.92 + fl * 0.5, -mw * 0.34, -palmLen * 0.92 + fl);
@@ -1479,7 +1497,19 @@ export function drawStickmanV3(
     const j2 = elbowUnderHandLine(nearShoulder, nearShoulderY, j.jx, j.jy, tgtX, tgtY)
       ? j
       : solveIK(nearShoulder, nearShoulderY, tgtX, tgtY, RIG.upperArm * scale, RIG.lowerArm * scale, flipS);
-    const jf = elbowUnderHandLine(nearShoulder, nearShoulderY, j2.jx, j2.jy, tgtX, tgtY) ? j2 : j;
+    let jf = elbowUnderHandLine(nearShoulder, nearShoulderY, j2.jx, j2.jy, tgtX, tgtY) ? j2 : j;
+    // (FIX-F7) THE CRANE CLAMP — on high close targets BOTH IK signs can
+    // crown the shoulder→hand line (the audit's remaining 1504s reach);
+    // the law wins by projection: the elbow drops to 5px UNDER the line,
+    // the hand stays exactly on its target, the bone distortion hides
+    // under the sleeve widths. No drawn reach may crown.
+    if (!elbowUnderHandLine(nearShoulder, nearShoulderY, jf.jx, jf.jy, tgtX, tgtY)) {
+      const dxL = tgtX - nearShoulder;
+      if (Math.abs(dxL) >= 6) {
+        const lineYat = nearShoulderY + ((tgtY - nearShoulderY) / dxL) * (jf.jx - nearShoulder);
+        jf = { ...jf, jy: Math.max(jf.jy, lineYat + 5) };
+      }
+    }
     nearArm = {
       ex: jf.jx, ey: jf.jy,
       hx: tgtX, hy: tgtY,
@@ -1510,8 +1540,13 @@ export function drawStickmanV3(
   // (A4 FIX) the far rim rises 0.42 -> 0.6 and the far ink lifts one step
   // (#22314E -> #2A3B5E): on the navy walls at data rigs the old rim
   // read as nothing and every staged figure read one-armed.
+  // (FIX-F8) ONE MATERIAL PER FIGURE. The far rim used spec.limbRim —
+  // a SECOND metal (steel on a gold figure, pale gold on a steel one):
+  // the duo stage carried one gold limb and one steel limb, and the rim
+  // band over the coat read as a seatbelt sash. The far limb now rims
+  // in the figure's OWN gild at shade alpha — same material, dark side.
   const FAR_INK = '#2A3B5E';
-  const farRim = { rim: true, rimTone: spec.limbRim, rimAlpha: 0.6 };
+  const farRim = { rim: true, rimTone: spec.gild.rim, rimAlpha: 0.5 };
   taperStroke(ctx, o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY, farArm.ex, farArm.ey, 4.0 * scale, 3.4 * scale, { ink: true, ...farRim });
   taperStroke(ctx, farArm.ex, farArm.ey, farArm.hx, farArm.hy, 3.4 * scale, 2.9 * scale, { ink: true, ...farRim });
   // (B4) the far elbow cap + (U11d) the normal bridge
@@ -1521,7 +1556,7 @@ export function drawStickmanV3(
   // wrist 4.2·scale, forearm cap 4.8·scale — the mitt is built off them.
   // (P1.2) the far cuff hairlines ride in just before the hand.
   cuffHairlines(ctx, scale, farArm.ex, farArm.ey, farArm.hx, farArm.hy, 3.2 * scale, rgba('#060B14', 0.72), rgba(spec.gild.rim, 0.32));
-  drawHand(ctx, farArm.hx, farArm.hy, scale, o.flip ? pose.rHand : pose.lHand, farArm.handA, false, variant, 3.2 * scale, 3.6 * scale);
+  drawHand(ctx, farArm.hx, farArm.hy, scale, o.flip ? pose.rHand : pose.lHand, farArm.handA, false, variant, 3.2 * scale, 3.6 * scale, (o.figureTag ?? 'fig') + ':far', t);
   bbTouch(farArm.hx, farArm.hy, 10);
 
   // the far leg
@@ -1540,12 +1575,21 @@ export function drawStickmanV3(
   ctx.quadraticCurveTo(pelvisX, pelvisY + 24 * scale, pelvisX - 12.4 * scale, pelvisY + 18 * scale);
   ctx.closePath();
   ctx.fill();
-  taperStroke(ctx, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.kx, farLeg.ky, 10.2 * scale, 8.4 * scale, { ink: true, rim: true });
-  taperStroke(ctx, farLeg.kx, farLeg.ky, farLeg.ax, farLeg.ay, 8.4 * scale, 7.0 * scale, { ink: true });
+  // (FIX-R1) THE TWO LEGS MUST BE THE SAME SPECIES. The far leg drew at
+  // 10.2/8.4/7.0 against the near leg's 10.8/8.8/7.4 — with the yoke mass
+  // merged into the near side, the far thigh read as a bent WIRE beside a
+  // slab (duo frames: one leg half the other's width). The far leg now
+  // draws within 0.6px of the near spec, and both legs drop the full-length
+  // 0.62-alpha gold rim to a ~0.34 edge — the leg keeps its material read
+  // without the gold PIPING that ran hip to shoe.
+  taperStroke(ctx, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.kx, farLeg.ky, 11.4 * scale, 9.4 * scale, { ink: true, rim: true, rimAlpha: 0.34 });
+  taperStroke(ctx, farLeg.kx, farLeg.ky, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, rimAlpha: 0.30 });
   // (B4) the knee cap — the bend reads as a joint, not a notch
   // (U11d) + the normal bridge across the two segment normals
-  jointCap(ctx, farLeg.kx, farLeg.ky, 7.6 * scale, '#2A3B5E');
-  jointBridge(ctx, farLeg.kx, farLeg.ky, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.ax, farLeg.ay, 8.4 * scale, 7.0 * scale, '#2A3B5E');
+  // (FIX-R2) the cap shrinks a step — at rig 2.7+ the 7.6 disc read as a
+  // robot pad bolted onto the thigh.
+  jointCap(ctx, farLeg.kx, farLeg.ky, 5.6 * scale, '#2A3B5E');
+  jointBridge(ctx, farLeg.kx, farLeg.ky, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, '#2A3B5E');
   drawShoe(ctx, farLeg.ax, farLeg.ay, scale, o.flip ? pose.rToe : pose.lToe, o.flip ? -1 : 1);
   bbTouch(farLeg.ax, farLeg.ay, 9);
 
@@ -1800,11 +1844,16 @@ export function drawStickmanV3(
   // compass, not trousers.
   ctx.fillStyle = spec.trousers;
   ctx.beginPath();
+  // (FIX-R3) THE YOKE JOINS THE THIGHS. The old yoke dipped to
+  // pelvisY+33·scale with a crease to +26 — at rig 2.7+ that is a ~92px
+  // dark V hanging into the thigh gap: the crotch read as a torn notch
+  // between two disconnected posts. The dip seats at +22 and the crease
+  // at +15, so the block merges into both thigh tops.
   ctx.moveTo(pelvisX - hemW * 0.96 + hemLagFull * 0.6, hemY - 0.5 * scale);
   ctx.lineTo(pelvisX + hemW * 0.96 + hemLagFull * 0.6, hemY - 0.5 * scale);
-  ctx.quadraticCurveTo(pelvisX + 10.5 * scale, pelvisY + 20 * scale, pelvisX + 6.8 * scale, pelvisY + 33 * scale);
-  ctx.quadraticCurveTo(pelvisX, pelvisY + 28.5 * scale, pelvisX - 6.8 * scale, pelvisY + 33 * scale);
-  ctx.quadraticCurveTo(pelvisX - 10.5 * scale, pelvisY + 20 * scale, pelvisX - hemW * 0.96 + hemLagFull * 0.6, hemY - 0.5 * scale);
+  ctx.quadraticCurveTo(pelvisX + 12.5 * scale, pelvisY + 16 * scale, pelvisX + 8.6 * scale, pelvisY + 22 * scale);
+  ctx.quadraticCurveTo(pelvisX, pelvisY + 25 * scale, pelvisX - 8.6 * scale, pelvisY + 22 * scale);
+  ctx.quadraticCurveTo(pelvisX - 12.5 * scale, pelvisY + 16 * scale, pelvisX - hemW * 0.96 + hemLagFull * 0.6, hemY - 0.5 * scale);
   ctx.closePath();
   ctx.fill();
   // the trouser crease — one tailored line down the seat
@@ -1812,7 +1861,7 @@ export function drawStickmanV3(
   ctx.lineWidth = Math.max(1.2, 1.6 * scale);
   ctx.beginPath();
   ctx.moveTo(pelvisX, pelvisY + 2 * scale);
-  ctx.lineTo(pelvisX, pelvisY + 26 * scale);
+  ctx.lineTo(pelvisX, pelvisY + 15 * scale);
   ctx.stroke();
   // (P1.2) THE HEM STEP — the coat's front opening meets the hem in a
   // 2px step at center: the read of a buttoned coat's finished hem, not
@@ -1864,6 +1913,12 @@ export function drawStickmanV3(
     const dyf = farArm.hy - handleY;
     const dist = Math.hypot(dxf, dyf);
     const attachK = clamp01(1 - dist / (46 * scale));
+    // (FIX-R4) THE CANE ONLY EXISTS WHEN A HAND OWNS IT. The head used to
+    // lerp between the far hand and a fixed hip seat — with the far hand
+    // up at a point/present target the cane sat at the hip with NO hand
+    // on it: a floating gold ball beside the figure in most host holds.
+    // When the far hand is out of reach, the cane does not draw.
+    if (attachK > 0.5) {
     const headX_c = farArm.hx + (plantX - farArm.hx) * (1 - attachK);
     const headY_c = farArm.hy + (handleY - farArm.hy) * (1 - attachK) + cadence * 2.2;
     const plantY = groundY0;
@@ -1895,6 +1950,7 @@ export function drawStickmanV3(
     ctx.ellipse(plantX + 2 * scale, plantY + 1.5, 7 * scale, 2.2 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
     bbTouch(plantX - 8 * scale, plantY - 4, 8);
+    } // (FIX-R4) end of the hand-attached cane gate
   } else if (variant === 'skeptic') {
     // THE LEDGER SATCHEL — strap over the far shoulder, the box at the
     // near hip: the man who audits for a living carries the ledger.
@@ -1965,12 +2021,16 @@ export function drawStickmanV3(
   bbTouch(pelvisX - 26 * scale, pelvisY - 6 * scale, 10);
   bbTouch(shoulderMidX + 26 * scale, shoulderMidY + 4 * scale, 10);
 
-  // ── the near leg ─────────────────────────────────────────────────────────
-  taperStroke(ctx, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.kx, nearLeg.ky, 10.8 * scale, 8.8 * scale, { ink: true, rim: true });
-  taperStroke(ctx, nearLeg.kx, nearLeg.ky, nearLeg.ax, nearLeg.ay, 8.8 * scale, 7.4 * scale, { ink: true, rim: true });
-  // (B4) the near knee cap + (U11d) the normal bridge
-  jointCap(ctx, nearLeg.kx, nearLeg.ky, 8.0 * scale, '#243454', rgba(spec.limbRim, 0.4));
-  jointBridge(ctx, nearLeg.kx, nearLeg.ky, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.ax, nearLeg.ay, 8.8 * scale, 7.4 * scale, '#243454');
+  // ── the near leg ───────────────────────────────────────────────────────
+  // (FIX-R1) width parity with the far leg + the 0.36 leg rim — the old
+  // full-length 0.62 gold edge read as PIPING down the whole leg.
+  taperStroke(ctx, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.kx, nearLeg.ky, 11.6 * scale, 9.4 * scale, { ink: true, rim: true, rimAlpha: 0.36 });
+  taperStroke(ctx, nearLeg.kx, nearLeg.ky, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, rimAlpha: 0.30 });
+  // (B4) the near knee cap + (U11d) the normal bridge. (FIX-R2) the cap
+  // shrinks a step and its rim drops — the 8.0 disc with the gold arc
+  // read as a sticker on the thigh; it now reads as a knee.
+  jointCap(ctx, nearLeg.kx, nearLeg.ky, 5.8 * scale, '#243454', rgba(spec.limbRim, 0.26));
+  jointBridge(ctx, nearLeg.kx, nearLeg.ky, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, '#243454');
   // (P2.2) the near foot takes the heel-first toe roll through its
   // 120ms landing window, then hands back to the pose's own toe
   drawShoe(ctx, nearLeg.ax, nearLeg.ay, scale, toeRollDeg ?? (o.flip ? pose.lToe : pose.rToe), o.flip ? -1 : 1);
@@ -2083,6 +2143,25 @@ export function drawStickmanV3(
   // the forearm in shirt ivory instead of metal (B4)
   const sleeveTone = spec.sleeve === 'rolled' ? '#EFE3C8' : undefined;
   taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 4.4 * scale, 3.6 * scale, { rim: true, gild: spec.gild });
+  // (U1c) THE SHOULDER ANCHOR — the deltoid cap RESEATS over the arm
+  // root before the forearm draws: on X-fold reaches the root can never
+  // detach from the torso (the 1568s comment-debate pose's floating
+  // shoulder disc). Same coat-gradient construction as the U11c caps.
+  {
+    const nsCapR = 5.2 * scale * (0.9 + 0.1 * bulk);
+    const nsCapG = ctx.createLinearGradient(0, nearShoulderY - nsCapR, 0, nearShoulderY + nsCapR);
+    nsCapG.addColorStop(0, spec.coat[1]);
+    nsCapG.addColorStop(1, spec.coat[0]);
+    ctx.fillStyle = nsCapG;
+    ctx.beginPath();
+    ctx.arc(nearShoulder, nearShoulderY - 0.4 * scale, nsCapR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.3);
+    ctx.lineWidth = Math.max(1, nsCapR * 0.16);
+    ctx.beginPath();
+    ctx.arc(nearShoulder, nearShoulderY - 0.4 * scale, nsCapR * 0.66, Math.PI * 1.05, Math.PI * 1.55);
+    ctx.stroke();
+  }
   taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), { rim: true, gild: spec.gild, tone: sleeveTone });
   // (B4) the near elbow cap — gilded, with the rim sliver
   // (U11d) + the normal bridge across the two segment normals
@@ -2114,7 +2193,7 @@ export function drawStickmanV3(
   // the forearm: the width law is structural now, not tuned.
   // (P1.2) the near cuff hairlines — the coat cuff + the shirt hint.
   cuffHairlines(ctx, scale, nearArm.ex, nearArm.ey, handX, handY, 3.4 * scale, rgba('#141F36', 0.8), rgba(spec.gild.rim, 0.5));
-  drawHand(ctx, handX, handY, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), handA, true, variant, 3.4 * scale, 3.9 * scale);
+  drawHand(ctx, handX, handY, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), handA, true, variant, 3.4 * scale, 3.9 * scale, (o.figureTag ?? 'fig') + ':near', t);
   bbTouch(handX, handY, 10);
   // (P1.3 / audit B13) THE CONTACT RIM — 'touching' is a lighting event.
   // Where the engaged hand meets its object: a 3px dark junction ellipse

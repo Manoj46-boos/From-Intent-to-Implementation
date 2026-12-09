@@ -20,7 +20,12 @@ export interface CaptionLine {
   words: CaptionWord[];
 }
 
-const CAPTION_MAX_W = 0.62;
+// (FIX-K2) THE PILL AND THE WATERMARK SHARE THE FOOT BAND. At 0.62W the
+// pill's right edge reached ≈1555px while the seal wordmark's breathing
+// dot sits at ≈1520px — long captions printed their translucent glass
+// OVER "THE ESTATE LEDGER". 0.54W caps the pill's worst-case right edge
+// at ≈1510px, clear of the lockup at every caption length.
+const CAPTION_MAX_W = 0.54;
 
 /**
  * drawCaptions — the karaoke pill. The active word lifts to ivory-gold
@@ -118,11 +123,18 @@ export function drawCaptions(
             if (isBreak(cur[b].w)) { cut = b + 1; break; }
           }
           if (cut > 0) {
+            // (FIX-K1) THE OVERFLOW WORD MUST SURVIVE THE REWIND. The old
+            // `continue` skipped cur.push(w), so the word that triggered
+            // the segment break was never pushed into any segment — the
+            // karaoke pill silently dropped it ("a change heart" printed
+            // for "a change of heart"). The word now LEADS the next
+            // segment, keeping both the clause-boundary opening and the
+            // verbatim VO text.
             const rest = cur.slice(cut);
             cur = cur.slice(0, cut);
             flush();
-            cur = rest;
-            curW = rest.reduce((s, x) => s + ctx.measureText(x.w).width + spaceW, 0);
+            cur = [w, ...rest];
+            curW = cur.reduce((s, x) => s + ctx.measureText(x.w).width + spaceW, 0);
             rowCount = 1 + Math.floor(curW / maxW);
             continue;
           }
