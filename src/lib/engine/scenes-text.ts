@@ -300,6 +300,40 @@ export function stampCardScene(g: SceneCtx): void {
     ctx.textBaseline = 'middle';
     ctx.fillText(sub, W / 2, H * 0.60);
   }
+  // (FIX-F10) THE LEAD IS NEVER EMPTY. The stamp fired at 350ms but the
+  // lead-in before it rendered a near-empty navy room (the sparsest
+  // statement register in the film — the audit's sweep measured std 16.7
+  // on a mid-lead frame). The verdict now sits on the frame from t=0 as
+  // an engraved ghost (the same fitted size the stamp draws, the same
+  // tilt): the plate WAITS for the verdict, then the slam inks it. The
+  // anticipation read is the classic pre-beat, and the sparsest frame
+  // carries the beat's own information.
+  {
+    const ghostA = 0.15 * inP;
+    if (ghostA > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = ghostA;
+      ctx.translate(W / 2, H * 0.46);
+      ctx.rotate(-0.045 + (hash01(7) - 0.5) * 0.02);
+      const gSize = fitText(ctx, text, W * 0.62, FONT_UI, 86, 800);
+      setFont(ctx, FONT_UI, Math.max(gSize, TYPE_FLOOR + 6), 800);
+      ctx.letterSpacing = '8px';
+      const gtw = ctx.measureText(text).width;
+      ctx.strokeStyle = rgba(PALETTE.fail, 0.9);
+      ctx.lineWidth = 8;
+      roundRect(ctx, -gtw / 2 - 44, -66, gtw + 88, 132, 14);
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      roundRect(ctx, -gtw / 2 - 30, -52, gtw + 60, 104, 10);
+      ctx.stroke();
+      ctx.fillStyle = rgba(PALETTE.fail, 0.9);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 0, 0);
+      ctx.letterSpacing = '0px';
+      ctx.restore();
+    }
+  }
   if (age > 0) {
     // (A2/U5 FIX) THE SLAM LANDS WITH IMPACT FURNITURE. The verdict stamp
     // — one of the film's three biggest slams — hit with no jolt and no
@@ -559,22 +593,31 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.letterSpacing = '3px';
     ctx.fillText(q.kicker, px + 92, ry + 14);
     ctx.letterSpacing = '0px';
-    // (FIX-K5) THE QUESTION FITS ITS ROW INSTEAD OF LOSING ITS TAIL. The
-    // old fixed 32px / 2-line budget silently DROPPED any overflow — a
-    // question that needed three lines lost its ending words. The size
-    // now shrinks until the FULL question fits two lines (min 24px,
-    // drawn raw and site-tagged when below the label floor).
-    let qSize = 32;
+    // (FIX-K5 + UPGRADE-R6) THE QUESTION FITS ITS ROW — WITH MEASURED
+    // CLEARANCE. The old budget (kicker at ry+14, question from ry+48,
+    // 32px lead) needed ~132px per row; the five-row geometry only has
+    // 88px — question 1's second line printed ON row 2's kicker (the
+    // measured collision on the save artifact). The row budget now
+    // drives the type: the block starts at ry+38, the lead derives from
+    // rowH, and the size shrinks until lines × lead + descent clears
+    // rowH − 8 — the tail can never reach the next row's kicker band.
     const qMaxW = cardW - 140;
+    let qSize = 30;
     setFont(ctx, FONT_UI, qSize, 600);
-    while (wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99).length > 2 && qSize > 24) {
+    let wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
+    while (wrap.length > 2 && qSize > 22) {
       qSize -= 2;
       setFont(ctx, FONT_UI, qSize, 600);
+      wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
+    }
+    const qLead = Math.max(22, Math.min(30, rowH * 0.30));
+    while (wrap.length > 1 && 38 + (wrap.length - 1) * qLead + qSize * 0.42 > rowH - 8 && qSize > 20) {
+      qSize -= 2;
+      setFont(ctx, FONT_UI, qSize, 600);
+      wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
     }
     ctx.fillStyle = PALETTE.ink;
-    const qStart = ry + 48;
-    const qLead = Math.max(30, Math.min(34, rowH * 0.36));
-    const wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 2);
+    const qStart = ry + 38;
     wrap.forEach((ln, j) => {
       if (j > 1) return;                        // the 2-line budget (the fit above makes this safe)
       if (qSize < 32) setFont(ctx, FONT_UI, qSize, 600, 'audit-question', { raw: true });

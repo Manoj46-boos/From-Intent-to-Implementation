@@ -74,8 +74,13 @@ const { SCRIPT } = require(path.join(BUILD, 'script-data.js'));
 const { splitSentences } = require(path.join(BUILD, 'easing.js'));
 const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
 const { drawFrame } = require(path.join(BUILD, 'director.js'));
-// (U4-1) the 10-minute first-upload cut is the film's PRIMARY upload
-// (the 26.7-minute assembly cut stays available with --full).
+// (UPGRADE-R7 / FIX-F04) THE 10-MINUTE CUT IS THE DEBUT. The default
+// render is the FIRST_UPLOAD_CUT (~10 min: cold open → broken statistic
+// → 2026 data → one case file → the audit) — the shape a zero-subscriber
+// channel can defend (AIR 2025: top-quartile 5–15-min videos clear 41%
+// average percentage viewed vs 33% for 15–60 minutes). The 26-minute
+// full ledger stays available with --cut full for the follow-up upload
+// once two films hold a retention baseline.
 const { FIRST_UPLOAD_CUT } = require(path.join(BUILD, 'script-data.js'));
 // the score DSP is pure Float32Array math — the headless path mixes the
 // same beds/duck/room-tone law the studio mixes (U1/L8)
@@ -85,7 +90,9 @@ const audio = require(path.join(BUILD, 'audio.js'));
 //    On Kaggle set EDGE_TTS=1 and the network is available; without it we fall
 //    back to the estimator so the visual pipeline still runs end to end.
 async function buildManifest() {
-  const script = arg('cut') === 'first' ? FIRST_UPLOAD_CUT : SCRIPT;
+  // (UPGRADE-R7 / FIX-F04) the debut cut is the DEFAULT; --cut full opts
+  // into the 26-minute assembly.
+  const script = arg('cut') === 'full' ? SCRIPT : FIRST_UPLOAD_CUT;
   const lines = [];
   script.forEach((chapter, ci) => chapter.beats.forEach((beat, bi) => {
     splitSentences(beat.vo).forEach((text, si) => lines.push({ id: `${ci}-${bi}-${si}`, text }));
@@ -146,7 +153,8 @@ if (flag('probe')) {
 const fromMs = flag('full') ? 0 : Number(arg('from', 0));
 const toMs = flag('full') ? tl.durationMs : Math.min(Number(arg('to', 10000)), tl.durationMs);
 const total = Math.ceil(((toMs - fromMs) / 1000) * FPS);
-console.log(`film ${(tl.durationMs / 60000).toFixed(1)} min${arg('cut') === 'first' ? ' (FIRST-UPLOAD CUT)' : ''} — rendering ${total} frames ${fromMs}→${toMs}ms @ ${W}x${H} ${FPS}fps`);
+console.log(`film ${(tl.durationMs / 60000).toFixed(1)} min${arg('cut') === 'full' ? ' (FULL LEDGER CUT)' : ' (FIRST-UPLOAD CUT · the debut)'}` +
+  ` — rendering ${total} frames ${fromMs}→${toMs}ms @ ${W}x${H} ${FPS}fps`);
 
 const OUT = arg('out', 'clip.mp4');
 const ff = spawn('ffmpeg', [

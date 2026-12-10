@@ -315,10 +315,16 @@ export function fitText(
   minSize = 20
 ): number {
   let s = size;
-  setFont(ctx, font, s, weight);
+  // (FIX-F19) THE FIT PROBE MEASURES AT THE TRUE SIZE. The old probe went
+  // through setFont's label floor: every measurement below 32px was taken
+  // AT 32px, so any string wider than its box at the floor degenerated
+  // the loop to minSize — the end-screen watch-next titles drew RAW at
+  // 16px (the exact sub-floor class F-19 names). The probe now measures
+  // raw; the caller's own raw/clamp law decides the drawn floor.
+  setFont(ctx, font, s, weight, 'fitText-probe', { raw: true });
   while (ctx.measureText(text).width > maxWidth && s > minSize) {
     s -= 2;
-    setFont(ctx, font, s, weight);
+    setFont(ctx, font, s, weight, 'fitText-probe', { raw: true });
   }
   return s;
 }

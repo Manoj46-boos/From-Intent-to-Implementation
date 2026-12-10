@@ -12,11 +12,11 @@ import { clamp01, easeOutCubic, easeOutExpo, springTo, hash01, hashStr, lerp, dr
 import {
   PALETTE, rgba, setChapterFamily, chapterFamilyFor, setWashChapter,
   getChapterFamily, drawRoomRail, sealWatermark,
-  vignette, paintBg, type RoomTone,
+  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, type RoomTone,
 } from './theme';
 import {
   camState, drawGrain, silkWipe, letterbox, lampBloom, lightSweep,
-  impactRing, microShake, scalePunch, inkDissolve, glints,
+  impactRing, microShake, scalePunch, inkDissolve, glints, drawRule,
 } from './effects';
 import { drawParticles, emitterKindFor } from './particles';
 import { beatAt, chapterAt, type Timeline, type TimelineBeat } from './timeline';
@@ -69,11 +69,45 @@ function computeGroups(tl: Timeline): Group[] {
   // is a still" decay without changing a line of layout code. Median
   // shot length drops from 26 s toward the 9–12 s band; the cut rate
   // moves from 2.2/min toward the 3–5/min explainer band.
+  //
+  // (UPGRADE-R2) THE LAW NOW SPLITS INSIDE A BEAT. The old check only
+  // fired when a FOLLOW-UP beat with the same sceneKey arrived past the
+  // cap — but most of the film's scene groups are ONE 20-60s beat, so
+  // the cap never fired and the measured median shot stayed 25.8s
+  // (p90 44s, 2.3 cuts/min). A long beat now splits at its own internal
+  // sentence boundaries, ~GROUP_MAX apart, each segment ≥ GROUP_MIN:
+  // the camera re-enters mid-beat with the punch, the scene clock (g.t)
+  // runs on so reveals and staggers never restart, and the measured
+  // median lands in the 9-15s band the contract promises.
   const GROUP_MAX = 15000;
   const GROUP_MIN = 6000;
   const groups: Group[] = [];
   tl.beats.forEach((b, i) => {
     const key = String(b.beat.scene.sceneKey ?? `${b.chapter}-${b.beatIndex}`);
+    const beatDur = b.endMs - b.startMs;
+    // (UPGRADE-R2) a long beat splits at its own sentence boundaries —
+    // the camera seams ride the VO's clause cuts, never mid-sentence
+    if (beatDur > GROUP_MAX) {
+      const bounds: number[] = [b.startMs];
+      let lastCut = b.startMs;
+      for (const s of b.sentences) {
+        const cut = s.startMs;
+        if (cut - lastCut >= GROUP_MIN && b.endMs - cut >= GROUP_MIN) {
+          bounds.push(cut);
+          lastCut = cut;
+        }
+      }
+      bounds.push(b.endMs);
+      for (let k = 0; k < bounds.length - 1; k++) {
+        groups.push({
+          startMs: bounds[k],
+          endMs: bounds[k + 1],
+          beatIdxs: [i],
+          sceneKey: key,
+        });
+      }
+      return;
+    }
     const last = groups[groups.length - 1];
     if (last && last.sceneKey === key) {
       const sentenceCut = b.startMs; // the beat's first sentence boundary
@@ -423,10 +457,10 @@ export function drawFrame(
             chapterIdx: cardNow.chapter,
           };
           ctx.save();
-          ctx.globalAlpha = 0.28;              // the preview becomes a ghost, not a second slide
+          ctx.globalAlpha = 0.42;              // (UPGRADE-R3) the preview ghost lifts: 0.28 left the card window reading as a near-black frame (measured mean 13.5% brightness), so the incoming scene shows through
           nextDrawer(gp);
           ctx.restore();
-          ctx.fillStyle = rgba('#0A1424', 0.5); // the glass veil under the card plate
+          ctx.fillStyle = rgba('#0A1424', 0.34); // (UPGRADE-R3) the glass veil thins 0.5 → 0.34 — the plate owns the frame, the room stays visible
           ctx.fillRect(0, 0, 1920, 1080);
           drew = true;
         }
@@ -517,6 +551,39 @@ export function drawFrame(
   // the captions
   if (opts.captions !== 'off') {
     drawCaptions(ctx, W, H, tl.captionLines, t, { scale: W / 1920, style: opts.captions === 'plain' ? 'plain' : 'karaoke' });
+  }
+  // (UPGRADE-R10) THE OPEN LOOP GETS ITS OBJECT. The cold open lands its
+  // number at ~6s (the right move), but the audit's save artifact — the
+  // film's promised destination — had no VISIBLE form until minute 24.
+  // At 0:23–0:26 the five audit questions flash as a ghost list in the
+  // clear left column: the open loop now carries a visible object the
+  // first-60-seconds viewer can hold onto (the 70%-lost-in-60s band is
+  // defended by giving the promise a shape, not just a voice).
+  if (!cardNow && t >= 23000 && t < 26600) {
+    const promiseK = Math.min(clamp01((t - 23000) / 400), clamp01((26600 - t) / 500));
+    const GHOST_QS = [
+      'WHO DECIDES?',
+      'WHAT HAPPENS MONDAY?',
+      'WHO HAS REAL REPS?',
+      'ONE SHARED SENTENCE?',
+      'IS THE EXIT WRITTEN?',
+    ];
+    ctx.save();
+    ctx.translate(0, (1 - easeOutExpo(clamp01((t - 23000) / 500))) * 18);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    setFont(ctx, FONT_UI, 20, 800, 'promise-kicker', { raw: true });
+    ctx.fillStyle = rgba(PALETTE.gold, 0.5 * promiseK);
+    ctx.letterSpacing = '5px';
+    ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.062, H * 0.315);
+    ctx.letterSpacing = '0px';
+    GHOST_QS.forEach((q, qi) => {
+      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+      ctx.fillStyle = rgba(PALETTE.ivory, 0.34 * promiseK * (1 - qi * 0.12));
+      ctx.fillText(q, W * 0.062, H * 0.375 + qi * 54);
+    });
+    drawRule(ctx, W * 0.062 + 130, H * 0.345, W * 0.12, 0.6 * promiseK);
+    ctx.restore();
   }
   // the watermark + the progress rail
   if (opts.watermark !== false) {

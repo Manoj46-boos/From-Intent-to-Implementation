@@ -204,10 +204,15 @@ export function hostScene(g: SceneCtx): void {
   const facePop = actIsNumeric
     ? 0.16 * accentPulse(g.t, g.wordTimes)
     : 0;
-  // ── the host ENGAGES the headline (B1): when the gesture is
+  // ── (B1) the host ENGAGES the headline: when the gesture is
   // presentational the near hand takes the block — point at the
   // headline, present the copy. The API existed; nothing called it.
-  const heroRect = { x: W * 0.475, y: H * 0.24, w: W * 0.44, h: H * 0.42 };
+  // (FIX-F18) THE PALM PRESSES THE MARGIN, NOT THE TYPE. The old target
+  // was the whole hero rect — the reach law seated the palm ON the serif
+  // glyphs (the sampled frame printed the hand over 'never happened').
+  // The engage target is the block's own left margin column: the hand
+  // owns the clear air before the text, the type stays unobstructed.
+  const heroRect = { x: W * 0.475 - 34, y: H * 0.24, w: 16, h: H * 0.42 };
   const presentational = pose.rHand === 'point' || pose.rHand === 'palm'
     || pose.lHand === 'point' || pose.lHand === 'palm';
   const pointAt = presentational && walkPhase === undefined
@@ -509,6 +514,12 @@ export function duoCounselScene(g: SceneCtx): void {
   // the heir's between the two figures, an arc on the table plane. The
   // doc is a HELD PROP (both palms grip it through the exchange) — not
   // registered content: the guard protects information, not props.
+  // (UPGRADE-R9 / FIX-F07) THE GRIP IS DRAWN ON THE PROP. The palms are
+  // contact targets 26px inside the edges, but the mitt is smaller than
+  // the 120px prop — mid-transfer the document read as floating between
+  // two thin gold strokes. Wherever a palm owns an edge, the prop now
+  // carries a second contact knuckle line ON that edge (two ink lines,
+  // not one): the grip read is drawn where the eye looks — at the object.
   if (mode === 'defer' && t >= 2400) {
     const dw = 120;
     const dh = 84;
@@ -529,6 +540,32 @@ export function duoCounselScene(g: SceneCtx): void {
       ctx.moveTo(-dw * 0.3, -dh * 0.2 + i * dh * 0.24);
       ctx.lineTo(dw * 0.3, -dh * 0.2 + i * dh * 0.24);
       ctx.stroke();
+    }
+    // the founder's grip — knuckle lines on the doc's left edge while
+    // his palm owns it (until the exchange window opens)
+    if (handoffP < 0.62) {
+      ctx.strokeStyle = rgba('#B98F2E', 0.9);
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      for (const ky of [-dh * 0.16, dh * 0.08]) {
+        ctx.beginPath();
+        ctx.moveTo(-dw / 2 - 7, ky - 5);
+        ctx.lineTo(-dw / 2 + 9, ky - 1);
+        ctx.stroke();
+      }
+    }
+    // the heir's grip — knuckle lines on the doc's right edge once his
+    // hand seats (the exchange window opens at 0.38)
+    if (handoffP >= 0.38) {
+      ctx.strokeStyle = rgba('#B98F2E', 0.9);
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      for (const ky of [-dh * 0.16, dh * 0.08]) {
+        ctx.beginPath();
+        ctx.moveTo(dw / 2 + 7, ky + 3);
+        ctx.lineTo(dw / 2 - 9, ky - 1);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -961,7 +998,7 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.lineTo(chx - 12, chy + 15);
     ctx.closePath();
     ctx.fill();
-    setFont(ctx, FONT_UI, Math.max(17, LABEL_FLOOR - 12), 800);
+    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.92);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -971,12 +1008,19 @@ export function endScreenScene(g: SceneCtx): void {
     // plate's edge, which read as type crammed edge-to-edge on the film's
     // last frame. fitText shrinks the SIZE instead: the title keeps its
     // letterforms and a real right margin.
-    const wnSize = fitText(ctx, n.title, wnW - 110, FONT_UI, Math.max(22, LABEL_FLOOR - 8), 700, 16);
-    setFont(ctx, FONT_UI, wnSize, 700, 'watch-next-title', { raw: wnSize < LABEL_FLOOR - 8 });
+    const wnSize = fitText(ctx, n.title, wnW - 110, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 700, 16);
+    // (FIX-F19) THE TITLE DRAWS AT ITS MEASURED FIT. The fit is now taken
+    // at true sizes (the probe measures raw), so drawing raw at the fitted
+    // size is the honest result: the title fills its box at the largest
+    // size that fits (cap 28px) instead of degenerating to a 16px
+    // min-size through the clamped probe.
+    setFont(ctx, FONT_UI, wnSize, 700, 'watch-next-title', { raw: true });
     ctx.fillStyle = PALETTE.ivory;
     ctx.fillText(n.title, px + 74, py + wnH * 0.58);
-    // the duration chip
-    setFont(ctx, FONT_UI, Math.max(15, LABEL_FLOOR - 15), 700);
+    // the duration chip — (FIX-F19) lifted off the 15px sub-floor: chips
+    // at 15-17px raw die at 480p compression, the exact fate the floor
+    // law exists to prevent
+    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
     ctx.fillText(n.dur, px + 74, py + wnH * 0.82);
     ctx.restore();

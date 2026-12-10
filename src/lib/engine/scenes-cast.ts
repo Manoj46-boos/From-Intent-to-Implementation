@@ -15,7 +15,7 @@
  */
 
 import { SceneCtx } from './scene-context';
-import { declareHostContact } from './collision';
+import { declareHostContact, liveContentRects } from './collision';
 import { POSES, poseAt, walkIn } from './stickman';
 import { drawStickmanV3, RIG } from './stickman-v3';
 import { subjectHalo } from './effects';
@@ -111,7 +111,34 @@ function reachRoute(
   const standoff = 75;
   const halfEst = (RIG.upperArm + RIG.lowerArm + 64) * rig;
   const rawStand = facesLeft ? target.x + target.w + standoff : target.x - standoff;
-  const standX = clamp(rawStand, 22 + halfEst, W - 22 - halfEst);
+  let standX = clamp(rawStand, 22 + halfEst, W - 22 - halfEst);
+  // (UPGRADE-R5) THE ROUTE NEVER LANDS ON THE DATA. The standoff clamp
+  // above only knows the frame edges — a walk whose stance fell INSIDE a
+  // registered content rect put the presenter's coat ON the document
+  // (the constitution parchment shipped a presenter covering clauses for
+  // a 45s hold). The stand point now searches outward for the nearest
+  // seat whose torso envelope clears every live content rect; if no
+  // seat exists, the route collapses to the staged column (the rig's
+  // own reach clamp does the honest stretch from there).
+  const clearOfContent = (x: number): boolean => {
+    const camS = 1;
+    for (const c of liveContentRects()) {
+      const gx0 = (c.x - 8) / camS;
+      const gx1 = (c.x + c.w + 8) / camS;
+      if (x + halfEst * 0.72 > gx0 && x - halfEst * 0.72 < gx1) return false;
+    }
+    return true;
+  };
+  if (!clearOfContent(standX)) {
+    let found: number | null = null;
+    for (let step = 40; step <= 560; step += 40) {
+      const cands = [standX + step, standX - step].filter(
+        (x) => x > 22 + halfEst && x < W - 22 - halfEst && clearOfContent(x)
+      );
+      if (cands.length) { found = cands[0]; break; }
+    }
+    standX = found ?? cx;
+  }
   // (B24) THE BOARDROOM PACE — the route allots time at the walk law's
   // cadence (~0.29px/ms: one 320px stride per 1.1s), not the old
   // 0.62px/ms march; the floor keeps short hops readable
@@ -245,29 +272,48 @@ export function statementSeal(
   // seal seats at 0.735W / 0.27H — above the arm lane, left of the
   // torso, still inside the palm's reach — and draws at 0.65, dimming
   // to 0.42 under the palm.
+  // (UPGRADE-R9 / FIX-F09) THE METAPHOR MUST REGISTER AT DELIVERY SCALE.
+  // At r×0.42 (~31px) and 0.65 alpha the seal was a faint coin beside
+  // the headline — the dim and the crack were sub-perceptual at 480p,
+  // and interaction that does not register is worse than none (the
+  // layout paid space for it). The seal draws at r×0.85 and 0.85 alpha:
+  // the palm's dim (to 0.55) and the ledger-line crack read as EVENTS,
+  // and the beat's staging concept finally ships.
   const dimP = clamp01((t - 900) / 900);
   const crackP = clamp01((t - 1900) / 700);
-  const alpha = 0.65 - dimP * 0.23;
+  const alpha = 0.85 - dimP * 0.30;
   ctx.save();
   ctx.globalAlpha = alpha;
-  drawSeal(ctx, cx, cy, r * 0.42, 1);
+  drawSeal(ctx, cx, cy, r * 0.85, 1);
   ctx.restore();
   // the ledger line across the seal — and its crack
+  // (UPGRADE-R9 round-3 / FIX-F09) THE BREAK READS AT ANY SIZE. The old
+  // crack was a 3-4px jag running through the seal's ENGRAVING band — at
+  // delivery scale it dissolved into the monogram (the panel's three 7x
+  // arc passes found smooth rings). The line now BREAKS: two offset
+  // segments with a shear gap and a branch stub — a broken seal, not a
+  // hairline — and the break holds its own alpha (the dim acts on the
+  // seal body, not on the fracture).
   ctx.save();
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.60 - dimP * 0.18);
-  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  const crackY = cy + r * 0.18;
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.85 - dimP * 0.15);
+  ctx.lineWidth = 4.6;
   ctx.beginPath();
-  ctx.moveTo(cx - r, cy + r * 0.18);
-  ctx.lineTo(cx - r * 0.06, cy + r * 0.18);
+  ctx.moveTo(cx - r, crackY);
   if (crackP > 0) {
-    // the crack — one jag, driven down through the line
-    const jx = cx - r * 0.06;
-    const jy = cy + r * 0.18;
-    ctx.lineTo(jx + r * 0.10 * crackP, jy - r * 0.16 * crackP);
-    ctx.lineTo(jx + r * 0.16 * crackP, jy + r * 0.05 * crackP);
-    ctx.lineTo(cx + r * (0.16 + 0.84 * crackP), cy + r * 0.18);
+    // the break — the left segment shears down, the right shears up
+    ctx.lineTo(cx - r * 0.16, crackY);
+    ctx.lineTo(cx - r * 0.10, crackY + r * 0.14 * crackP);
+    ctx.moveTo(cx + r * 0.05, crackY - r * 0.12 * crackP);
+    ctx.lineTo(cx + r, crackY - r * 0.05 * crackP);
+    // the branch stub — the secondary fault, angled down from the break
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.60 - dimP * 0.15);
+    ctx.lineWidth = 3;
+    ctx.moveTo(cx - r * 0.10, crackY + r * 0.14 * crackP);
+    ctx.lineTo(cx + r * 0.02, crackY + r * 0.30 * crackP);
   } else {
-    ctx.lineTo(cx + r, cy + r * 0.18);
+    ctx.lineTo(cx + r, crackY);
   }
   ctx.stroke();
   ctx.restore();

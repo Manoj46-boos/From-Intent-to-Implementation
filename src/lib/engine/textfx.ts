@@ -47,7 +47,14 @@ export function drawCaptions(
   const exit = tMs > active.end ? clamp01(1 - (tMs - active.end) / 240) : 1;
   const alpha = Math.min(enter, exit);
   const words = active.words;
-  const maxW = W * CAPTION_MAX_W;
+  // (FIX-F18) THE PILL NEVER REACHES THE WATERMARK LOCKUP. The lockup
+  // (seal + wordmark + breathing dot) occupies ~450px of the bottom-right
+  // corner (measured from the render: the breathing dot reaches ~x 1470
+  // at 1920); a full-width pill's right end sat inside its column and
+  // the wordmark grazed the pill's corner on long caption segments. The
+  // width budget now reserves the lockup column: the pill's right edge
+  // stays ~45px clear of the brand, whatever the sentence does.
+  const maxW = Math.min(W * CAPTION_MAX_W, W - 990);
   // (H9/U5) THE CAPTION MEETS THE FILM'S OWN FLOOR: the pill ran 36px —
   // under the engine's own 40px "nothing the viewer must read" law, on
   // the most-consumed text in the film (sound-off feeds, accessibility,
@@ -208,8 +215,8 @@ export function drawChapterCard(
   channelName: string
 ): void {
   const p = clamp01(tMs / durMs);
-  const inP = clamp01(tMs / 460);
-  const outP = clamp01((durMs - tMs) / 360);
+  const inP = clamp01(tMs / 320); // (UPGRADE-R3) quicker in
+  const outP = clamp01((durMs - tMs) / 280); // (UPGRADE-R3) quicker out
   const alpha = Math.min(inP, outP);
   if (alpha <= 0.01) return;
   ctx.save();
@@ -221,11 +228,11 @@ export function drawChapterCard(
   const cy = H * 0.46;
   const px = cx - cw / 2;
   const py = cy - ch / 2 + (1 - easeOutExpo(inP)) * 26;
-  ctx.fillStyle = rgba('#0A1322', 0.88);
+  ctx.fillStyle = rgba('#0A1322', 0.94);
   roundRect(ctx, px, py, cw, ch, 20);
   ctx.fill();
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.7);
+  ctx.lineWidth = 2.2;
   roundRect(ctx, px + 1, py + 1, cw - 2, ch - 2, 20);
   ctx.stroke();
   // corner ticks
@@ -257,14 +264,16 @@ export function drawChapterCard(
   ctx.moveTo(cx - 110, py + ch * 0.48);
   ctx.lineTo(cx + 110, py + ch * 0.48);
   ctx.stroke();
-  // the title — engraved serif
-  const size = fitText(ctx, title, cw - 100, FONT_DISPLAY, 52, 600);
-  setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
+  // the title — engraved serif, lifted one register so the 1.4s card is
+  // legible at mobile bitrate (UPGRADE-R3: the old 0.88 plate + 52px cap
+  // measured 13.5% mean frame brightness — a dark blink between chapters)
+  const size = fitText(ctx, title, cw - 100, FONT_DISPLAY, 60, 600);
+  setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR + 6), 600);
   ctx.fillStyle = PALETTE.ivory;
   ctx.fillText(title, cx, py + ch * 0.62);
   // the channel line
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 600);
-  ctx.fillStyle = rgba(PALETTE.ivoryFaint, 0.9);
+  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 700);
+  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
   ctx.fillText(channelName.toUpperCase(), cx, py + ch * 0.78);
   ctx.restore();
 }

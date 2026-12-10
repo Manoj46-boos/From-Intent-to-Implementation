@@ -18,7 +18,7 @@ This is the successor studio to the K-Shaped Economy engine, rebuilt around a co
 
 ## The film
 
-- **~26.5 minutes**, 30 fps, 1080p (720p option)
+- **The debut is the ~10-minute first-upload cut** (`FIRST_UPLOAD_CUT` — the default render target, `node tools/kaggle-render.mjs`): cold open → broken statistic → 2026 data → one case file → the audit. A zero-subscriber channel defends a 10-minute shape; the top quartile of 5–15-minute videos clears ~41% average percentage viewed against ~33% for 15–60 minutes (AIR Media-Tech, 2025). The **~26.5-minute full ledger** (30 fps, 1080p, 720p option) ships as the follow-up once the channel has a retention baseline — render it with `node tools/kaggle-render.mjs --cut full --full`.
 - **9 chapters** mirroring the script’s retention architecture: the 1973 reunion cold open → the broken 70% statistic → the verified 2026 survey data → Gucci vs Hermès → the Pritzker exception → the operating system → preparing heirs → the case against → **the five-question audit** (the save artifact)
 - **~340 spoken lines** of neural voiceover (free Microsoft/Edge voices, per-beat vocal direction: calm/urgent/reveal)
 - **The Estate Suite** — an original score composed in code (royalty-free, monetizable), with dramatic-silence windows ducked before each payoff line

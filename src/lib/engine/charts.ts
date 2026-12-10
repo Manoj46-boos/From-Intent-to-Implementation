@@ -136,14 +136,20 @@ export function sourceDock(
   const dockX = x ?? W * 0.075;
   ctx.save();
   ctx.globalAlpha = alpha;
-  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+  // (FIX-F19) THE CITATION LIFTS OFF THE SUB-FLOOR. 20-22px raw on the
+  // walnut died at 480p compression — the first text class the floor law
+  // exists to protect. The dock draws at 24px minimum, and on navy the
+  // ink rises a step (0.62 → 0.72): legible at playback size, still
+  // quieter than content. (UPGRADE-R10) the chrome budget law's "dim or
+  // lift" resolves to LIFT for the film's footnotes promise.
+  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 600);
   // (H11/U5) THE DOCK'S INK FOLLOWS ITS SURFACE — INCLUDING NAVY. The old
   // non-desk seat painted inkSoft (dark navy) directly on the navy room:
   // the film's "check my footnotes" promise rendered at ~1.5–2.2:1 —
   // effectively invisible on readinessSplit / wealthRiver / h51Lock. On
-  // navy the dock now draws ivory at 0.62 alpha (≥4.5:1 at playback
+  // navy the dock now draws ivory at 0.72 alpha (≥4.5:1 at playback
   // size); on the desk it keeps the warm ivory ink.
-  ctx.fillStyle = onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.62);
+  ctx.fillStyle = onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.72);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   // one hairline tick marks the dock — the citation reads as filed, not floating

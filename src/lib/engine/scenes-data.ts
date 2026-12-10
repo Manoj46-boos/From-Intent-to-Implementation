@@ -1045,13 +1045,28 @@ export function citeCollapseScene(g: SceneCtx): void {
     // a violation of the engine's own 18% hero-area floor. The links now
     // floor at 0.55 alpha, and the survivor GROWS 10% into the verdict —
     // the collapse reads as focus, not as a dying frame.
-    const scale = i === n - 1 ? 1 + collapse * 0.10 : 1 - collapse * 0.22;
-    const alpha = pop * (i === n - 1 ? 1 : Math.max(0.55, 1 - collapse * 0.45));
+    // (FIX-F15) THE THESIS MOMENT KEEPS ITS CONTRAST. Even the 0.55
+    // floor washed the chain into grey-on-navy on the film's strongest
+    // argument (the 70% statistic dies here): the floor rises to 0.80
+    // and the fade softens to 0.20, so the dying links stay clearly
+    // READER-class ink while the collapse still reads as focus.
+    // (UPGRADE-R10 / FIX-F15) THE LINKS DRAW ON. The construction law
+    // (Heliyon 2023: progressive construction beats finished diagrams on
+    // recall) extends to this scene: each link wipes left→right in sync
+    // with its narrated reveal instead of popping.
+    const scale = i === n - 1 ? 1 + collapse * 0.18 : 1 - collapse * 0.22;
+    const alpha = pop * (i === n - 1 ? 1 : Math.max(0.80, 1 - collapse * 0.20));
+    const drawP = easeOutCubic(clamp01(pop * 1.12));
     ctx.save();
     ctx.globalAlpha = clamp01(alpha);
     deskContactShadow(ctx, cx + linkW / 2, cy + linkH, linkW, alpha * (i === n - 1 ? 1 : 1 - collapse));
     ctx.translate(cx + (linkW / 2) * (1 - scale) + st.dx, cy + (linkH / 2) * (1 - scale));
     ctx.scale(scale, scale);
+    if (drawP < 0.999) {
+      ctx.beginPath();
+      ctx.rect(-linkW / 2, -linkH, linkW * drawP + 2, linkH * 3);
+      ctx.clip();
+    }
     estateCard(ctx, 0, 0, linkW, linkH, { tone: i === n - 1 ? 'gold' : 'steel', shadow: 0.4 });
     setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 700);
     ctx.fillStyle = PALETTE.ink;
@@ -1083,46 +1098,59 @@ export function citeCollapseScene(g: SceneCtx): void {
   });
   // the verdict — the stamp moment, its own column at the top-right
   // (clear of the presenter's head and the caption band)
+  // (UPGRADE-R10 round-2) THE STACK MOVES OUT OF THE PRESENTER'S COLUMN.
+  // The chip at 0.80W sat above his head, but the rule + the arithmetic
+  // line at 0.252/0.292H sat at his NECK height on the same column — at
+  // the R1 re-entry framings his head printed over the leading "30".
+  // The whole verdict stack seats at 0.66W: its own column above the
+  // surviving link's growth zone, clear of the presenter's envelope.
   const stampAt = 1600 + n * 500;
   const age = t - stampAt;
   if (age > 0) {
-    // (A2/U5) THE VERDICT SLAM LANDS WITH FURNITURE: the ring expands
-    // from the verdict line and the frame takes the 220ms jolt — the
-    // same impact grammar the stampCard uses.
-    impactRing(ctx, W * 0.80, H * 0.19, age, 50, 300);
+    // (UPGRADE-R10 round-3) THE STACK SEATS IN THE PRESENTER-FREE ZONE.
+    // Round 2 moved the stack to 0.66W but the R1 group camera re-entries
+    // truck the framing ±0.1W per group — at the deeper re-entry framings
+    // the presenter's head printed over the arithmetic line at ANY static
+    // seat on his side. The chip rides the top band at 0.72W (above the
+    // head's screen envelope at every punch/dolly state); the rule + the
+    // arithmetic sit in the 0.57–0.75W × 0.21–0.31H pocket between the
+    // chain's registered right edge and the presenter's column — a zone
+    // no camera state can fill with the head — as two right-aligned
+    // lines (verbatim, one split).
+    // (UPGRADE-R10 round-4) ONE VERDICT BLOCK IN THE TOP BAND. The R1
+    // group cameras truck each re-entry ±0.1W, and the R4 route guard
+    // seats the presenter at ~0.70W — no static side pocket stays clear
+    // of his head at every camera state. The stamp chip and its
+    // arithmetic merge into ONE ivory verdict plate in the top band
+    // (y 0.045–0.167H): above the head's whole screen envelope, above
+    // the chain, clear of the caption band — the slam and its math read
+    // as one verdict, verbatim, at every framing.
+    const VX = W * 0.72;
+    impactRing(ctx, VX, H * 0.105, age, 50, 300);
     const shake = microShake(t, stampAt, 6);
     ctx.save();
     ctx.translate(shake.dx, shake.dy);
     ctx.globalAlpha = clamp01(age / 400);
-    // (SE FIX) THE STAMP PRESSES ON PAPER, NOT ON THE WALL. The red
-    // verdict printed straight on the navy room — at sweep scale the
-    // red-on-navy glyphs muddied after compression. The stamp now seats
-    // on its own ivory chip (the film's document grammar) and the text
-    // inks in the PANEL fail register — red on parchment, the way a
-    // rubber stamp actually reads.
-    setFont(ctx, FONT_UI, Math.max(30, LABEL_FLOOR + 4), 800);
     const stampText = 'ONE STATE \u00b7 MANUFACTURERS \u00b7 1987';
+    setFont(ctx, FONT_UI, Math.max(30, LABEL_FLOOR + 4), 800);
     const stampW = Math.max(ctx.measureText(stampText).width, 420) + 64;
     ctx.fillStyle = rgba(PALETTE.panel, 0.94);
-    roundRect(ctx, W * 0.80 - stampW / 2, H * 0.165 - 30, stampW, 118, 10);
+    roundRect(ctx, VX - stampW / 2, H * 0.105 - 75, stampW, 150, 10);
     ctx.fill();
     ctx.strokeStyle = rgba(PALETTE.fail, 0.55);
     ctx.lineWidth = 2;
-    roundRect(ctx, W * 0.80 - stampW / 2 + 4, H * 0.165 - 26, stampW - 8, 110, 8);
+    roundRect(ctx, VX - stampW / 2 + 4, H * 0.105 - 71, stampW - 8, 142, 8);
     ctx.stroke();
     ctx.fillStyle = PANEL_INK.failInk;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.letterSpacing = '4px';
-    ctx.fillText(stampText, W * 0.80, H * 0.165);
+    ctx.fillText(stampText, VX, H * 0.082);
     ctx.letterSpacing = '0px';
-    // (SE-ITER) the rule + the arithmetic line seat BELOW the stamp
-    // chip — the old seats (0.215H / 0.265H) sat inside the chip's band
-    // and the gold rule crossed its face.
-    drawRule(ctx, W * 0.80, H * 0.252, W * 0.16, 0.7);
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
-    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
-    ctx.fillText('30% survived \u2192 100 \u2212 30 = 70', W * 0.80, H * 0.292);
+    // the arithmetic — the verdict's second line, in the same plate
+    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 6), 600);
+    ctx.fillStyle = rgba(PALETTE.ink, 0.82);
+    ctx.fillText('30% survived \u2192 100 \u2212 30 = 70', VX, H * 0.152);
     ctx.restore();
   }
   // (gate 2) the hand on the object — the presenter presents the chain.
@@ -1155,14 +1183,23 @@ export function treeCollapseScene(g: SceneCtx): void {
   // grammar, not as floating hairlines on the bare wall.
   const plateX = W * 0.075;
   const plateY = H * 0.16;
-  const plateW2 = W * 0.62;
-  const plateH2 = H * 0.53;
+  // (FIX-F08) THE DOCUMENT LIVES ON THE WALL, THE WALK ON THE FLOOR.
+  // The old plate ran to 0.695W / 0.69H — hanging INTO the desk surface
+  // band (the desk's gold edge sits at 0.655H) — so the walking presenter
+  // read as a man standing ON the paper, the dilution arithmetic running
+  // behind his legs. The plate now seats at the desk law (bottom =
+  // DESK_LINE) with its own contact shadow, and the tree compresses left
+  // so every medallion row sits CLEAR of the walk lane (see the lane
+  // guard below) — the body crosses the plate's margin, never the data.
+  const plateW2 = W * 0.56;
+  const plateH2 = H * 0.495;
   const plateIn = clamp01(t / 500);
   ctx.save();
   ctx.globalAlpha = plateIn * 0.92;
   estateCard(ctx, plateX, plateY, plateW2, plateH2, { tone: 'ivory', rule: false, shadow: 0.5 });
   cornerTicks(ctx, plateX + 14, plateY + 14, plateW2 - 28, plateH2 - 28, 20, 0.6);
   ctx.restore();
+  deskContactShadow(ctx, plateX + plateW2 / 2, plateY + plateH2, plateW2, 0.92 * plateIn);
   registerText('tree-plate', plateX, plateY, plateW2, plateH2);
   // the swipe choreography — strike windows and walking path
   // (S25/U5 FIX) THE WALKS RUN AT THE BOARDROOM PACE — 0.29 px/ms, the
@@ -1177,25 +1214,41 @@ export function treeCollapseScene(g: SceneCtx): void {
   // walks 0.36W in 2384ms — ~2.4s of boardroom stride, not a 0.71s
   // sprint with frozen legs.
   const swipe1 = { t0: 2560, t1: 2860 };
-  const stride1 = { t0: swipe1.t1, t1: swipe1.t1 + Math.ceil((W * 0.10) / WALK_PACE) };
-  const swipe2 = { t0: stride1.t1 + 80, t1: stride1.t1 + 80 + Math.ceil((W * 0.36) / WALK_PACE) };
-  const rowW = W * 0.56;
-  const cx0 = W * 0.12;
+  // (FIX-F08) the stride runs 0.28W → the swipe-2 stance; the wide
+  // "walk-swipe" is retired — the fist sweeps the nine-dot band from a
+  // FIXED stance, so the window is the sweep's own length, not a walk's.
+  const stride1 = { t0: swipe1.t1, t1: swipe1.t1 + Math.ceil((W * 0.205) / WALK_PACE) };
+  const swipe2 = { t0: stride1.t1 + 80, t1: stride1.t1 + 80 + Math.ceil((W * 0.13 + 88) / WALK_PACE) };
+  const afterWalk = { t0: swipe2.t1 + 80, t1: swipe2.t1 + 80 + Math.ceil((W * 0.275) / WALK_PACE) };
+  const rowW = W * 0.45;
+  const cx0 = W * 0.135;
   const dotR = W * 0.013;
-  // (SG FIX) THE NINE-NODE ROW LIVES INSIDE THE PLATE. The grandchild
-  // cluster centered on 0.68W while the ivory plate ends at 0.695W — the
-  // last four dots printed on the bare desk outside the document, the
-  // film's central arithmetic spilling off its own paper. Every cluster
-  // now clamps so its FULL dot span stays inside the plate's right edge.
-  const dotPitch = dotR * 3.6;
+  // (FIX-F08) THE DILUTION READS THROUGH SCALE, AND THE ROWS KEEP THE
+  // WALK LANE CLEAR. The medallions step down per generation (the B23
+  // law, deepened: grandchildren's medallions are HALF the founder's —
+  // the 1→3→9 arithmetic is visible in the nodes themselves), and the
+  // pitch follows the radius, so the nine-node row compresses to a band
+  // that ENDS left of the swipe-2 stance — no medallion ever prints
+  // behind the walking body.
+  const genR = [1, 0.82, 0.5];
+  const genP = [3.6, 3.4, 1.25];
+  const pitch = (i: number): number => dotR * (genP[Math.min(i, 2)] ?? 3.6);
+  // (SG FIX) THE NINE-NODE ROW LIVES INSIDE THE PLATE AND LEFT OF THE
+  // WALK LANE. The grandchild cluster clamps so its FULL dot span stays
+  // inside the plate's right edge AND left of the swipe-2 stance's
+  // torso envelope (stance 0.485W, torso halfwidth ~50px).
+  const laneEdge = W * 0.42;
   const rightCap = plateX + plateW2 - dotR - 18;
   const clusterCx = (i: number): number => {
-    const halfSpan = (((gens[i]?.count ?? 1) - 1) * dotPitch) / 2;
-    return Math.min(clusterX(i), rightCap - halfSpan);
+    const count = gens[i]?.count ?? 1;
+    const halfSpan = ((count - 1) * pitch(i)) / 2;
+    let cap = rightCap;
+    if (i === gens.length - 1) cap = Math.min(cap, laneEdge - dotR * genR[2] - 8);
+    return Math.min(clusterX(i), cap - halfSpan);
   };
   const clusterX = (i: number): number => cx0 + rowW * clamp01(i / Math.max(1, gens.length - 1));
   const dotX = (i: number, k: number, count: number): number =>
-    clusterCx(i) - (count - 1) * dotR * 1.8 + k * dotR * 3.6;
+    clusterCx(i) - ((count - 1) * pitch(i)) / 2 + k * pitch(i);
   // the hand's sweep position during a swipe (deterministic)
   const sweepX = (i: number, tt: number): number => {
     const count = gens[i]?.count ?? 1;
@@ -1205,35 +1258,48 @@ export function treeCollapseScene(g: SceneCtx): void {
     const p = easeInOutCubic(clamp01((tt - w.t0) / (w.t1 - w.t0)));
     return from + (to - from) * p;
   };
-  // (S26/S28 FIX) DOTS POP ON THE SEEN FIST. The body's own walk x during
-  // the wide swipe, and the clamp the drawn fist obeys — dotPop now uses
-  // the CLAMPED hand, so no dot can materialize ahead of or behind the
-  // body: every pop happens exactly where the viewer sees the fist.
-  const figX2 = (tt: number): number =>
-    walkIn(W * 0.40, W * 0.76, tt - swipe2.t0, swipe2.t1 - swipe2.t0).x;
-  const fistX2 = (tt: number): number =>
-    clamp(sweepX(2, tt), figX2(tt) - 20, figX2(tt) + 178);
-  // when does dot (i,k) pop? — when the sweeping fist passes it
+  // (S26/S28 FIX) DOTS POP ON THE SEEN FIST — ROW 2. The children row
+  // sits inside the arm's honest envelope of the swipe-1 stance, so the
+  // fist still carves it as the body stands beside the plate.
+  // (FIX-F08) ROW 3 CARVES AS A WAVE. The nine-dot band sits left of the
+  // walk lane (the body never crosses the data), beyond even the arm's
+  // honest left-across envelope — so the wide cluster carves as a
+  // left-to-right POP WAVE riding the swipe-2 window, each node with its
+  // own glint: the carve read survives, the fist never lies about
+  // touching what it cannot reach, and no dot materializes behind the
+  // body.
+  const SWIPE_STANCE = W * 0.485;
+  const dotWave = (i: number, k: number): number => {
+    const w = i <= 1 ? swipe1 : swipe2;
+    const span = Math.max(200, (w.t1 - w.t0) - 240);
+    return clamp01((t - (w.t0 + 120 + k * (span / Math.max(1, (gens[i]?.count ?? 1) - 1)))) / 300);
+  };
+  // when does dot (i,k) pop? — row 2 on the seen fist, row 3 on the wave
   const dotPop = (i: number, k: number): number => {
     if (i === 0) return staggerFn(t, 0, 200, 500); // the founder's dot arrives on its own
+    if (i === 2) return dotWave(i, k);
     const count = gens[i]?.count ?? 1;
     const w = i <= 1 ? swipe1 : swipe2;
     if (t < w.t0) return 0;
-    const hx = i <= 1 ? sweepX(i, t) : fistX2(t);
+    const hx = sweepX(i, t);
     const dx = dotX(i, k, count);
     return clamp01((hx - (dx - 14)) / 26);
   };
-  // the carve instant for dot (i,k) — inverted from the same clamped fist
-  // the glints read, so the chip-flash fires exactly when the node lands
+  // the carve instant for dot (i,k) — the wave front (row 3) or the
+  // fist pass (row 2), so the glint fires exactly when the node lands
   const carveAt = (i: number, k: number): number => {
     const count = gens[i]?.count ?? 1;
     const w = i <= 1 ? swipe1 : swipe2;
+    if (i === 2) {
+      const span = Math.max(200, (w.t1 - w.t0) - 240);
+      return w.t0 + 120 + k * (span / Math.max(1, count - 1)) + 150;
+    }
     const target = dotX(i, k, count) - 7;
     let lo = w.t0;
     let hi = w.t1;
     for (let it = 0; it < 14; it++) {
       const mid = (lo + hi) / 2;
-      const hx = i <= 1 ? sweepX(i, mid) : fistX2(mid);
+      const hx = sweepX(i, mid);
       if (hx < target) lo = mid; else hi = mid;
     }
     return (lo + hi) / 2;
@@ -1275,8 +1341,9 @@ export function treeCollapseScene(g: SceneCtx): void {
     // (B23 FIX) THE DILUTION READS THROUGH SCALE: the founder's medallion
     // is the estate seal's own weight; each generation steps down — the
     // 1→3→9 arithmetic is visible in the NODES THEMSELVES, not just the
-    // count.
-    const genScale = [1, 0.82, 0.66][Math.min(i, 2)];
+    // count. (FIX-F08) the scale law deepens to 0.5 for the grandchildren
+    // (genR above) and the pitch follows the radius.
+    const genScale = genR;
     for (let k = 0; k < gen.count; k++) {
       const dp = i === 0 ? staggerFn(t, i * 10 + k, 40, 420) : dotPop(i, k);
       const dx = dotX(i, k, gen.count);
@@ -1286,7 +1353,7 @@ export function treeCollapseScene(g: SceneCtx): void {
       ctx.globalAlpha = dp;
       // the pop overshoot — the node lands with a spring, not a fade
       const over = 1 + Math.sin(Math.min(1, dp) * Math.PI) * 0.12;
-      const R = dotR * genScale * (0.6 + 0.4 * dp) * over;
+      const R = dotR * genScale[i] * (0.6 + 0.4 * dp) * over;
       // the halo — the node's light pool on the room
       const halo = ctx.createRadialGradient(dx, dy, R * 0.4, dx, dy, R * 2.3);
       halo.addColorStop(0, rgba(i === 0 ? PALETTE.goldDisplay : toneHex, 0.16));
@@ -1333,7 +1400,7 @@ export function treeCollapseScene(g: SceneCtx): void {
       if (i === gens.length - 1) {
         setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
         const halfW = ctx.measureText(text).width / 2;
-        const standLeft = W * 0.76 - 110; // the presenter's held stance's left edge
+        const standLeft = SWIPE_STANCE - 60; // the swipe-2 stance's left edge
         labelCx = Math.min(cx1, Math.max(halfW + 30, standLeft - halfW - 14));
       }
       setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
@@ -1388,18 +1455,22 @@ export function treeCollapseScene(g: SceneCtx): void {
     let fx: number;
     let walkPhase: number | undefined;
     if (t < swipe1.t0) {
-      const w = walkIn(-W * 0.04, W * 0.30, t, swipe1.t0);
+      const w = walkIn(-W * 0.04, W * 0.28, t, swipe1.t0);
       fx = w.x;
       walkPhase = w.phase;
     } else if (t < stride1.t0) {
-      fx = W * 0.30;
+      fx = W * 0.28;
     } else if (t < swipe2.t0) {
-      const w = walkIn(W * 0.30, W * 0.40, t - stride1.t0, stride1.t1 - stride1.t0);
+      const w = walkIn(W * 0.28, SWIPE_STANCE, t - stride1.t0, stride1.t1 - stride1.t0);
       fx = w.x;
       walkPhase = w.phase;
+    } else if (t < afterWalk.t0) {
+      // (FIX-F08) THE STANCE HOLDS THE LANE through the wide swipe — the
+      // fist crosses the nine-dot band, the feet never do.
+      fx = SWIPE_STANCE;
     } else {
-      // the swipe-stride: the fist carves the 9-dot cluster as he advances
-      const w = walkIn(W * 0.40, W * 0.76, t - swipe2.t0, swipe2.t1 - swipe2.t0);
+      // the honest step back to the presenter column after the carve
+      const w = walkIn(SWIPE_STANCE, W * 0.76, t - afterWalk.t0, afterWalk.t1 - afterWalk.t0);
       fx = w.x;
       walkPhase = w.phase;
     }
@@ -1414,15 +1485,19 @@ export function treeCollapseScene(g: SceneCtx): void {
     if (inSwipe1) {
       contact = { x: sweepX(1, t), y: y0 + rowH + rowH * 0.2, hand: 'fist', bend: 1 };
     } else if (inSwipe2) {
-      // the fist leads the stride at arm's length across the wide cluster
-      const hx = clamp(sweepX(2, t), fx - 20, fx + 178);
-      contact = { x: hx, y: y0 + 2 * rowH + rowH * 0.2, hand: 'fist', bend: 1 };
+      // (FIX-F08) the wide band carves as a wave left of the lane — the
+      // arm POINTS into the row (honest extension), the fist never
+      // claims a touch it cannot reach
+      pointAt = {
+        x: clusterCx(2) - 30, y: y0 + 2 * rowH - 60,
+        w: 8 * pitch(2) + 120, h: 130, hand: 'point',
+      };
     } else if (wind1) {
       pointAt = { x: clusterX(1) - 150, y: y0 + rowH - 120, w: 120, h: 110, hand: 'palm' };
     } else if (wind2) {
-      pointAt = { x: clusterX(2) - 150, y: y0 + 2 * rowH - 120, w: 120, h: 110, hand: 'palm' };
+      pointAt = { x: clusterCx(2) - 150, y: y0 + 2 * rowH - 120, w: 120, h: 110, hand: 'palm' };
     } else if (t > swipe2.t1) {
-      pointAt = { x: clusterX(2), y: y0 + 2 * rowH - 60, w: 200, h: 130, hand: 'palm' };
+      pointAt = { x: clusterCx(2), y: y0 + 2 * rowH - 60, w: 200, h: 130, hand: 'palm' };
     }
     const baseGesture = walkPhase !== undefined ? 'walkPose' : 'counsel';
     let pose = poseAt(t + 200, {
@@ -1630,7 +1705,13 @@ export function gapBarsScene(g: SceneCtx): void {
     const landMs = 260 + i * 260 + 800;
     lampBloom(ctx, cx, numY - numSize * 0.3, w100 * numSize / 620, t - landMs, 1.2);
     displayNumeral(ctx, `${val}%`, cx, numY, numSize, PALETTE.ink, 'center');
-    lightSweep(ctx, cx - w100 * numSize / 200, numY - numSize * 0.74, w100 * numSize / 100, numSize * 0.9, t - (landMs + 220), 1.0);
+    // (FIX-F16) THE SWEEP NEVER CROSSES THE GLYPH BAND. The old sweep
+    // rode the numerals' own band — measured on the render, the glyph
+    // band lost 13% of its ink for ~300ms mid-hold (the beat's only
+    // information rendering grey). The landing glint now runs the
+    // plate's LABEL strip under the numerals: the light event survives,
+    // the count-up ink never washes.
+    lightSweep(ctx, cardX2 + 24, cardY2 + cardH2 - 62, cardW2 - 48, 40, t - (landMs + 220), 1.0);
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
     ctx.fillStyle = PALETTE.inkSoft;
     ctx.textAlign = 'center';
@@ -2172,36 +2253,48 @@ export function wealthRiverScene(g: SceneCtx): void {
       // it, and the chip steps down to the legend register (allowSmall)
       // when the lane is narrower than the 32px chip — the hero's glyph
       // band is untouchable, the chip adapts.
-      const chipText = `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`;
       const heroRight = W * 0.5 + heroW / 2;
       const laneL = heroRight + 48;
       const laneR = W - 16;
-      // the raw measure — chipWidth floors at LABEL_FLOOR, which is the
-      // width that got the hero defaced in the first place
-      const measureChip = (sz: number): number => {
+      // (UPGRADE-R4) the label falls back to a short form before the
+      // size falls below the readable floor — the lane is a hard budget
+      const chipVariants = [
+        `ASIA-PACIFIC \u00b7 EST. $${apac}T BY 2030`,
+        `APAC \u00b7 EST. $${apac}T BY 2030`,
+        `ASIA-PACIFIC \u00b7 $${apac}T`,
+        `$${apac}T \u00b7 APAC BY 2030`,
+      ];
+      const measureChip = (sz: number, text: string): number => {
         setFont(ctx, FONT_UI, sz, 700, 'apac-chip', { raw: true });
-        return ctx.measureText(chipText.toUpperCase()).width + sz * 0.78 * 2;
+        return ctx.measureText(text.toUpperCase()).width + sz * 0.78 * 2;
       };
+      let chipText = chipVariants[0];
       let cSize = 30;
-      let cw2 = measureChip(cSize) + 12;
-      while (cw2 > laneR - laneL && cSize > 20) {
-        cSize -= 2;
-        cw2 = measureChip(cSize) + 12;
+      let cw2 = measureChip(cSize, chipText) + 12;
+      for (const variant of chipVariants) {
+        chipText = variant;
+        cSize = 30;
+        cw2 = measureChip(cSize, chipText) + 12;
+        while (cw2 > laneR - laneL && cSize > 22) {
+          cSize -= 2;
+          cw2 = measureChip(cSize, chipText) + 12;
+        }
+        if (cw2 <= laneR - laneL) break;
       }
-      // (FIX-K6) THE MEASURE AND THE DRAW MUST USE THE SAME SIZE. The
-      // shrink loop measured the chip RAW at cSize, but chip() re-floors
-      // any cSize ≥ 26 up to LABEL_FLOOR (32px) — the drawn chip outgrew
-      // the lane it was measured for and its tail ran off the right frame
-      // edge ("BY 2030" clipped to "BY 203"). allowSmall now tracks the
-      // floor so the drawn glyph run matches the measured run exactly.
-      const chipX = Math.min(Math.max(laneL, laneR - cw2), laneR - cw2);
-      chip(ctx, chipX + cw2 / 2, H * 0.155, chipText, { tone: 'gold', size: cSize, align: 'center', solid: true, allowSmall: cSize < 32 });
+      // (FIX-K6 + UPGRADE-R4) THE LANE IS A HARD BUDGET. The chip draws
+      // only when a variant/size pair measures INSIDE the lane — the
+      // fallback is to not draw at all (the desk source dock already
+      // carries the APAC figure), never to overflow the frame edge.
+      if (cw2 <= laneR - laneL) {
+        const chipX = Math.min(Math.max(laneL, laneR - cw2), laneR - cw2);
+        chip(ctx, chipX + cw2 / 2, H * 0.155, chipText, { tone: 'gold', size: cSize, align: 'center', solid: true, allowSmall: cSize < 32 });
+        // (U2) THE LAW WIRED: the chip registers one layer ABOVE the
+        // frame and the hero's glyph band asserts itself — the chip can
+        // never deface the hero again without the gate failing.
+        registerText('apac-chip', chipX, H * 0.155 - 2, cw2, 58, 1);
+        assertNoOverlap('hero-glyph-band', W * 0.5 - heroW / 2, heroBaseline - heroSize * 0.76, heroW, heroSize * 0.76, 0);
+      }
       ctx.restore();
-      // (U2) THE LAW WIRED: the chip registers one layer ABOVE the
-      // frame and the hero's glyph band asserts itself — the chip can
-      // never deface the hero again without the gate failing.
-      registerText('apac-chip', chipX, H * 0.155 - 2, cw2, 58, 1);
-      assertNoOverlap('hero-glyph-band', W * 0.5 - heroW / 2, heroBaseline - heroSize * 0.76, heroW, heroSize * 0.76, 0);
     }
   }
   // (B12/U5) the Cerulli citation docks ON the desk surface — the old
@@ -2246,8 +2339,13 @@ export function passRatesScene(g: SceneCtx): void {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(r.label, bx, y + rowH * 0.5);
+    // (UPGRADE-R10 / FIX-F17) THE TRACKS DRAW ON. The grey channel and
+    // its baseline wipe left→right with the row's own stagger — the
+    // construction law the format's retention science rests on, extended
+    // to the one scene that still popped its tracks in finished.
+    const drawP = easeOutCubic(pop);
     ctx.fillStyle = rgba(PALETTE.ink, 0.07);
-    roundRect(ctx, trackX, y + rowH * 0.36, trackW, rowH * 0.28, rowH * 0.14);
+    roundRect(ctx, trackX, y + rowH * 0.36, trackW * drawP, rowH * 0.28, rowH * 0.14);
     ctx.fill();
     const w0 = trackW * clamp01(r.range[0] / max) * pop;
     const w1 = trackW * clamp01(r.range[1] / max) * pop;
@@ -2260,16 +2358,33 @@ export function passRatesScene(g: SceneCtx): void {
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(trackX, y + rowH * 0.36 + rowH * 0.28 + 6);
-    ctx.lineTo(trackX + trackW, y + rowH * 0.36 + rowH * 0.28 + 6);
+    ctx.lineTo(trackX + trackW * drawP, y + rowH * 0.36 + rowH * 0.28 + 6);
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(trackX, y + rowH * 0.36 - 4);
     ctx.lineTo(trackX, y + rowH * 0.36 + rowH * 0.28 + 10);
     ctx.stroke();
-    ctx.fillStyle = rgba(TONE(r.tone).main, 0.85);
-    roundRect(ctx, trackX + w0, y + rowH * 0.36, Math.max(4, w1 - w0), rowH * 0.28, rowH * 0.14);
+    // (FIX-F17) DATA-INK POVERTY. Three mostly-empty tracks with sub-15%
+    // slivers forced the eye to the numerals to read anything. The band
+    // thickens a step, a quiet area fill carries the "up to" mass, and
+    // endpoint caps bracket the range — the band reads as the datum, the
+    // ruler stays honest from zero.
+    ctx.fillStyle = rgba(TONE(r.tone).main, 0.14);
+    roundRect(ctx, trackX, y + rowH * 0.36, Math.max(4, w1), rowH * 0.28, rowH * 0.14);
     ctx.fill();
-    displayNumeral(ctx, `${Math.round(r.range[0] * pop)}\u2013${Math.round(r.range[1] * pop)}%`, bx + 190, y + rowH * 0.5, 40, PALETTE.ink, 'left');
+    ctx.fillStyle = rgba(TONE(r.tone).main, 0.85);
+    roundRect(ctx, trackX + w0, y + rowH * 0.30, Math.max(4, w1 - w0), rowH * 0.40, rowH * 0.20);
+    ctx.fill();
+    // the endpoint caps — the range bracket
+    ctx.strokeStyle = rgba(TONE(r.tone).main, 0.95);
+    ctx.lineWidth = 2.6;
+    for (const wx of [w0, w1]) {
+      ctx.beginPath();
+      ctx.moveTo(trackX + wx, y + rowH * 0.26);
+      ctx.lineTo(trackX + wx, y + rowH * 0.74);
+      ctx.stroke();
+    }
+    displayNumeral(ctx, `${Math.round(r.range[0] * pop)}\u2013${Math.round(r.range[1] * pop)}%`, bx + 190, y + rowH * 0.5, 46, PALETTE.ink, 'left');
   });
   // (B12) the citation docks above the caption band, attached to the plate
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 1000) / 500), plate.x + 40);
@@ -2951,10 +3066,24 @@ export function constitutionDocScene(g: SceneCtx): void {
   // CLAUSE: as each clause inks, his hand moves down the document and
   // lands ON that clause's number band — the walk the report asked for,
   // staged with the reach law the rig already owns.
+  // register the parchment as CONTENT — the layout engine's own law now
+  // guards it (UPGRADE-R5: the parchment was the one big plate never
+  // registered, so the draw-time nudge and the route guard were blind
+  // to it and a rerouted presenter could stand INSIDE the clauses)
+  registerText('constitution-doc', dx, dy, dw, dh);
   const actClY = dy + 118 + Math.min(actCl, Math.max(0, clauses.length - 1)) * rowH;
   deskPresenter(g, {
     x: W * 0.60, groundY: stageGroundY(H), rig: 2.6, // (C1) bottom-band law
     gesture: 'presentL',
+    // (UPGRADE-R5) flip: the document sits LEFT of the stance — the
+    // presenter must FACE it. The default (faces right) made reachRoute
+    // measure from the wrong shoulder, miss the reach window by 6px,
+    // and route a walk whose 75px standoff landed the body ON the
+    // parchment (drawn stance measured at ~0.23W, clauses behind his
+    // coat for the whole 45s hold). Facing left, the shoulder-to-clause
+    // distance is inside the arm envelope: he stands at 0.60W and the
+    // hand rides the active clause with the body clear of the plate.
+    flip: true,
     pointAt: { x: dx + 30, y: actClY, w: dw - 60, h: rowH, hand: 'point' },
   });
   // (U5) THE CLOSING FOLD. At the last clause the Counselor physically

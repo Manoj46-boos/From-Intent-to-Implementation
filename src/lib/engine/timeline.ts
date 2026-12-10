@@ -59,7 +59,7 @@ const BEAT_LEAD_IN = 80;
 // 700ms, the plate seats at ~460ms, ~1s of legible title) AND rides the
 // incoming chapter's first reveal (director.ts), so the map time is
 // transition, not absence.
-const CHAPTER_CARD_DUR = 1600;
+const CHAPTER_CARD_DUR = 2400; // (UPGRADE-R3) 1600ms left ~0.8s of full-alpha hold — the card read as a dark blink; 2400ms gives a 1.8s readable title
 const END_SCREEN_HOLD = 6800;
 
 /**
