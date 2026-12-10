@@ -143,7 +143,11 @@ async function mp3DurationMs(buf) {
 const W = Number(arg('w', 1920)); const H = Number(arg('h', 1080));
 const FPS = Number(arg('fps', 30));
 const manifest = await buildManifest();
-const tl = buildTimeline(manifest, FPS);
+// (FIX-T) the cut's manifest and the cut's chapter list must build the
+// timeline TOGETHER — the old call let buildTimeline hard-wire SCRIPT,
+// so the default 10-minute cut rendered a mismatched timeline (chapters
+// 4-7 at ~460ms each, the audit close crushed to ~11s, 38/63 beats mute).
+const tl = buildTimeline(manifest, FPS, arg('cut') === 'full' ? SCRIPT : FIRST_UPLOAD_CUT);
 // (U1) --probe prints the cut's duration + frame count and exits — the
 // 10-minute envelope check without rendering a frame.
 if (flag('probe')) {

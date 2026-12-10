@@ -124,9 +124,19 @@ export function drawCaptions(
         rowCount += 1;
         if (rowCount > 2) {
           // rewind to the last clause break INSIDE the current segment
-          // (never the word that caused the overflow; keep ≥ 2 words)
+          // (never the word that caused the overflow; keep ≥ 2 words).
+          // (M-5) THE BUFFER'S OWN LAST WORD COUNTS. The old scan started
+          // at cur.length - 2 — it could never cut at the buffer's last
+          // word, so a buffer ending on a natural boundary (the em-dash
+          // in "…one hundred million dollars —") was skipped and the
+          // rewind landed on an EARLIER comma: the next pill opened
+          // mid-clause ("million dollars — the largest private fortune…"
+          // opened the cold open's second segment). Starting the scan at
+          // the buffer's last word lands the cut where the sentence
+          // breathes; the overflow word still leads the next segment
+          // (FIX-K1's verbatim law is untouched).
           let cut = -1;
-          for (let b = cur.length - 2; b >= 1; b--) {
+          for (let b = cur.length - 1; b >= 1; b--) {
             if (isBreak(cur[b].w)) { cut = b + 1; break; }
           }
           if (cut > 0) {
@@ -134,13 +144,19 @@ export function drawCaptions(
             // `continue` skipped cur.push(w), so the word that triggered
             // the segment break was never pushed into any segment — the
             // karaoke pill silently dropped it ("a change heart" printed
-            // for "a change of heart"). The word now LEADS the next
-            // segment, keeping both the clause-boundary opening and the
-            // verbatim VO text.
+            // for "a change of heart").
+            // (M-5) AND IT MUST SURVIVE IN SENTENCE ORDER. The old carry
+            // `[w, ...rest]` PREPENDED the overflow word to the carried
+            // words — but `w` is the NEXT word of the sentence while
+            // `rest` holds the words BEFORE it, so every rewind scrambled
+            // the pill's reading order (the cold open's second segment
+            // literally read "leaving the Commodore had died roughly one
+            // hundred"). The carry is `[...rest, w]`: the buffered words
+            // in order, then the overflow word — verbatim AND in order.
             const rest = cur.slice(cut);
             cur = cur.slice(0, cut);
             flush();
-            cur = [w, ...rest];
+            cur = [...rest, w];
             curW = cur.reduce((s, x) => s + ctx.measureText(x.w).width + spaceW, 0);
             rowCount = 1 + Math.floor(curW / maxW);
             continue;
@@ -160,7 +176,12 @@ export function drawCaptions(
   const pillW = Math.min(maxW, Math.max(...rows.map((r) => r.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (r.length - 1)))) + 64;
   const pillH = rowH * rows.length + 30;
   const cx = W / 2;
-  const baseY = H - pillH - 36; // (E5) pinned to the foot, under the stage ground
+  // (M-1) THE PILL KEEPS THE RAIL'S AIR. The pill pinned 36px off the
+  // foot — its glass foot and the progress rail (y = H-26) sat ~10px
+  // apart at 480p, two furniture layers fused into one band. 50px of
+  // foot air gives the two layers a real seam while the pill stays in
+  // the caption zone.
+  const baseY = H - pillH - 50; // (E5) pinned to the foot, under the stage ground
   const py = baseY + (1 - easeOutCubic(enter)) * 14;
   const px = cx - pillW / 2;
   ctx.save();

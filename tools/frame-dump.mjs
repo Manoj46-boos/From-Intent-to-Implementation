@@ -149,6 +149,12 @@ if (flag('thumb')) {
   // pill, NO chrome (no watermark, no progress rail, no captions).
   // Variant N picks the beat + the numeral + the kicker from a fixed
   // candidate table; the frame time sits where the numeral has landed.
+  // (UPGRADE-R10 / F-3) THE THUMB RIGS CARRY THE CREST MARK. The
+  // hat-band silhouette hook is gated to scale <= 2.0 in the rig — a
+  // rig no scene stages — so the thumbnail candidates rendered a
+  // generic suited figure. The flag turns the mark ON for this render
+  // only (the film's staged rigs are untouched).
+  globalThis.__ESTATE_THUMB__ = true;
   const { registerFont: rf2 } = await import('canvas');
   const variants = [
     { scene: 'statCards', nth: 0, frac: 0.62, kicker: 'THE WEALTH BURNS' },

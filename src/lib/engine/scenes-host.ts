@@ -1027,12 +1027,16 @@ export function endScreenScene(g: SceneCtx): void {
     registerText(`watch-next-${i}`, px, py, wnW, wnH);
   });
 
-  // (E2) the subscribe row — the conversion ask, in hardware gold
+  // (E2) the subscribe row — the conversion ask, in hardware gold.
+  // (S-17) NO SCHEDULE CLAIM BAKED INTO PIXELS. The old row hard-coded
+  // "NEW FILMS EVERY TUESDAY" — a delivery promise the channel must
+  // keep forever or re-render the film for. The row now carries an
+  // evergreen series line: the ask survives any schedule.
   const subP = clamp01((t - 700) / 500);
   ctx.save();
   ctx.globalAlpha = subP;
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
-  const label = 'SUBSCRIBE \u00b7 NEW FILMS EVERY TUESDAY';
+  const label = 'SUBSCRIBE \u00b7 THE SERIES CONTINUES';
   const lw = ctx.measureText(label).width;
   const bw = lw + 150;
   const bx = W / 2 - bw / 2;

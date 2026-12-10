@@ -495,7 +495,12 @@ export function chip(
     : tone === 'fail' ? PALETTE.fail
     : tone === 'steel' ? PALETTE.steel
     : PALETTE.ivory;
-  setFont(ctx, FONT_UI, allowSmall ? size : Math.max(size, LABEL_FLOOR), 700);
+  // (FIX-C) allowSmall MUST bypass setFont's own label floor, not only
+  // chip's own Math.max. The old flag was defeated by setFont's isUi
+  // 32px clamp: every lane-budgeted chip measured at its fitted size and
+  // then DREW 20-40% wider (the wealthRiver APAC chip ran 85px past the
+  // frame edge for the beat's whole 40s hold). raw:true when allowSmall.
+  setFont(ctx, FONT_UI, allowSmall ? size : Math.max(size, LABEL_FLOOR), 700, 'chip', { raw: allowSmall });
   const padX = size * 0.78;
   const w = ctx.measureText(text.toUpperCase()).width + padX * 2;
   const h = size * 1.9;

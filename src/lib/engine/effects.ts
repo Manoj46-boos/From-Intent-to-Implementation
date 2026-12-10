@@ -114,7 +114,52 @@ function buildGrainTile(): HTMLCanvasElement | OffscreenCanvas {
  * drawGrain — the film's final texture: a 144px film-grain tile, tiled
  * with a slow 6-frame jitter so the grain LIVES. Warm-tinted by the
  * overlay composite; alpha is small (0.5 → effective ~5%).
+ *
+ * (M-2) THE GRAIN IS LUMINANCE-GATED. Overlay grain is value-neutral on
+ * mid tones (the lit walls — where it reads as film texture) but on the
+ * DARKEST zones (the desk's front face, already #110C16; the caption
+ * band) it only muddies — visible grain noise at YouTube bitrates
+ * exactly where the caption pill and the watermark live. A 1/20-scale
+ * luminance sample of the frame (≈3.5k pixels, ~0.2ms) gates the tile
+ * fill per tile: tiles over near-black bases are skipped, the walls
+ * keep their texture, the foot band keeps its clean glass.
  */
+const LUM_SAMPLE_W = 96;
+let lumCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+function luminanceGrid(src: HTMLCanvasElement | OffscreenCanvas, W: number, H: number): Float32Array | null {
+  if (!lumCanvas) {
+    lumCanvas = typeof document !== 'undefined'
+      ? document.createElement('canvas')
+      : (globalThis as any).OffscreenCanvas
+        ? new (globalThis as any).OffscreenCanvas(LUM_SAMPLE_W, LUM_SAMPLE_W)
+        : null;
+    if (lumCanvas) {
+      lumCanvas.width = LUM_SAMPLE_W;
+      lumCanvas.height = LUM_SAMPLE_W;
+    }
+  }
+  if (!lumCanvas) return null;
+  const g = (lumCanvas as any).getContext('2d')!;
+  g.clearRect(0, 0, LUM_SAMPLE_W, LUM_SAMPLE_W);
+  g.drawImage(src as unknown as CanvasImageSource, 0, 0, W, H, 0, 0, LUM_SAMPLE_W, LUM_SAMPLE_W);
+  let data: Uint8ClampedArray;
+  try {
+    data = g.getImageData(0, 0, LUM_SAMPLE_W, LUM_SAMPLE_W).data;
+  } catch {
+    return null;
+  }
+  const out = new Float32Array(LUM_SAMPLE_W * LUM_SAMPLE_W);
+  for (let i = 0, p = 0; p < out.length; i += 4, p++) {
+    out[p] = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+  }
+  return out;
+}
+
+// tiles whose sampled base sits under this luminance get no grain — the
+// desk front (#110C16 ≈ 0.06) and the caption glass die here; the navy
+// walls (≈0.09-0.12) and everything lit survive
+const GRAIN_DARK_FLOOR = 0.078;
+
 export function drawGrain(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -131,9 +176,25 @@ export function drawGrain(
   const jy = -Math.floor((t / 1000 * 18) % GRAIN_T);
   const pat = ctx.createPattern(tile as unknown as CanvasImageSource, 'repeat');
   if (pat) {
-    ctx.fillStyle = pat;
     ctx.translate(jx, jy);
-    ctx.fillRect(0, 0, W + GRAIN_T, H + GRAIN_T);
+    const lum = luminanceGrid(ctx.canvas, W, H);
+    if (lum) {
+      // the gated fill: one fillRect per tile whose base is lit enough
+      const txN = Math.ceil((W + GRAIN_T) / GRAIN_T);
+      const tyN = Math.ceil((H + GRAIN_T) / GRAIN_T);
+      for (let ty = 0; ty < tyN; ty++) {
+        for (let tx = 0; tx < txN; tx++) {
+          const px = tx * GRAIN_T + GRAIN_T / 2 + jx;
+          const py = ty * GRAIN_T + GRAIN_T / 2 + jy;
+          const su = Math.min(LUM_SAMPLE_W - 1, Math.max(0, Math.floor((px / W) * LUM_SAMPLE_W)));
+          const sv = Math.min(LUM_SAMPLE_W - 1, Math.max(0, Math.floor((py / H) * LUM_SAMPLE_W)));
+          if (lum[sv * LUM_SAMPLE_W + su] < GRAIN_DARK_FLOOR) continue;
+          ctx.fillRect(tx * GRAIN_T, ty * GRAIN_T, GRAIN_T, GRAIN_T);
+        }
+      }
+    } else {
+      ctx.fillRect(0, 0, W + GRAIN_T, H + GRAIN_T);
+    }
   }
   ctx.restore();
 }

@@ -54,6 +54,22 @@ tools/frame-dump.mjs   the offline evidence harness
 public/fonts/          Cormorant Garamond + Manrope (SIL OFL — license files in repo)
 ```
 
+## The Kaggle delivery runbook (free tools, one cell per line)
+
+The full render path is browser-free and runs on a free Kaggle CPU session; the same order works in any Linux shell.
+
+```bash
+# Kaggle CPU, one cell per line:
+!pip install huggingface_hub
+!npm i canvas @andresaya/edge-tts typescript
+!EDGE_TTS=1 node tools/kaggle-render.mjs                 # debut cut, ~9.7 min (the default)
+!EDGE_TTS=1 node tools/kaggle-render.mjs --cut full      # 26.4-min follow-up film
+!node tools/kaggle-render.mjs --finalize                 # loudnorm I=-14 TP=-1.5 LRA=11
+!HF_TOKEN=hf_xxx node tools/kaggle-render.mjs --hf-upload
+```
+
+Notes: keep `--finalize` and `--hf-upload` on the SAME MP4 path (the tool re-encodes then uploads); the deck quarantines the node-canvas context bug with one fresh canvas per frame and awaits pipe drain, so memory stays flat on the 47k-frame full render. The debut cut (`FIRST_UPLOAD_CUT`) is the first upload; the full ledger ships as the follow-up once the channel has a retention baseline.
+
 ## Fonts
 
 Cormorant Garamond and Manrope are bundled under the SIL Open Font License; the license files ship alongside the TTFs. Everything else — figures, score, effects — is original code in this repo.

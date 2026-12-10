@@ -424,13 +424,35 @@ function drawHand(
   // the palm's length rides the mitt (anatomically ~1.2× its width)
   const palmLen = mw * (smallRig ? 1.02 : 1.22);
   const far = !near;
-  const palmTop = far ? spec.farHand : spec.gild.top;
-  const palmBot = far ? hexMix(spec.farHand, '#0E1830', 0.5) : spec.gild.bot;
-  const edge = far ? rgba(spec.gild.rim, 0.28) : rgba('#7A5D1E', 0.85);
+  // (FIX-F) THE FAR HAND KEEPS ITS OWN METAL. The old far hand drew in a
+  // flat navy-family tone (#31456B class) — on the coat and the wall it
+  // sat at ~1.3:1 and vanished at playback size, so staged figures read
+  // ONE-ARMED across the film's holds. The far hand is now the variant's
+  // own gild two value steps down (bronze shadow of the near metal) plus
+  // a stronger silhouette rim: the same limb in shade, never a second
+  // material, and never invisible.
+  const palmTop = far ? hexMix(spec.gild.top, '#0E1830', 0.42) : spec.gild.top;
+  const palmBot = far ? hexMix(spec.gild.top, '#060B14', 0.62) : spec.gild.bot;
+  const edge = far ? rgba(spec.gild.rim, 0.40) : rgba('#7A5D1E', 0.85);
   const inkEdge = far ? rgba('#060B14', 0.85) : rgba('#141F36', 0.9);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angleDeg * D2R);
+  // (F-4) THE FOLDED HAND KEEPS ITS OWN EDGE. In the counsel pose both
+  // hands fold at chest height directly over the lapel V — the dark
+  // near-hand ink edge (#141F36 @0.9) over the dark coat read as ONE
+  // merged mass at data rigs, and the figure could look handless from
+  // the front even with both hands drawn. The near palm now carries a
+  // faint parchment rim UNDER its ink edge (the same hairline the far
+  // hand's finger creases use): on the coat it separates the hand from
+  // the lapel; on documents it reads as paper light and stays quiet.
+  if (!far) {
+    ctx.strokeStyle = rgba('#F2EBDB', 0.42);
+    ctx.lineWidth = Math.max(2.0, mw * 0.26);
+    ctx.beginPath();
+    ctx.ellipse(mw * 0.06, mw * 0.10, mw * 1.28, palmLen * 1.16, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   // the ink under-shadow — tight, hugging the new mitt
   ctx.fillStyle = rgba(PALETTE.shadow, 0.4);
   ctx.beginPath();
@@ -572,8 +594,10 @@ function drawHand(
     }
   }
   // the far hand's faint rim — enough to read the form in the dark
+  // (FIX-F) raised 0.22 → 0.36 with the new palm tone: the silhouette
+  // survives 480p bitrate.
   if (far) {
-    ctx.strokeStyle = rgba(spec.gild.rim, 0.22);
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.36);
     ctx.lineWidth = Math.max(1, mw * 0.14);
     ctx.beginPath();
     ctx.arc(0, -palmLen * 0.3, mw * 0.84, Math.PI * 1.05, Math.PI * 1.65);
@@ -752,21 +776,20 @@ function drawHead(
   ctx.stroke();
 
   // ── the silhouette hook (B10 / B5) — the brand mark that survives 320px
-  const hair = spec.face.hair;
-  const hairSway = opts.sway ?? 0;
   // (UPGRADE-R8 / FIX-F14) THE HAT-BAND MARK — the one-cost, always-on
   // silhouette law at thumbnail scale: a thin gold band across the hair
   // crest reads as the estate's signature at 120px, where the face's
   // hardware dies. Dormant at the film's staged rigs (≥ 2.6) by design —
   // it exists for small-rig contexts (thumbnails, miniatures).
-  if (scale <= 2.0) {
-    ctx.strokeStyle = rgba(spec.gild.rim, 0.55);
-    ctx.lineWidth = Math.max(1.2, ry * 0.09);
-    ctx.beginPath();
-    ctx.moveTo(-rx * 0.86, -ry * 0.52);
-    ctx.quadraticCurveTo(0, -ry * 0.78, rx * 0.86, -ry * 0.52);
-    ctx.stroke();
-  }
+  // (UPGRADE-R10 / F-3) THE MARK SURVIVES THUMBNAILS. The old gate was
+  // scale <= 2.0 — a rig no scene stages — so every thumbnail render got
+  // a generic suited figure with glasses. The gate now also answers the
+  // harness's thumbnail mode (__ESTATE_THUMB__, set by
+  // tools/frame-dump.mjs --thumb), and the band draws AFTER the hair
+  // mass (it used to sit under the hair fill, which painted over it —
+  // the mark was invisible even at the small rigs it was gated for).
+  const hair = spec.face.hair;
+  const hairSway = opts.sway ?? 0;
   if (hair === 'swept') {
     // (B5) the Principal's hair is no longer a swim cap: the crest
     // carries VOLUME above the skull line, a side part sweeps back off
@@ -876,6 +899,17 @@ function drawHead(
     ctx.quadraticCurveTo(rx * 0.02, -ry * 0.52, rx * 0.06, -ry * 0.96);
     ctx.closePath();
     ctx.fill();
+  }
+  // (UPGRADE-R10 / F-3) THE BAND RIDES THE HAIR, NOT UNDER IT — the
+  // silhouette mark draws after the hair mass so it is actually visible
+  // on every rig the gate admits.
+  if (scale <= 2.0 || (globalThis as any).__ESTATE_THUMB__ === true) {
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.6);
+    ctx.lineWidth = Math.max(1.6, ry * 0.1);
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.82, -ry * 0.5);
+    ctx.quadraticCurveTo(0, -ry * 0.82, rx * 0.82, -ry * 0.5);
+    ctx.stroke();
   }
 
   // ── the face (ink on ivory) ──

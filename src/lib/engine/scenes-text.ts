@@ -539,7 +539,14 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.restore();
   };
   questions.forEach((q, i) => {
-    const pop = mode === 'intro' && i > 0 ? 0 : narratedReveal(g, i, questions.length);
+    // (FIX-A) THE COMPLETED ARTIFACT NEVER UN-COMPLETES. The verdict beat
+    // is a NEW beat with its own sentence clock, so narratedReveal reset
+    // to 0 at the cut: the fully inked audit card from the walk beat
+    // flashed back to ghost rows (Q4/Q5 blanks under the red banner —
+    // on the film's most screenshot-able frame) and re-inked ~1.5s later.
+    // The verdict beat carries the artifact COMPLETED; only the intro
+    // and walk beats ink on the narration.
+    const pop = mode === 'intro' && i > 0 ? 0 : mode === 'verdict' ? 1 : narratedReveal(g, i, questions.length);
     if (pop <= 0) { ghostRow(py + 136 + i * rowH, i); return; }
     const isActive = mode !== 'intro' && i === actQ;
     // (U4-2/H17) the active question re-lays out at +4% around its own
@@ -636,7 +643,7 @@ export function auditCardScene(g: SceneCtx): void {
   if (mode !== 'intro' && questions.length > 0) {
     let inked = 0;
     for (let i = 0; i < questions.length; i++) {
-      if (narratedReveal(g, i, questions.length) > 0.95) inked++;
+      if (mode === 'verdict' || narratedReveal(g, i, questions.length) > 0.95) inked++;
     }
     if (inked === questions.length) {
       const completeP = clamp01((t - 400) / 600);
@@ -703,7 +710,24 @@ export function auditCardScene(g: SceneCtx): void {
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1) above the caption band
-    const standX = W * 0.885; // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W, clear of the card
+    // (FIX-A2) THE SAVE-BEAT STANCE WALKS INTO ARM'S REACH — the H16/A8
+    // pattern stampCard already uses. The fixed 0.885W column sits ~270px
+    // from the verdict banner's right edge; the reach clamp answered with
+    // a full-extension pole arm on the film's closing beat. On the save
+    // beat the stance closes to 250px off the banner's measured edge
+    // (clamped inside the frame and clear of the card's right edge).
+    let standX = W * 0.885;
+    if (mode === 'verdict') {
+      // (FIX-A2 v2 — MEASURED) the stance closes to the ARTIFACT, not to
+      // the banner. The banner's mid sits ~350px below the shoulder —
+      // past the arm's ~307px envelope from the stage ground at ANY
+      // stance (the shipped v2 stance still clamped the palm ~50px short
+      // of the banner, which the panel caught). The save gesture
+      // presents the COMPLETED ARTIFACT itself: the palm lands ON the
+      // card's right edge with a bent elbow — the artifact is the save
+      // object; the red banner speaks beneath it.
+      standX = clamp(px + cardW + 250, W * 0.62, W * 0.885);
+    }
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -720,7 +744,7 @@ export function auditCardScene(g: SceneCtx): void {
     // how many questions have popped — the count glyph tracks the VO
     let popped = 0;
     for (let i = 0; i < questions.length; i++) {
-      if (narratedReveal(g, i, questions.length) > 0.4) popped++;
+      if (mode === 'verdict' || narratedReveal(g, i, questions.length) > 0.4) popped++;
     }
     const counting = mode !== 'intro' && popped > 0;
     const saveBeat = verdict && t > 1900;
@@ -732,12 +756,15 @@ export function auditCardScene(g: SceneCtx): void {
       const settle = (1 - easeOutExpo(clamp01(t / 500))) * 30;
       contact = { x: px + cardW + 38, y: py + cardH * 0.5 + settle, hand: 'palm', bend: -1 };
     } else if (saveBeat) {
-      // hands the artifact toward camera — the palm opens ON the verdict
-      // banner's right end: the palm center sits one hand-width past the
-      // banner's edge so the fingertips touch it (B13)
-      setFont(ctx, FONT_UI, 40, 800);
-      const bw2 = ctx.measureText('FAILED 2 OR MORE? THAT\u2019S A GOVERNANCE PROBLEM.').width + 96;
-      pointAt = { x: cx + bw2 / 2 + 24, y: H * 0.71 - 31, w: 14, h: 62, hand: 'palm' };
+      // (FIX-A2 v4 — MEASURED) THE PALM LANDS ON THE ARTIFACT. The
+      // pointAt path parks the palm outside the contact pad (the
+      // panel's two rounds caught the hand floating 45-120px short of
+      // every target: banner mid, then card edge). The save gesture
+      // uses the CONTACT path — the same API as the bar grabs and the
+      // desk rests, where the palm visibly wraps the object: the palm
+      // seats ON the completed card's right edge, elbow bent, handing
+      // the finished audit to the viewer. The banner speaks beneath.
+      contact = { x: px + cardW + 6, y: py + cardH * 0.40, hand: 'palm', bend: -1 };
     } else if (counting) {
       // (P3.2 / audit B10) the count rides a strip just OUTSIDE the
       // card's right edge — the fingertips touch the margin beside the

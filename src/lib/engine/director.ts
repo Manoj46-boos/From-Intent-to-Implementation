@@ -81,20 +81,48 @@ function computeGroups(tl: Timeline): Group[] {
   // median lands in the 9-15s band the contract promises.
   const GROUP_MAX = 15000;
   const GROUP_MIN = 6000;
+  // (UPGRADE-R6) THE STATEMENT CAP. The 15s contract exempted the
+  // statement register in practice: statement holds of 10-15s passed
+  // the cap untouched and read as the film's flattest stretches (one
+  // layout, only cadence pulses). Statement-family groups now cap at
+  // 9s — inside the 8-12s envelope the premium explainer benchmarks
+  // hold — so even a one-layout statement recomposes at least twice a
+  // minute. The cap changes the GROUP clock only; durations, captions
+  // and narration are untouched.
+  const STATEMENT_MAX = 9000;
+  const isStatementType = (t: string): boolean =>
+    ['bigText', 'quoteCard', 'stampCard', 'purposeSentence'].includes(t);
   const groups: Group[] = [];
   tl.beats.forEach((b, i) => {
     const key = String(b.beat.scene.sceneKey ?? `${b.chapter}-${b.beatIndex}`);
     const beatDur = b.endMs - b.startMs;
-    // (UPGRADE-R2) a long beat splits at its own sentence boundaries —
-    // the camera seams ride the VO's clause cuts, never mid-sentence
-    if (beatDur > GROUP_MAX) {
+    const cap = isStatementType(String(b.beat.scene.type)) ? STATEMENT_MAX : GROUP_MAX;
+    // (UPGRADE-R6) a long beat splits at its own sentence boundaries —
+    // the camera seams ride the VO's clause cuts, never mid-sentence.
+    // The statement family packs to its own cap: statement sentences run
+    // ~4s apart, so the data register's 6s split floor would never fire
+    // inside a 9s cap — statement beats split at the first clause past
+    // 75% of the cap (≈7s), each segment keeping a 4s floor on both
+    // sides. One-layout statements now recompose well inside the 8-12s
+    // premium envelope instead of holding 10-26s.
+    if (beatDur > cap) {
       const bounds: number[] = [b.startMs];
       let lastCut = b.startMs;
-      for (const s of b.sentences) {
-        const cut = s.startMs;
-        if (cut - lastCut >= GROUP_MIN && b.endMs - cut >= GROUP_MIN) {
-          bounds.push(cut);
-          lastCut = cut;
+      if (isStatementType(String(b.beat.scene.type))) {
+        for (const s of b.sentences) {
+          const cut = s.startMs;
+          if (cut - lastCut >= STATEMENT_MAX * 0.75 && b.endMs - cut >= 4000) {
+            bounds.push(cut);
+            lastCut = cut;
+          }
+        }
+      } else {
+        for (const s of b.sentences) {
+          const cut = s.startMs;
+          if (cut - lastCut >= GROUP_MIN && b.endMs - cut >= GROUP_MIN) {
+            bounds.push(cut);
+            lastCut = cut;
+          }
         }
       }
       bounds.push(b.endMs);
@@ -111,7 +139,8 @@ function computeGroups(tl: Timeline): Group[] {
     const last = groups[groups.length - 1];
     if (last && last.sceneKey === key) {
       const sentenceCut = b.startMs; // the beat's first sentence boundary
-      if (b.endMs - last.startMs > GROUP_MAX && sentenceCut - last.startMs >= GROUP_MIN) {
+      const cap2 = Math.max(cap, isStatementType(String(b.beat.scene.type)) ? STATEMENT_MAX : GROUP_MAX);
+      if (b.endMs - last.startMs > cap2 && sentenceCut - last.startMs >= GROUP_MIN) {
         groups.push({
           startMs: sentenceCut,
           endMs: b.endMs,
@@ -132,6 +161,20 @@ function computeGroups(tl: Timeline): Group[] {
     }
   });
   return groups;
+}
+
+/** (UPGRADE-R6 verification) group-length stats for the pacing audit —
+ *  median / p90 / max shot length, the numbers the pacing contract
+ *  promises. Pure; used by the offline harness. */
+export function groupLengthStats(tl: Timeline): { count: number; medianMs: number; p90Ms: number; maxMs: number } {
+  const lens = computeGroups(tl).map((g) => g.endMs - g.startMs).sort((a, b) => a - b);
+  const at = (q: number): number => (lens.length ? lens[Math.min(lens.length - 1, Math.floor(q * lens.length))] : 0);
+  return {
+    count: lens.length,
+    medianMs: at(0.5),
+    p90Ms: at(0.9),
+    maxMs: lens.length ? lens[lens.length - 1] : 0,
+  };
 }
 
 let groupCache: { tl: Timeline; groups: Group[] } | null = null;
@@ -313,11 +356,17 @@ export function drawFrame(
     if (bt >= sLocal - 60 && bt <= sLocal + s.audioDurMs + 220) speaking = true;
     for (const w of s.words) {
       const wt = sLocal + w.t;
-      if (wt >= bt - 2000 && wt <= bt + 400) {
+      // (F-5) THE MOUTH TRACKS THE WORD, NOT THE SENTENCE. The old
+      // window fed words up to 400ms IN THE FUTURE into the accent and
+      // viseme clocks — the mouth opened before the word and stayed
+      // open after it, visibly trailing every stressed word on the
+      // headless render. One-frame lookahead keeps the anticipation
+      // read without the trail.
+      if (wt >= bt - 2000 && wt <= bt + 80) {
         wordTimes.push(wt);
         wordTexts.push(w.w);
       }
-      if (wt > bt + 400) break;
+      if (wt > bt + 80) break;
     }
   }
   // the active sentence (film-wide)
@@ -457,10 +506,10 @@ export function drawFrame(
             chapterIdx: cardNow.chapter,
           };
           ctx.save();
-          ctx.globalAlpha = 0.42;              // (UPGRADE-R3) the preview ghost lifts: 0.28 left the card window reading as a near-black frame (measured mean 13.5% brightness), so the incoming scene shows through
+          ctx.globalAlpha = 0.72;              // (M-4) the preview ghost lifts to 0.72: the incoming scene now READS through the card window (the panel judged 0.60 still too dim against the veil), the near-black blink is gone
           nextDrawer(gp);
           ctx.restore();
-          ctx.fillStyle = rgba('#0A1424', 0.34); // (UPGRADE-R3) the glass veil thins 0.5 → 0.34 — the plate owns the frame, the room stays visible
+          ctx.fillStyle = rgba('#0A1424', 0.15); // (M-4) the glass veil thins 0.26 → 0.15 — the plate owns the frame, the room stays legible
           ctx.fillRect(0, 0, 1920, 1080);
           drew = true;
         }
@@ -514,7 +563,15 @@ export function drawFrame(
   // statement beats, where the room carries the performance. The caption
   // pill and the progress rail never dim (accessibility + orientation).
   const roomFamily = getChapterFamily();
-  const chromeK = familyOf(sceneType) === 'data' ? 0.34 : 1;
+  // (M-1) THE HOST REGISTER ANSWERS THE CHROME BUDGET. The data register
+  // recedes its chrome to 0.34 (the good law) — but the host register
+  // kept all five furniture layers at FULL strength in the bottom 20%:
+  // rail, seal wordmark, progress rail, caption pill and its gold cap,
+  // 10px apart at 480p. The host register now recedes one step (0.62)
+  // — the room carries the performance, the furniture steps back — and
+  // the caption pill itself gains real air over the progress rail
+  // (textfx pins the pill 50px off the foot).
+  const chromeK = familyOf(sceneType) === 'data' ? 0.34 : familyOf(sceneType) === 'host' ? 0.45 : 1;
   if (roomFamily && !['endScreen'].includes(sceneType)) {
     drawRoomRail(ctx, W, H, roomFamily, chromeK);
   }

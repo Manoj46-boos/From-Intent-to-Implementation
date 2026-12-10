@@ -86,14 +86,25 @@ export function breathAfter(sentence: string): number {
   return gap;
 }
 
-export function buildTimeline(manifest: AudioManifest, fps: number): Timeline {
+export function buildTimeline(
+  manifest: AudioManifest,
+  fps: number,
+  /** (FIX-T) the chapter list the timeline is built from. Defaults to the
+   *  full SCRIPT. A cut manifest (e.g. FIRST_UPLOAD_CUT) MUST be paired
+   *  with its own chapter list — the manifest's line ids (`ci-bi-si`) are
+   *  indices into THIS array. The old hard-wired SCRIPT iterated the full
+   *  9-chapter script while the 10-minute cut's manifest only carried 4
+   *  chapters, so chapters 4-7 collapsed to ~460ms flashes and the audit
+   *  close was crushed to ~11s with no voice. */
+  script: ChapterSpec[] = SCRIPT
+): Timeline {
   const beats: TimelineBeat[] = [];
   const chapterCards: Timeline['chapterCards'] = [];
   const captionLines: CaptionLine[] = [];
   const voIntervals: { start: number; end: number }[] = [];
 
   let now = 0;
-  SCRIPT.forEach((chapter: ChapterSpec, ci: number) => {
+  script.forEach((chapter: ChapterSpec, ci: number) => {
     if (ci > 0) {
       chapterCards.push({
         startMs: now,
@@ -161,7 +172,7 @@ export function buildTimeline(manifest: AudioManifest, fps: number): Timeline {
     });
   });
 
-  const chapters = SCRIPT.map((c, ci) => {
+  const chapters = script.map((c, ci) => {
     const first = beats.find((b) => b.chapter === ci)!;
     const chBeats = beats.filter((b) => b.chapter === ci);
     const last = chBeats[chBeats.length - 1];
