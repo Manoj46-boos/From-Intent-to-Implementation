@@ -116,9 +116,12 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     // walnut front (#150F1B) and ~1.05:1 on the navy wall — the whole
     // lower body melted into one amorphous mass at the data rigs
     // (verified frames 124s / 212s / 408s of the first-upload cut).
-    // #1D2B47 keeps the navy family and clears ~1.9:1 against both
-    // surfaces; the knee caps and leg rims lift with it below.
-    trousers: '#1D2B47',
+    // #24335A keeps the navy family and clears ~2.2:1 against the desk
+    // front and ~1.5:1 against the darkest wall band the data rigs stage
+    // (h51Lock's #13273F) — the panel's round-2 pass still read the
+    // #1D2B47 legs as one mass at 408s, so the family steps up one more
+    // value; the knee caps and leg rims lift with it below.
+    trousers: '#24335A',
   },
   skeptic: {
     // (B8) a full VALUE STEP below the Principal — the old skeptic coat
@@ -2229,8 +2232,8 @@ export function drawStickmanV3(
   // the calf 0.42 — at the data rigs (2.6-2.8) this is the difference
   // between two legs and a dark slab. The thigh tone steps with the
   // trousers; the calf a half step deeper.
-  const legThighTone = hexMix(spec.trousers, '#0A1424', 0.22);
-  const legCalfTone = hexMix(spec.trousers, '#0A1424', 0.38);
+  const legThighTone = hexMix(spec.trousers, '#0A1424', 0.10); // (UX-1b) the mix lightens — 0.22 pulled the lifted value back to ink
+  const legCalfTone = hexMix(spec.trousers, '#0A1424', 0.22); // (UX-1b) the calf keeps a half step deeper
   taperStroke(ctx, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.kx, nearLeg.ky, 11.6 * scale, 9.4 * scale, { ink: true, tone: legThighTone, rim: true, rimAlpha: 0.5 });
   taperStroke(ctx, nearLeg.kx, nearLeg.ky, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, tone: legCalfTone, rim: true, rimAlpha: 0.42 });
   // (B4) the near knee cap + (U11d) the normal bridge. (FIX-R2) the cap

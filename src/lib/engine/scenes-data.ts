@@ -496,7 +496,18 @@ export function portraitWallScene(g: SceneCtx): void {
     // to carry it instead of the type shrinking under the floor.
     ctx.save();
     ctx.globalAlpha = pop * dim;
-    const plW = fw * 0.92;
+    // (UX-15b / F3+U7 THE PLATE FIT LAW, v2) the first pass fit the TYPE
+    // with fitText but setFont's label floor clamped the draw back to
+    // 28px — the names still spilled (panel round 2: UNRESOLVED, margins
+    // ~5px). The law now follows the film's own M14 precedent: MEASURE
+    // the engraving at the 28px floor, WIDEN the plate into the
+    // inter-frame gap to carry it (up to fw*1.06), and only then fit the
+    // type (floor 22, drawn raw — the watch-next chip precedent). Names
+    // never spill; the type never sits under the 22px read floor.
+    const labelU15 = PORTRAIT_PLATES[i % PORTRAIT_PLATES.length];
+    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700, 'plate-probe', { raw: true });
+    const textW15 = ctx.measureText(labelU15).width + 0.5 * (labelU15.length - 1);
+    const plW = Math.min(fw * 1.06, Math.max(fw * 0.92, textW15 + 18));
     const plH = Math.max(22, fh * 0.115);
     const plY = fy + fh - plH - Math.max(6, fh * 0.035);
     ctx.fillStyle = rgba(PALETTE.gold, 0.9);
@@ -507,19 +518,12 @@ export function portraitWallScene(g: SceneCtx): void {
     roundRect(ctx, bx - plW / 2 + 1.5, plY + 1.5, plW - 3, plH - 3, 2);
     ctx.stroke();
     // the engraving — dark ink on brass, fitted
-    // (UX-15 / F3+U7 THE PLATE FIT LAW) the label drew at a fixed 28px
-    // with letter-spacing — at the compressed legacy salon's ~130px
-    // plates, 'CORNELIUS II', 'WILLIAM K.', 'REGINALD' and 'THE 120'
-    // spilled past the gold edges onto the frame border (panel: 6 of 7
-    // plates overflow). The engraving is now MEASURED into the plate's
-    // own width (fitText, floor 17px) — lineage names never spill.
-    const label = PORTRAIT_PLATES[i % PORTRAIT_PLATES.length];
-    const labelSize = fitText(ctx, label, plW - 14, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700, 17);
-    setFont(ctx, FONT_UI, labelSize, 700);
+    const labelSize = fitText(ctx, labelU15, plW - 14, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700, 22);
+    setFont(ctx, FONT_UI, labelSize, 700, 'plate-engraving', { raw: true });
     ctx.fillStyle = '#1B2438';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    drawSpaced(ctx, label, bx, plY + plH / 2 + 0.5, 0.5, 'center');
+    drawSpaced(ctx, labelU15, bx, plY + plH / 2 + 0.5, 0.5, 'center');
     ctx.restore();
     ctx.restore();
     fx += fw + W * 0.022;
@@ -1764,11 +1768,14 @@ export function failureBarsScene(g: SceneCtx): void {
   rows.forEach((r, i) => {
     // (UX-19 / U3c THE SOLVED-ROWS DIM) the chart finished its story
     // ~30s before the narration: one completed chart held 34s. The
-    // narration stepper now dims the rows the VO has moved past (one
-    // value step per activeRow) — the plate's mass distribution shifts
-    // with every onset, the hold recomposes itself.
+    // narration stepper now dims the rows the VO has moved past — the
+    // plate's mass distribution shifts with every onset, the hold
+    // recomposes itself. (panel round 2: the shared 0.82 step read as
+    // uniform at playback — the dim deepens to 0.72 HERE, one full
+    // visible value step, while the active row stays at full ink.)
+    const actF = activeRow(g, rows.length);
     ctx.save();
-    ctx.globalAlpha = rowDimA(g, i, rows.length);
+    ctx.globalAlpha = i === actF ? 1 : 0.72;
     barRow(ctx, bx, by + i * rowH * 1.18, bw, rowH, r.label, r.value, max, {
       tone: TONE(r.tone).main,
       entry: t,
@@ -2981,7 +2988,7 @@ export function h51LockScene(g: SceneCtx): void {
   // so no text-on-text, but it read crowded). The dock files ON the desk
   // at 0.718H — the film's citation law, one surface, real air under
   // the ring and its label.
-  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1500) / 500), W * 0.08, { onDesk: true });
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1500) / 500), W * 0.08, { onDesk: true, y: H * 0.748 }); // (UX-24 / F16b) the two-line dock's first line grazed the ring caption's glyph bottoms (~4px at 408s) — the dock steps deeper onto the desk front, 23px clear of the caption
   // ── the figure, the key, and the wrist (3.1): walks to the vault ring,
   // inserts a key (contact), turns the wrist on the lock line — and the
   // ring completes its arc only as the wrist turns. (A1) rig 2.8 on the

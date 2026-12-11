@@ -239,10 +239,14 @@ if (RUN_GUARD) {
   lines.push('', `OCCLUSION GUARD (U1): ${guardHits.length} frames with violations`,
     ...guardHits.slice(0, 30).map((h) => `  ${(h.t / 1000).toFixed(1)}s  ${h.v.join(', ')}`));
 }
+const bad = sparseStreaks.length > 0 || frozen.length > 0 || (RUN_GUARD && guardHits.length > 0) || (RUN_PACE && !paceOk);
+if (bad) {
+  lines.push('', 'QA GATE: FAILED — fix the findings above before upload.');
+} else {
+  lines.push('', 'QA GATE: PASSED');
+}
 fs.writeFileSync(path.join(OUT, 'qa-report.txt'), lines.join('\n') + '\n');
 console.log(lines.join('\n'));
-
-const bad = sparseStreaks.length > 0 || frozen.length > 0 || (RUN_GUARD && guardHits.length > 0) || (RUN_PACE && !paceOk);
 if (bad) {
   console.error('QA GATE: FAILED — fix the findings above before upload.');
   process.exitCode = 1;

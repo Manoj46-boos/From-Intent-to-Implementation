@@ -353,16 +353,14 @@ export function duoCounselScene(g: SceneCtx): void {
     poseB = POSES.shrug;
     secondVariant = 'heir';
   } else if (mode === 'leave') {
-    // (C1/U1) THE WALK-OUT STAYS INSIDE THE FRAME. The old target (W ×
-    // 1.12) put the walking figure's leg footprint — and the footwell
-    // blit's screen-space band — off the canvas, which is exactly where
-    // the node-canvas context died and the film's last 5 minutes froze.
-    // The exit target now clamps to a hand's width inside the right edge.
-    // (UX-22 / F25 THE EXIT LANDS THE POINT) the 4200ms exit crossed the
-    // right edge mid-stride — the emotional beat of Act VI ended with a
-    // cropped body edge. The walk slows half a second (4700ms) so the
-    // stride crosses the frame edge at a walk, not a rush.
-    const w = walkIn(W * 0.66, Math.min(W * 1.12, W * 1.02 + 80), t, 4700);
+    // (UX-22 / F25 THE EXIT LANDS THE POINT, v2 — panel round 3) the
+    // walk-out still crossed the right frame edge mid-stride — the
+    // emotional beat of Act VI ended with a cropped body edge. The exit
+    // now targets a VISIBLE STOP inside the frame: the heir walks the
+    // 4700ms pace to 0.88W — his own column, clear of the founder — and
+    // lands with the body's stop-squash on screen. The beat ends on the
+    // heir's face, not on a cropped shoe.
+    const w = walkIn(W * 0.66, W * 0.88, t, 4700);
     bWalk = w;
     secondVariant = 'heir';
   }
