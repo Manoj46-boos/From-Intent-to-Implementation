@@ -9,12 +9,12 @@ import { clamp, clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
-  chip, chipWidth, drawOnReveal,
+  chip, chipWidth, drawOnReveal, estateCard,
 } from './theme';
 import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing, microShake } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea, frameContext } from './composition';
-import { registerText, assertNoOverlap } from './collision';
+import { registerText, registerTextPair, assertNoOverlap } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
 import { setRevealFocus } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
@@ -209,6 +209,28 @@ export function quoteCardScene(g: SceneCtx): void {
     ctx.fillText(ln, px + 90, qTop + i * qSize * 1.18);
     ctx.restore();
   });
+  // (UX-21 / F19 THE QUOTE'S SECOND ACT) the plate held ONE composition
+  // for 18.3s — the panel measured zero internal change across 442/448/
+  // 454s (statement register may breathe, but a beat-boundary visible
+  // change belongs here too). On the hold's second act an ink underline
+  // draws under the quote's last line (the mast/rope emphasis), 700ms
+  // wipe, and the quote mark's gold lifts one step with it. Pure in t.
+  const act2 = clamp01((t - 6200) / 700);
+  if (act2 > 0 && qLines.length > 0) {
+    const lastLn = qLines[qLines.length - 1];
+    const uw = Math.min(ctx.measureText(lastLn).width, plateW - 220);
+    const uy = qTop + (qLines.length - 1) * qSize * 1.18 + qSize * 0.2;
+    ctx.save();
+    ctx.globalAlpha = act2;
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.75);
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px + 90, uy);
+    ctx.lineTo(px + 90 + uw * easeOutCubic(act2), uy);
+    ctx.stroke();
+    ctx.restore();
+  }
   // the attribution
   setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
@@ -281,6 +303,19 @@ export function stampCardScene(g: SceneCtx): void {
   paintBg(ctx, W, H, t, g.chapterTone);
   // (gate 8) the verdict hold breathes on the cadence clock
   cadencePulse(ctx, W, H, t, 31);
+  // (UX-6 THE SPARSE VERDICT) the old beat held 12.8s on one small red
+  // stamp floating in an empty dark room — the sparsest long hold in the
+  // film (brightness sample at beat start: 4-10% of frame mass). The
+  // verdict now lands ON THE DOCUMENT it retires: the estate's ivory
+  // plate seats under the stamp from the cut, the stamp slams onto the
+  // paper, and the sub-line moves INTO the plate as ink. The frame
+  // carries the film's document grammar even in its emptiest register.
+  const plateW6 = W * 0.46;
+  const plateH6 = H * 0.36;
+  const plateX6 = W * 0.5 - plateW6 / 2;
+  const plateY6 = H * 0.28;
+  estateCard(ctx, plateX6, plateY6, plateW6, plateH6, { tone: 'gold', shadow: 0.55 });
+  registerText('stamp-plate', plateX6, plateY6, plateW6, plateH6);
   const stampAt = 350;
   const age = t - stampAt;
   const inP = clamp01(t / 400);
@@ -293,12 +328,14 @@ export function stampCardScene(g: SceneCtx): void {
   drawRule(ctx, W / 2, H * 0.175, W * 0.16, 0.75);
   // (C2) the verdict's OWN sub-line is on the frame from t=0 — the
   // opening of the beat is never an empty navy plate with a caption
+  // (UX-6) the sub now reads as INK ON THE DOCUMENT
   if (sub) {
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
-    ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
+    ctx.fillStyle = rgba(PALETTE.ink, 0.9);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(sub, W / 2, H * 0.60);
+    registerTextPair('stamp-sub', rgba(PALETTE.ink, 0.9), PALETTE.panel);
   }
   // (FIX-F10) THE LEAD IS NEVER EMPTY. The stamp fired at 350ms but the
   // lead-in before it rendered a near-empty navy room (the sparsest
@@ -309,7 +346,7 @@ export function stampCardScene(g: SceneCtx): void {
   // anticipation read is the classic pre-beat, and the sparsest frame
   // carries the beat's own information.
   {
-    const ghostA = 0.15 * inP;
+    const ghostA = 0.32 * inP; // (UX-6) the ghost doubles so the lead-in actually reads on the plate
     if (ghostA > 0.01) {
       ctx.save();
       ctx.globalAlpha = ghostA;
@@ -369,7 +406,7 @@ export function stampCardScene(g: SceneCtx): void {
     ctx.restore();
     if (sub) {
       setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
-      ctx.fillStyle = rgba(PALETTE.ivorySoft, pop);
+      ctx.fillStyle = rgba(PALETTE.ink, 0.9 * pop); // (UX-6) ink on the document
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(sub, W / 2, H * 0.60);
@@ -469,6 +506,16 @@ export function auditCardScene(g: SceneCtx): void {
   const px = cx - cardW / 2;
   const py = cy - cardH / 2;
   const inP = clamp01(t / 500);
+  const verdict = mode === 'verdict';
+  // (UX-14 / F20 THE VERDICT LIVES INSIDE THE CARD) the red banner was a
+  // free strip at 0.71H — wider than the card (measured ~0.66W vs 0.56W)
+  // with its top crossing the card's bottom edge and its foot on the
+  // desk: the save artifact's containment broke at its final moment.
+  // Verdict mode now reserves the banner INSIDE the card's own bottom
+  // margin: the question rows compress one step (13px per row, invisible
+  // on fully-inked rows), the completion strip lifts into the freed
+  // band, and the banner spans at most cardW-64 — its right edge inside
+  // the card's right margin, its foot 16px above the card's bottom edge.
   // (gate 8) the audit walk breathes on the cadence clock — a 60s hold
   cadencePulse(ctx, W, H, t, 13);
   ctx.save();
@@ -507,8 +554,7 @@ export function auditCardScene(g: SceneCtx): void {
   // first second. (D1/D4) the hold-variety stepper: ONE question is the
   // active row (gold edge + lift) and the active index advances with the
   // sentences — a 62s hold now changes state every few seconds.
-  const rowH = (cardH - 152 - 74) / questions.length;
-  const verdict = mode === 'verdict';
+  const rowH = (cardH - 152 - 74 - (verdict ? 66 : 0)) / questions.length;
   const actQ = activeRow(g, questions.length);
   // (S48/U3 FIX) THE BLANK HALF IS GONE: rows that the VO has not reached
   // yet pre-draw as ghost rows — the card's geometry reads COMPLETE from
@@ -650,12 +696,14 @@ export function auditCardScene(g: SceneCtx): void {
       ctx.save();
       ctx.globalAlpha = completeP;
       // (C4) the completion strip — BELOW the question band, in its own
-      // reserved geometry (py + cardH − 52)
+      // reserved geometry (py + cardH − 52); verdict mode lifts it into
+      // the band the banner reservation freed (UX-14)
+      const stripY = py + cardH - (verdict ? 108 : 52);
       ctx.strokeStyle = rgba(PALETTE.gold, 0.8);
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(px + 40, py + cardH - 52);
-      ctx.lineTo(px + cardW - 40, py + cardH - 52);
+      ctx.moveTo(px + 40, stripY);
+      ctx.lineTo(px + cardW - 40, stripY);
       ctx.stroke();
       const completeText = 'AUDIT COMPLETE \u00b7 RUN IT AT THE NEXT FAMILY MEETING';
       // (FIX-K3) GOLD TEXT ON THE IVORY CARD IS THE B14 BUG CLASS: the
@@ -663,25 +711,29 @@ export function auditCardScene(g: SceneCtx): void {
       // chip printed as pale outline text on the film's screenshot frame.
       // inkText inverts to solid gold with navy ink (~7:1), and the seat
       // moves up 10px so the chip's full pill height stays on the card.
-      chip(ctx, px + cardW - 44 - chipWidth(ctx, completeText, 26), py + cardH - 62, completeText, { tone: 'gold', size: 26, solid: true, inkText: true });
+      chip(ctx, px + cardW - 44 - chipWidth(ctx, completeText, 26), stripY - 10, completeText, { tone: 'gold', size: 26, solid: true, inkText: true });
       ctx.restore();
           // (U2) THE LAW WIRED: the completion chip registers one layer
       // ABOVE the frame and the question band asserts itself — the K3
       // bug class (the chip printing onto Q5's line) fails the gate now.
-      registerText('audit-complete', px + cardW - 560, py + cardH - 52, 520, 44, 1);
+      registerText('audit-complete', px + cardW - 560, stripY - 10, 520, 44, 1);
       assertNoOverlap('audit-question-band', px + 92, py + 136, cardW - 140, questions.length * rowH, 0);
     }
   }
   // the verdict banner — INSIDE the safe band (B12): a solid fail strip
   // pinned above the caption zone, unmissable, unpaintable
+  // (UX-14 / F20) the banner now seats INSIDE the card: width capped at
+  // cardW − 64 (fitText), foot 16px above the card's bottom edge — the
+  // artifact's containment holds at its final moment.
   if (verdict) {
     const age = t - 200;
     const pop = clamp01(age / 500);
-    const bannerCy = H * 0.71;
-    const bannerH = 62;
+    const bannerH = 52;
+    const bannerCy = py + cardH - 16 - bannerH / 2;
     const text = 'FAILED 2 OR MORE? THAT\u2019S A GOVERNANCE PROBLEM.';
-    setFont(ctx, FONT_UI, 40, 800);
-    const bw = ctx.measureText(text).width + 96;
+    const textSize = fitText(ctx, text, cardW - 128, FONT_UI, 40, 800, 24);
+    setFont(ctx, FONT_UI, textSize, 800);
+    const bw = Math.min(ctx.measureText(text).width + 96, cardW - 64);
     ctx.save();
     ctx.globalAlpha = pop;
     ctx.fillStyle = rgba(PALETTE.fail, 0.96);
@@ -699,8 +751,9 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.letterSpacing = '0px';
     ctx.restore();
     registerText('audit-verdict', cx - bw / 2, bannerCy - bannerH / 2, bw, bannerH);
-    // geometry contract: banner bottom = 0.71H + 31 ≈ 798 — inside the
-    // safe band, and the guard sweep (B22) holds the line
+    // geometry contract: the banner's foot = py + cardH − 16 — INSIDE
+    // the card's bottom margin; its sides at ±(cardW−64)/2 from the
+    // card's center — INSIDE the right/left margins (UX-14)
   }
   goldMotes(ctx, W, H, t, 0.55);
   // ── the interaction motif (3.1): he APPROACHES the document carrying

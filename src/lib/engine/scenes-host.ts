@@ -226,17 +226,21 @@ export function hostScene(g: SceneCtx): void {
   // ── the type block — the right two-thirds ──
   const tx = W * 0.475;
   const tw = W * 0.44;
+  // (UX-6b / F4 THE HOST REGISTER NEVER OPENS ON A DARK ROOM) the block
+  // faded in from a 0.3 base alpha — the first ~1.5s of EVERY host beat
+  // was the dimmest stretch in the film (QA sweep flagged 40-46s /
+  // 56-72s; an opening that reads "nothing here yet" is a scroll cue).
+  // The block now cuts in at 0.55 and the kicker chip is PRE-SEATED with
+  // its own fast reveal, so the frame always carries a readable anchor.
+  const inP = 0.55 + 0.45 * clamp01((t - 150) / 700); // (C2) cut in WITH content
+  // (UX-6b) the pre-seated kicker chip — readable from frame 0
   ctx.save();
-  const inP = 0.3 + 0.7 * clamp01((t - 150) / 700); // (C2) cut in WITH content
+  ctx.globalAlpha = Math.max(inP, clamp01(t / 220));
+  chip(ctx, tx, H * 0.148, kicker, { tone: 'gold', size: 28 });
+  ctx.restore();
+  ctx.save();
   ctx.globalAlpha = inP;
   ctx.translate(0, (1 - easeOutExpo(clamp01((t - 150) / 700))) * 22);
-  // the kicker chip — (B21 FIX) lifted into its OWN band above the
-  // headline: the old seat (0.205H) put the chip's rounded foot ON the
-  // first line's Cormorant caps (cap top ≈ 0.245H, chip foot ≈ 0.254H —
-  // the 'ACT VII' chip overlapped the 'T'). The chip now caps at 0.148H
-  // and the headline owns everything below 0.24H — a full designed air
-  // band between the hardware and the type.
-  chip(ctx, tx, H * 0.148, kicker, { tone: 'gold', size: 28 });
   // the headline — engraved serif, last line gold
   const lines = headline.split('\n');
   let hSize = 96;
@@ -354,7 +358,11 @@ export function duoCounselScene(g: SceneCtx): void {
     // blit's screen-space band — off the canvas, which is exactly where
     // the node-canvas context died and the film's last 5 minutes froze.
     // The exit target now clamps to a hand's width inside the right edge.
-    const w = walkIn(W * 0.66, Math.min(W * 1.12, W * 1.02 + 80), t, 4200);
+    // (UX-22 / F25 THE EXIT LANDS THE POINT) the 4200ms exit crossed the
+    // right edge mid-stride — the emotional beat of Act VI ended with a
+    // cropped body edge. The walk slows half a second (4700ms) so the
+    // stride crosses the frame edge at a walk, not a rush.
+    const w = walkIn(W * 0.66, Math.min(W * 1.12, W * 1.02 + 80), t, 4700);
     bWalk = w;
     secondVariant = 'heir';
   }
@@ -896,8 +904,15 @@ export function commentPromptScene(g: SceneCtx): void {
   {
     const tailP = easeOutCubic(clamp01((t - 420) / 480));
     const tailHead = figureHeadRegistry.get('host');
-    const tx2 = tailHead ? tailHead.x - (tailHead.r + 20) : figX - 74;
-    const ty2 = tailHead ? tailHead.y + tailHead.r * 0.25 : ground - 234 * rig * 0.795;
+    // (UX-12 / F21 THE ARC NEVER DETACHES) the chevron anchored 20px off
+    // the head circle'sBounding radius + a 0.25r vertical offset — at rig
+    // 2.8 with the head's look-turn the anchor read as floating beside
+    // the cheek (panel: "the line detaches and floats mid-air", gap
+    // growing across 543-545s). The anchor pulls INTO the silhouette:
+    // 10px off the radius at cheek height, re-read every frame from the
+    // drawn-head registry, so the tail touches at every head pose.
+    const tx2 = tailHead ? tailHead.x - (tailHead.r + 10) : figX - 74;
+    const ty2 = tailHead ? tailHead.y + tailHead.r * 0.05 : ground - 234 * rig * 0.795;
     ctx.save();
     ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
     ctx.lineWidth = 2.6;
@@ -940,7 +955,14 @@ export function endScreenScene(g: SceneCtx): void {
   // (the old "pool" was a faint rectangular patch)
   glowPool(ctx, W / 2, H * 0.40, W * 0.34, PALETTE.key, 0.20);
   glowPool(ctx, W / 2, H * 0.42, W * 0.18, '#FFEFC9', 0.12);
-  const inP = clamp01(t / 700);
+  // (UX-13 / F22 THE END SCREEN NEVER OPENS BLANK) the conversion
+  // furniture faded up over 0.7-1.2s from a near-black seal — the first
+  // second of the session-start screen was the emptiest frame in the
+  // film (panel: kicker opaque but episode card faint, subscribe pill
+  // absent at +0.6s). Every layer now lands INSIDE the first second:
+  // the main plate cuts in at 0.5, the watch-next cards pop from 180ms,
+  // the subscribe row from 420ms — settled by ~0.9s.
+  const inP = 0.5 + 0.5 * clamp01(t / 450);
   ctx.save();
   ctx.globalAlpha = inP;
   const cy = H * 0.40;
@@ -975,7 +997,7 @@ export function endScreenScene(g: SceneCtx): void {
   const wnH = H * 0.155;
   const wnY = H * 0.635;
   wn.forEach((n, i) => {
-    const pop = clamp01((t - 400 - i * 180) / 500);
+    const pop = clamp01((t - 180 - i * 160) / 450);
     const cx = W * (i === 0 ? 0.385 : 0.615);
     const px = cx - wnW / 2;
     const py = wnY + (1 - easeOutExpo(pop)) * 20;
@@ -1032,7 +1054,7 @@ export function endScreenScene(g: SceneCtx): void {
   // "NEW FILMS EVERY TUESDAY" — a delivery promise the channel must
   // keep forever or re-render the film for. The row now carries an
   // evergreen series line: the ask survives any schedule.
-  const subP = clamp01((t - 700) / 500);
+  const subP = clamp01((t - 420) / 450);
   ctx.save();
   ctx.globalAlpha = subP;
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);

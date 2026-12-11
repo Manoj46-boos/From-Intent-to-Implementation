@@ -604,7 +604,14 @@ export function inkDissolve(
   dur = 420
 ): void {
   if (t < 0 || t > dur) return;
-  const a = (1 - easeOutCubic(clamp01(t / dur))) * 0.9;
+  // (UX-8 / F1 THE DE-STACK) the cold open read as a faint double image:
+  // the walk-in figure drew UNDER a veil that still sat at ~0.12-0.5
+  // alpha through the first second — the ink dissolve and the motion
+  // smear stacked into one muddy pass at 720p/480p bitrates (audit F1,
+  // measured: figure zone ~9% dimmer at frame 0). The veil's PEAK drops
+  // to 0.55 so the lift finishes before the eye parses the figure: one
+  // motion read, not two stacked ones.
+  const a = (1 - easeOutCubic(clamp01(t / dur))) * 0.55;
   ctx.save();
   ctx.fillStyle = rgba('#0C1830', a);
   ctx.fillRect(0, 0, W, H);

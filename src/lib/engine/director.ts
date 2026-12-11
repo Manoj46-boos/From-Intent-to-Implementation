@@ -8,11 +8,11 @@
  * the silk wipe. Statement beats get letterbox cinema bars.
  */
 
-import { clamp01, easeOutCubic, easeOutExpo, springTo, hash01, hashStr, lerp, drift } from './easing';
+import { clamp01, easeOutCubic, easeOutExpo, easeInOutSine, springTo, hash01, hashStr, lerp, drift } from './easing';
 import {
   PALETTE, rgba, setChapterFamily, chapterFamilyFor, setWashChapter,
   getChapterFamily, drawRoomRail, sealWatermark,
-  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, type RoomTone,
+  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, fitText, type RoomTone,
 } from './theme';
 import {
   camState, drawGrain, silkWipe, letterbox, lampBloom, lightSweep,
@@ -281,7 +281,18 @@ function cameraFor(
     const ox = -(fdx / flen) * 18 * fw;
     const oy = -(fdy / flen) * 12 * fw;
     const dxs = Math.sin((gt / 10000) * Math.PI * 2 + h * 9) * 7;
-    ctx.translate(960 + dxs + ox, 540 + oy);
+    // (UX-7 THE RECOMPOSITION PAN) the pacing contract's 15s splits
+    // re-enter with a punch, but every segment re-framed the SAME
+    // composition — the long data holds still read as one still frame
+    // with a caption clock. Each group now pans slowly ±34px toward its
+    // parity side (even groups left, odd groups right), easing over the
+    // segment's life: consecutive segments of one layout land on
+    // visibly different framings, so a 40s beat recomposes without
+    // touching a line of scene layout. 34px < the 96px bg bleed, so no
+    // edge is ever exposed.
+    const panDir = groupIdx % 2 === 0 ? -1 : 1;
+    const pan = panDir * 34 * easeInOutSine(clamp01(p * 1.25));
+    ctx.translate(960 + dxs + ox + pan, 540 + oy);
     ctx.scale(s, s);
     ctx.translate(-960, -540);
   }
@@ -616,31 +627,56 @@ export function drawFrame(
   // clear left column: the open loop now carries a visible object the
   // first-60-seconds viewer can hold onto (the 70%-lost-in-60s band is
   // defended by giving the promise a shape, not just a voice).
-  if (!cardNow && t >= 23000 && t < 26600) {
-    const promiseK = Math.min(clamp01((t - 23000) / 400), clamp01((26600 - t) / 500));
-    const GHOST_QS = [
-      'WHO DECIDES?',
-      'WHAT HAPPENS MONDAY?',
-      'WHO HAS REAL REPS?',
-      'ONE SHARED SENTENCE?',
-      'IS THE EXIT WRITTEN?',
-    ];
-    ctx.save();
-    ctx.translate(0, (1 - easeOutExpo(clamp01((t - 23000) / 500))) * 18);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    setFont(ctx, FONT_UI, 20, 800, 'promise-kicker', { raw: true });
-    ctx.fillStyle = rgba(PALETTE.gold, 0.5 * promiseK);
-    ctx.letterSpacing = '5px';
-    ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.062, H * 0.315);
-    ctx.letterSpacing = '0px';
-    GHOST_QS.forEach((q, qi) => {
-      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
-      ctx.fillStyle = rgba(PALETTE.ivory, 0.34 * promiseK * (1 - qi * 0.12));
-      ctx.fillText(q, W * 0.062, H * 0.375 + qi * 54);
-    });
-    drawRule(ctx, W * 0.062 + 130, H * 0.345, W * 0.12, 0.6 * promiseK);
-    ctx.restore();
+  // (UX-11 / F2 THE PROMISE RIDES THE NARRATION) the window was
+  // hard-coded film time (23000–26600ms); with measured Edge-TTS
+  // durations the sentence it is supposed to ride drifts ±5% and the
+  // promise landed mid-sentence or over the wrong line — stray UI
+  // instead of a promise. The window is now THE NARRATION LINE'S OWN
+  // BOUNDS: the caption line covering the old anchor (identified by its
+  // “reunion” tail, falling back to the line under the anchor ms) —
+  // wherever measured TTS places that sentence, the promise rides it.
+  if (!cardNow && t >= 20000 && t < 45000) {
+    const anchorMs = 24000;
+    let line = tl.captionLines.find((l) => l.start <= anchorMs && l.end > anchorMs)
+      ?? tl.captionLines.find((l) => l.words.some((w) => /reunion/i.test(w.w)) && l.end <= 45000);
+    if (line && !(line.start <= anchorMs && line.end > anchorMs)) {
+      // content match wins only when it also covers the anchor's beat
+      line = tl.captionLines.find((l) => l.start <= anchorMs && l.end > anchorMs) ?? line;
+    }
+    if (line) {
+      const wStart = line.start + 400;
+      const wEnd = line.end - 200;
+      if (t >= wStart && t < wEnd) {
+      const promiseK = Math.min(clamp01((t - wStart) / 400), clamp01((wEnd - t) / 500));
+      const GHOST_QS = [
+        'WHO DECIDES?',
+        'WHAT HAPPENS MONDAY?',
+        'WHO HAS REAL REPS?',
+        'ONE SHARED SENTENCE?',
+        'IS THE EXIT WRITTEN?',
+      ];
+      ctx.save();
+      ctx.translate(0, (1 - easeOutExpo(clamp01((t - wStart) / 500))) * 18);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      setFont(ctx, FONT_UI, 20, 800, 'promise-kicker', { raw: true });
+      ctx.fillStyle = rgba(PALETTE.gold, 0.5 * promiseK);
+      ctx.letterSpacing = '5px';
+      ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.062, H * 0.315);
+      ctx.letterSpacing = '0px';
+      GHOST_QS.forEach((q, qi) => {
+        // (UX-11) each question is WIDTH-FITTED to the clear left column
+        // so the line ends can never run behind the walking figure's
+        // torso (the panel measured line ends under the body at 24s).
+        const qSize = fitText(ctx, q, W * 0.185, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700, 20);
+        setFont(ctx, FONT_UI, qSize, 700);
+        ctx.fillStyle = rgba(PALETTE.ivory, 0.34 * promiseK * (1 - qi * 0.12));
+        ctx.fillText(q, W * 0.062, H * 0.375 + qi * 54);
+      });
+      drawRule(ctx, W * 0.062 + 130, H * 0.345, W * 0.12, 0.6 * promiseK);
+      ctx.restore();
+      }
+    }
   }
   // the watermark + the progress rail
   if (opts.watermark !== false) {
@@ -649,6 +685,15 @@ export function drawFrame(
   if (opts.progressBar !== false) {
     drawProgressBar(ctx, W, H, t, tl.durationMs, tl.chapters.map((c) => ({ startMs: c.startMs, index: c.index })));
   }
+  ctx.restore();
+  // (UX-23 CANVAS BALANCE LAW) drawFrame opened TWO states — the
+  // top-level screen-space save (before the base coat) and the design
+  // grid's save (1920×1080 scale) — but closed only ONE at the end. The
+  // top-level state leaked on EVERY frame: a monotonic single-canvas
+  // render accumulated transforms until the flatline the QA sweep caught
+  // (fresh-vs-accumulated diff 31 gray levels by 94s). The production
+  // path's fresh-canvas-per-frame quarantine hid it; the second restore
+  // closes it at the source.
   ctx.restore();
 }
 

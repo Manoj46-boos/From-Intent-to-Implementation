@@ -111,7 +111,14 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     pocket: rgba(PALETTE.goldDisplay, 0.9),
     build: 1,
     shoulderSlope: 1,
-    trousers: '#101A2C',
+    // (UX-1 LEG SEPARATION) the trousers lift two value steps above the
+    // desk front / wall band. The old #101A2C sat at ~1.15:1 on the
+    // walnut front (#150F1B) and ~1.05:1 on the navy wall — the whole
+    // lower body melted into one amorphous mass at the data rigs
+    // (verified frames 124s / 212s / 408s of the first-upload cut).
+    // #1D2B47 keeps the navy family and clears ~1.9:1 against both
+    // surfaces; the knee caps and leg rims lift with it below.
+    trousers: '#1D2B47',
   },
   skeptic: {
     // (B8) a full VALUE STEP below the Principal — the old skeptic coat
@@ -131,7 +138,7 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     build: 1.14,
     shoulderSlope: 0.45,
     tie: '#9DAFD0',
-    trousers: '#0D1522',
+    trousers: '#1A2438', // (UX-1) lifted off the desk front
   },
   heir: {
     coat: ['#2C3C5C', '#40567C', '#354868'],
@@ -146,7 +153,7 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     pocket: rgba('#D9C08A', 0.85),
     build: 1.05,
     shoulderSlope: 0.9,
-    trousers: '#1E2A42',
+    trousers: '#2A3852', // (UX-1) lifted off the desk front
   },
 };
 
@@ -295,7 +302,13 @@ function jointBridge(
   // around the joint: the bend now SWELLS like a knuckle (outer radius
   // full blend, inner radius 0.58) instead of faceting. Edge-on it
   // collapses to the limb width; bent it rounds — the anatomical read.
-  const r = ((w1 + w2) / 2) * 0.92;
+  // (UX-9 / F17b THE KNUCKLE CAP) the lens's outer radius ran at 0.92 of
+  // the segment blend — at sharp bends (the ring grip's 118-degree elbow)
+  // it swelled past the limb silhouette and read as a second elbow /
+  // mid-arm kink (audit F1, F17: "the elbow kinks mid-arm where the
+  // joint bridge swells"). 0.74 keeps the seam covered and the bend
+  // rounded while the bulge stays INSIDE the limb envelope.
+  const r = ((w1 + w2) / 2) * 0.74;
   const aA = Math.atan2(ay - jy, ax - jx);
   const aB = Math.atan2(by - jy, bx - jx);
   let dA = aB - aA;
@@ -304,7 +317,7 @@ function jointBridge(
   ctx.fillStyle = tone;
   ctx.beginPath();
   ctx.arc(jx, jy, r, aA, aB, dA < 0);
-  ctx.arc(jx, jy, r * 0.58, aB, aA, dA >= 0);
+  ctx.arc(jx, jy, r * 0.50, aB, aA, dA >= 0);
   ctx.closePath();
   ctx.fill();
 }
@@ -838,6 +851,20 @@ function drawHead(
     ctx.moveTo(-rx * 0.58, -ry * 0.5);
     ctx.quadraticCurveTo(-rx * 0.05, -ry * 0.92, rx * 0.5, -ry * 0.62);
     ctx.stroke();
+    // (UX-10 / U2 THE CREST RIM AT DATA RIGS — the report's optional
+    // next step) the hair silhouette dies to a dark cap at thumbnail
+    // scale and in 480p compressions of the data rigs. A 0.5-alpha rim
+    // traced along the crest's own top curve keeps the groomed read
+    // surviving every scale the film stages (rig >= 2.6) and the thumb.
+    if (scale >= 2.6 || (globalThis as any).__ESTATE_THUMB__ === true) {
+      ctx.strokeStyle = rgba(spec.gild.rim, 0.5);
+      ctx.lineWidth = Math.max(1.4, rx * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(-rx * 0.9, -ry * 0.18);
+      ctx.quadraticCurveTo(-rx * 0.96, -ry * 0.72, -rx * 0.3, -ry * 1.04);
+      ctx.quadraticCurveTo(rx * 0.5, -ry * 1.2, rx * 0.86, -ry * 0.5);
+      ctx.stroke();
+    }
     ctx.restore();
   } else if (hair === 'flat') {
     // the Skeptic: a flat block with a straight hairline and sideburns
@@ -2093,7 +2120,37 @@ export function drawStickmanV3(
     ctx.ellipse(plantX + 2 * scale, plantY + 1.5, 7 * scale, 2.2 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
     bbTouch(plantX - 8 * scale, plantY - 4, 8);
-    } // (FIX-R4) end of the hand-attached cane gate
+    } else if (!walk && attachK <= 0.5) {
+      // (UX-2 THE SIGNATURE NEVER LEAVES) the old FIX-R4 gate DELETED the
+      // cane whenever the far hand was out on a gesture — exactly the
+      // beats where the figure is on screen most (every data-point pose).
+      // The signature silhouette vanished from most of the film. Now the
+      // banker SETS THE CANE DOWN at his far side and gestures with both
+      // hands free: a standing planted shaft, gold head at hip height,
+      // its own contact shadow — the mark persists through every hold.
+      const plantY2 = groundY0;
+      const headY2 = pelvisY + 4 * scale;
+      taperStroke(ctx, plantX + 4 * scale, headY2, plantX, plantY2, 1.9 * scale, 2.4 * scale, { ink: true, rim: true, rimTone: spec.gild.rim, rimAlpha: 0.4 });
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+      ctx.lineWidth = Math.max(1.2, 1.6 * scale);
+      ctx.beginPath();
+      ctx.arc(plantX, plantY2 - 2.6 * scale, 2.6 * scale, Math.PI * 0.95, Math.PI * 2.05);
+      ctx.stroke();
+      ctx.fillStyle = spec.gild.top;
+      ctx.beginPath();
+      ctx.arc(plantX + 4 * scale, headY2 - 2.2 * scale, 3.1 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(spec.gild.rim, 0.8);
+      ctx.lineWidth = Math.max(1, 1.1 * scale);
+      ctx.beginPath();
+      ctx.arc(plantX + 4 * scale, headY2 - 2.2 * scale, 3.1 * scale, Math.PI * 1.05, Math.PI * 1.75);
+      ctx.stroke();
+      ctx.fillStyle = rgba('#01040A', 0.3);
+      ctx.beginPath();
+      ctx.ellipse(plantX + 2 * scale, plantY2 + 1.5, 7 * scale, 2.2 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      bbTouch(plantX - 8 * scale, plantY2 - 4, 8);
+    } // (UX-2) end of the planted-cane fallback
   } else if (variant === 'skeptic') {
     // THE LEDGER SATCHEL — strap over the far shoulder, the box at the
     // near hip: the man who audits for a living carries the ledger.
@@ -2167,13 +2224,22 @@ export function drawStickmanV3(
   // ── the near leg ───────────────────────────────────────────────────────
   // (FIX-R1) width parity with the far leg + the 0.36 leg rim — the old
   // full-length 0.62 gold edge read as PIPING down the whole leg.
-  taperStroke(ctx, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.kx, nearLeg.ky, 11.6 * scale, 9.4 * scale, { ink: true, rim: true, rimAlpha: 0.36 });
-  taperStroke(ctx, nearLeg.kx, nearLeg.ky, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, rimAlpha: 0.30 });
+  // (UX-1 LEG SEPARATION) the leg ink now carries a true tone so the
+  // rim reads against it: the near thigh keeps a 0.5 lamp-side rim and
+  // the calf 0.42 — at the data rigs (2.6-2.8) this is the difference
+  // between two legs and a dark slab. The thigh tone steps with the
+  // trousers; the calf a half step deeper.
+  const legThighTone = hexMix(spec.trousers, '#0A1424', 0.22);
+  const legCalfTone = hexMix(spec.trousers, '#0A1424', 0.38);
+  taperStroke(ctx, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.kx, nearLeg.ky, 11.6 * scale, 9.4 * scale, { ink: true, tone: legThighTone, rim: true, rimAlpha: 0.5 });
+  taperStroke(ctx, nearLeg.kx, nearLeg.ky, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, tone: legCalfTone, rim: true, rimAlpha: 0.42 });
   // (B4) the near knee cap + (U11d) the normal bridge. (FIX-R2) the cap
   // shrinks a step and its rim drops — the 8.0 disc with the gold arc
   // read as a sticker on the thigh; it now reads as a knee.
-  jointCap(ctx, nearLeg.kx, nearLeg.ky, 5.8 * scale, '#243454', rgba(spec.limbRim, 0.26));
-  jointBridge(ctx, nearLeg.kx, nearLeg.ky, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, '#243454');
+  // (UX-1) the knee cap tone lifts with the trousers so the joint reads
+  // as a joint, not a faint circle in a dark mass.
+  jointCap(ctx, nearLeg.kx, nearLeg.ky, 5.8 * scale, hexMix(spec.trousers, '#31456B', 0.45), rgba(spec.limbRim, 0.4));
+  jointBridge(ctx, nearLeg.kx, nearLeg.ky, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, hexMix(spec.trousers, '#31456B', 0.45));
   // (P2.2) the near foot takes the heel-first toe roll through its
   // 120ms landing window, then hands back to the pose's own toe
   drawShoe(ctx, nearLeg.ax, nearLeg.ay, scale, toeRollDeg ?? (o.flip ? pose.lToe : pose.rToe), o.flip ? -1 : 1);

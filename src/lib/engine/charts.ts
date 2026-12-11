@@ -482,7 +482,7 @@ export function barRow(
   // value now measures itself — with room right of the tip it sits after
   // the bar (as designed); without room it moves INSIDE the bar's head
   // in ivory ink, the standard bar-chart reversal, always fully inside.
-  setFont(ctx, FONT_UI, opts.big ? 44 : 34, 800);
+  setFont(ctx, FONT_UI, opts.big ? 44 : 40, 800); // (UX-19b / F15) the numeral rises a size class — the report: "the numbers are small against the ivory"
   ctx.textAlign = 'left';
   const vt = opts.valueText ?? `${Math.round(value)}${opts.suffix ?? ''}`;
   const shown = grow > 0.05 ? fmtCountUp(parseFloat(vt.replace(/[^0-9.]/g, '')) || 0, grow, { suffix: opts.suffix ?? '' }) : vt;

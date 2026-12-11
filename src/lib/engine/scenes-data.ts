@@ -507,8 +507,15 @@ export function portraitWallScene(g: SceneCtx): void {
     roundRect(ctx, bx - plW / 2 + 1.5, plY + 1.5, plW - 3, plH - 3, 2);
     ctx.stroke();
     // the engraving — dark ink on brass, fitted
+    // (UX-15 / F3+U7 THE PLATE FIT LAW) the label drew at a fixed 28px
+    // with letter-spacing — at the compressed legacy salon's ~130px
+    // plates, 'CORNELIUS II', 'WILLIAM K.', 'REGINALD' and 'THE 120'
+    // spilled past the gold edges onto the frame border (panel: 6 of 7
+    // plates overflow). The engraving is now MEASURED into the plate's
+    // own width (fitText, floor 17px) — lineage names never spill.
     const label = PORTRAIT_PLATES[i % PORTRAIT_PLATES.length];
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700);
+    const labelSize = fitText(ctx, label, plW - 14, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700, 17);
+    setFont(ctx, FONT_UI, labelSize, 700);
     ctx.fillStyle = '#1B2438';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -737,18 +744,26 @@ export function proverbRowScene(g: SceneCtx): void {
       const cxG = cardCx(i);
       ctx.save();
       ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = rgba(PALETTE.ink, 0.28);
+      // (UX-16 / F5 THE GHOST PROMISES CONTENT) the ghost slot drew as a
+      // 0.28 outline + 0.62 tag on navy — it read as an empty UI slot,
+      // not anticipation. The ghost lifts one full read: a pale plate
+      // fill, a 0.5 outline, an 0.85 language tag and a 0.30 hatch —
+      // the slot now reads as a card WAITING FOR ITS INK.
+      ctx.fillStyle = rgba(PALETTE.panel, 0.10);
+      roundRect(ctx, cxG - cw / 2, cy, cw, ch, 14);
+      ctx.fill();
+      ctx.strokeStyle = rgba(PALETTE.ink, 0.5);
       ctx.lineWidth = 1.2;
       roundRect(ctx, cxG - cw / 2, cy, cw, ch, 14);
       ctx.stroke();
       setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
-      ctx.fillStyle = rgba(PALETTE.goldDeep, 0.62);
+      ctx.fillStyle = rgba(PALETTE.goldDeep, 0.85);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.letterSpacing = '3px';
       ctx.fillText(pr.lang, cxG, cy + ch * 0.24);
       ctx.letterSpacing = '0px';
-      ctx.strokeStyle = rgba(PALETTE.gold, 0.18);
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.30);
       ctx.lineWidth = 6;
       for (let hy = cy + ch * 0.4; hy < cy + ch * 0.86; hy += 10) {
         ctx.beginPath(); ctx.moveTo(cxG - cw * 0.28, hy); ctx.lineTo(cxG - cw * 0.28 + (hy % 20 ? 22 : 34), hy); ctx.stroke();
@@ -806,8 +821,37 @@ export function proverbRowScene(g: SceneCtx): void {
       ctx.fillText(ln, cx, ly, cw - 60);
     });
     registerText(`proverb-${i}`, cx - cw / 2 + 20, cy2 + 20, cw - 40, ch - 40);
+    // (UX-23 CANVAS BALANCE LAW) the revealed-card branch opened TWO
+    // saves (the row-dim envelope + the settle scale) but closed ONE —
+    // every revealed card leaked a save, and the LIFO cascade unpaired
+    // drawFrame's camera/grid/top states for the rest of the render
+    // (fresh-vs-accumulated canvas diff measured at 31 gray levels by
+    // 94s). The second restore closes the row-dim envelope.
+    ctx.restore();
     ctx.restore();
   });
+}
+
+/**
+ * (UX-5 THE DEAD COUNT-UP) statCards passed its numerals as STRINGS
+ * ("70%", "90%", "2\u00d7", "1.5\u00d7", "1/3", "27%"...) into fmtCountUp, which
+ * early-returns any string target — the film's key statistics popped at
+ * full value with zero count-up on every card in the film (verified on
+ * the 106-118s clip: the 70%/90% appear complete). This helper parses
+ * the leading number, counts it up on the same eased clock, and keeps
+ * the prefix/suffix. Non-numeric strings ("1/3", "2/3") pass through.
+ */
+function countUpBig(big: string, p: number): string {
+  const m = big.match(/^(\D*?)(\d+(?:\.\d+)?)(.*)$/);
+  if (!m) return big;
+  const [, prefix, num, suffix] = m;
+  const target = parseFloat(num);
+  const decimals = num.includes('.') ? num.split('.')[1].length : 0;
+  // (UX-5) easeInOutSine, not easeOutExpo: an expo count finishes in the
+  // first third of the reveal window (a blink); the sine spreads the
+  // digits across the whole 620ms reveal so the eye catches the odometer.
+  const v = target * easeInOutSine(clamp01(p));
+  return `${prefix}${v.toFixed(decimals)}${suffix}`;
 }
 
 // ── statCards — the big claim cards ──────────────────────────────────────────
@@ -973,7 +1017,10 @@ export function statCardsScene(g: SceneCtx): void {
   const actC = act;
   const filmT = frameContext().t;
   cards.forEach((c, i) => {
-    const pop = narratedReveal(g, i, cards.length);
+    // (U4) THE HERO COUNT IS READABLE AT 30FPS: the narrated reveal
+    // window rises to 900ms on the claim cards — the report's upgrade
+    // law: spread the odometer across ~27 frames so the eye catches it.
+    const pop = narratedReveal(g, i, cards.length, { dur: 900 });
     const cx = cardX(i);
     const cw = cardW(i);
     const h = i === 0 ? hero0 : hero1;
@@ -1014,7 +1061,7 @@ export function statCardsScene(g: SceneCtx): void {
     if (h.heroK > 0.12 && pop >= 0.9) {
       lampBloom(ctx, cx + cw / 2, bigY - bigSize * 0.3, h.heroW * 0.62, g.t - actOnset - 420, 1.3);
     }
-    displayNumeral(ctx, fmtCountUp(c.big, pop), cx + cw / 2, bigY, bigSize, PALETTE.ink, 'center');
+    displayNumeral(ctx, countUpBig(c.big, pop), cx + cw / 2, bigY, bigSize, PALETTE.ink, 'center');
     if (h.heroK > 0.12 && pop >= 0.9) {
       lightSweep(ctx, cx + cw / 2 - h.heroW * 0.62, bigY - bigSize * 0.8, h.heroW * 1.24, bigSize * 0.95, g.t - actOnset - 620, 1.1);
       // (U5) THE HERO'S LANDING HAS A SPARK: the 6px gold glint fires at
@@ -1120,16 +1167,25 @@ export function citeCollapseScene(g: SceneCtx): void {
       const cyG = y0 + i * linkH * 1.16;
       ctx.save();
       ctx.globalAlpha = 0.9;
+      // (UX-17 / F10 THE CHAIN'S GHOSTS PROMISE) the un-revealed chain
+      // entries sat as ~0.28 outlines with a 0.62 label on navy —
+      // 'Preparing Heirs (2003)' / 'Ward (1987)' floated nearly
+      // invisible for seconds (panel: "dim, desaturated gold ... they
+      // read as ghosted/empty slots"). Pale fill + 0.5 outline + 0.85
+      // label + 0.32 hatch: the slots read as cards waiting for ink.
+      ctx.fillStyle = rgba(PALETTE.panel, 0.10);
+      roundRect(ctx, cx, cyG, linkW, linkH, 12);
+      ctx.fill();
       setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 700);
-      ctx.fillStyle = rgba(PALETTE.goldDeep, 0.62);
+      ctx.fillStyle = rgba(PALETTE.goldDeep, 0.85);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(c.label, cx + 40, cyG + linkH * 0.34);
-      ctx.strokeStyle = rgba(PALETTE.ink, 0.28);
+      ctx.strokeStyle = rgba(PALETTE.ink, 0.5);
       ctx.lineWidth = 1.2;
       roundRect(ctx, cx, cyG, linkW, linkH, 12);
       ctx.stroke();
-      ctx.strokeStyle = rgba(PALETTE.gold, 0.20);
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.32);
       ctx.lineWidth = 6;
       for (let hy = cyG + 18; hy < cyG + linkH - 16; hy += 10) {
         ctx.beginPath(); ctx.moveTo(cx + 40, hy); ctx.lineTo(cx + 40 + (hy % 20 ? 22 : 34), hy); ctx.stroke();
@@ -1281,9 +1337,16 @@ export function citeCollapseScene(g: SceneCtx): void {
   // frame — and the pointAt rect rides the chain's widened right edge so
   // the palm LANDS on the cards (frame 09: the palm parked in empty
   // space beside the chain).
+  // (UX-18 / F11 THE REACH LANDS ON THE CHAIN) the 0.80W stage put the
+  // chain's edge ~430px from the shoulder — past the arm's ~216px
+  // envelope, so the reach clamp parked the palm 286px short of the
+  // addressed card (registry-measured: hand x=1361 vs edge x=1075).
+  // The stage closes to 0.66W: the shoulder sits ~250px off the chain's
+  // registered right edge, inside the envelope, and the palm LANDS ON
+  // the card edge (verified by the arm-registry probe + frame).
   deskPresenter(g, {
     side: 'right',
-    x: W * 0.80, groundY: stageGroundY(H), rig: 2.7, // (C1)
+    x: W * 0.66, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentL',
     pointAt: { x: cx + linkW + 24, y: H * 0.30, w: 14, h: H * 0.38, hand: 'palm' },
   });
@@ -1303,7 +1366,15 @@ export function treeCollapseScene(g: SceneCtx): void {
   // (M2) THE TREE CARRIES DATA MASS: the ivory document plate under the
   // tree zone — the dilution arithmetic lives on the film's own document
   // grammar, not as floating hairlines on the bare wall.
-  const plateX = W * 0.075;
+  // (UX-4 CAMERA MARGIN LAW) the plate used to seat at 0.075W — with the
+  // camera's group dolly + cut punch + reveal push (up to ~1.05–1.08
+  // about center) the plate rode to the frame edge and the founder label
+  // overhung the plate's LEFT edge onto the navy wall (verified frame
+  // 212s: "THE FOUNDER" printed half on the wall, the plate corner off
+  // frame at deeper pushes). The plate seats at 0.115W with the right
+  // edge held at 0.635W (unchanged), so the worst-case camera keeps ~90px
+  // of clear wall on the left.
+  const plateX = W * 0.115;
   const plateY = H * 0.16;
   // (FIX-F08) THE DOCUMENT LIVES ON THE WALL, THE WALK ON THE FLOOR.
   // The old plate ran to 0.695W / 0.69H — hanging INTO the desk surface
@@ -1313,7 +1384,7 @@ export function treeCollapseScene(g: SceneCtx): void {
   // DESK_LINE) with its own contact shadow, and the tree compresses left
   // so every medallion row sits CLEAR of the walk lane (see the lane
   // guard below) — the body crosses the plate's margin, never the data.
-  const plateW2 = W * 0.56;
+  const plateW2 = W * 0.52;
   const plateH2 = H * 0.495;
   const plateIn = clamp01(t / 500);
   ctx.save();
@@ -1519,11 +1590,16 @@ export function treeCollapseScene(g: SceneCtx): void {
       const text = gen.label.toUpperCase() + shareTag;
       const dotYi = y0 + i * rowH + rowH * 0.2;
       let labelCx = cx1;
+      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+      const halfW0 = ctx.measureText(text).width / 2;
+      // (UX-4) EVERY label clamps INSIDE the plate now — the founder row's
+      // old unclamped center (0.135W) put "THE FOUNDER · 100%"'s left
+      // letters on the navy wall at ~1.3:1. The clamp keeps the ink on
+      // the ivory at the plate's own margin.
+      labelCx = Math.max(labelCx, plateX + halfW0 + 20);
       if (i === gens.length - 1) {
-        setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
-        const halfW = ctx.measureText(text).width / 2;
         const standLeft = SWIPE_STANCE - 60; // the swipe-2 stance's left edge
-        labelCx = Math.min(cx1, Math.max(halfW + 30, standLeft - halfW - 14));
+        labelCx = Math.min(labelCx, Math.max(plateX + halfW0 + 20, standLeft - halfW0 - 14));
       }
       setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
       ctx.fillStyle = rgba(PALETTE.ink, 0.92);
@@ -1570,10 +1646,10 @@ export function treeCollapseScene(g: SceneCtx): void {
     const noteMaxW = plateW2 - 110;
     const noteLines = wrapWords((w) => ctx.measureText(w).width, note, noteMaxW, 2);
     noteLines.forEach((ln, li) => {
-      ctx.fillText(ln, W * 0.12, H * 0.175 + li * 34);
+      ctx.fillText(ln, plateX + 86, H * 0.175 + li * 34); // (UX-4) keyed to the plate's own left margin
     });
     ctx.restore();
-    registerText('tree-note', W * 0.12, H * 0.175 - 26, Math.min(noteMaxW, ctx.measureText(noteLines[0] ?? note).width), 34 + (noteLines.length - 1) * 34);
+    registerText('tree-note', plateX + 86, H * 0.175 - 26, Math.min(noteMaxW, ctx.measureText(noteLines[0] ?? note).width), 34 + (noteLines.length - 1) * 34);
   }
   // ── the figure: walks the row, winds up, and carves each cluster ──
   {
@@ -1684,8 +1760,15 @@ export function failureBarsScene(g: SceneCtx): void {
   // ON the fourth label
   const by = plate.y + plate.h * 0.245;
   const rowH = plate.h * 0.125;
-  const labelW = Math.min(300, bw * 0.32);
+  const labelW = Math.min(360, bw * 0.38); // (UX-19 / F15) the wider label column — two-line wraps fit, no tail clipped
   rows.forEach((r, i) => {
+    // (UX-19 / U3c THE SOLVED-ROWS DIM) the chart finished its story
+    // ~30s before the narration: one completed chart held 34s. The
+    // narration stepper now dims the rows the VO has moved past (one
+    // value step per activeRow) — the plate's mass distribution shifts
+    // with every onset, the hold recomposes itself.
+    ctx.save();
+    ctx.globalAlpha = rowDimA(g, i, rows.length);
     barRow(ctx, bx, by + i * rowH * 1.18, bw, rowH, r.label, r.value, max, {
       tone: TONE(r.tone).main,
       entry: t,
@@ -1695,6 +1778,7 @@ export function failureBarsScene(g: SceneCtx): void {
       labelW,
       valueText: `${Math.round(r.value * staggerFn(t, i, 170, 760))}%`,
     });
+    ctx.restore();
   });
   // (B12) the source tag docks above the caption band, attached to the plate
   if (source) sourceDock(ctx, W, H, source, clamp01((t - 1000) / 500), plate.x + 40);
@@ -2289,11 +2373,13 @@ export function wealthRiverScene(g: SceneCtx): void {
     ctx.restore();
   });
   const heroBaseline = H * 0.35; // (P3.1) the junction figure's crest clears the glyph band
-  const pop = clamp01(t / 800);
+  // (U4) THE HERO COUNT IS READABLE AT 30FPS: the $124T count window
+  // rises 800ms → 900ms (the report's upgrade law for hero numerals).
+  const pop = clamp01(t / 900);
   const heroW = (w100 / 100) * heroSize;
   // the lamp bloom behind the hero on landing (age from the numeral pop)
   lampBloom(ctx, W * 0.5, heroBaseline - heroSize * 0.34, heroW * 0.62, t - 650, 1.5);
-  displayNumeral(ctx, fmtCountUp(heroText, pop), W * 0.5, heroBaseline, heroSize, PALETTE.goldDisplay, 'center');
+  displayNumeral(ctx, countUpBig(heroText, pop), W * 0.5, heroBaseline, heroSize, PALETTE.goldDisplay, 'center'); // (UX-5) real count-up
   // the light sweep across the hero band on landing
   lightSweep(ctx, W * 0.5 - heroW * 0.62, heroBaseline - heroSize * 0.86, heroW * 1.24, heroSize * 1.0, t - 950, 1.2);
   registerHeroArea(String(g.beat.scene.sceneKey ?? 'wealthRiver'), 'hero-numeral', heroW, heroSize * 0.74, W, H);
@@ -2674,6 +2760,13 @@ export function caseTimelineScene(g: SceneCtx): void {
       ctx.restore();
     }
     const toneHex = ev.tone === 'endure' ? PALETTE.endure : ev.tone === 'fail' ? PALETTE.fail : ev.tone === 'gold' ? PALETTE.gold : PALETTE.steel;
+    // (UX-20 / F18+U3 THE ROW-ACT HIGHLIGHT) the 43s hold showed five
+    // static pills with only a faint dot pulse — the panel read 308s vs
+    // 324s as identical frames. The narration stepper now owns the ROW:
+    // inactive rows dim one value step (rowDimA) and the ACTIVE row's
+    // card carries a gold edge + 4px lift — the plate's state visibly
+    // advances with every sentence, the case file is walked, not held.
+    const dimK = rowDimA(g, i, events.length);
     // (S36 FIX) the card's right edge clamps at 0.76W so it can never run
     // behind the presenter's torso (the 2005 card's edge vanished behind
     // his coat), and the text budget is TIED TO THE ROW HEIGHT: rows
@@ -2689,6 +2782,7 @@ export function caseTimelineScene(g: SceneCtx): void {
     drawOnReveal(ctx, spineX - 24, ey - chh / 2 - 12, cx + cw - spineX + 44, chh + 24, epop, () => {
     // the year marker
     ctx.save();
+    ctx.globalAlpha *= dimK; // (UX-20) the narration stepper owns the row's value
     ctx.fillStyle = toneHex;
     ctx.beginPath();
     ctx.arc(spineX, ey, 9, 0, Math.PI * 2);
@@ -2724,6 +2818,18 @@ export function caseTimelineScene(g: SceneCtx): void {
     }
     ctx.restore();
     });
+    // (UX-20) the ACTIVE row's card carries the gold edge + 4px lift —
+    // drawn OUTSIDE the reveal clip so the edge is always crisp. The
+    // highlight hands off row-to-row with the sentences (statCards law).
+    if (i === actE && epop > 0.85) {
+      const cyA = (ey - chh / 2) - 4;
+      ctx.save();
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.65);
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, cx - 4, cyA - 4, cw + 8, chh + 8, 12);
+      ctx.stroke();
+      ctx.restore();
+    }
   });
   // (B12) the citation docks above the caption band — (SR FIX) it moves
   // to the desk lane RIGHT of the spine: the crime-board walk (below)
@@ -2816,13 +2922,18 @@ export function h51LockScene(g: SceneCtx): void {
   ctx.stroke();
   ctx.restore();
   // the center numeral
-  const inP = clamp01((t - 500) / 500);
-  displayNumeral(ctx, fmtCountUp(`${pct}%`, inP), cx, cy + 14, Math.min(96, r * 0.52), PALETTE.goldDisplay, 'center');
+  // (U4) THE HERO COUNT IS READABLE AT 30FPS: the reveal window rises
+  // 500ms → 900ms — the report's upgrade law: an odometer that finishes
+  // in a blink is invisible; 900ms spreads the digits across ~27 frames.
+  const inP = clamp01((t - 500) / 900);
+  displayNumeral(ctx, countUpBig(`${pct}%`, inP), cx, cy + 14, Math.min(96, r * 0.52), PALETTE.goldDisplay, 'center'); // (UX-5) real count-up
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 700);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('OF FAMILY SHARES LOCKED', cx, cy + r + 44);
+  ctx.fillText('OF FAMILY SHARES LOCKED', cx, cy + r + 30); // (UX-3) lifted 14px clear of the source dock's first line
+  registerText('h51-ring-caption', cx - 170, cy + r + 12, 340, 30); // (UX-3) the layout engine now KNOWS the caption
+  registerTextPair('h51-ring-caption', rgba(PALETTE.ivorySoft, 0.95), '#13273F');
   // the term chip — docked clear of the bigger figure's crest (A1)
   const chipIn = clamp01((t - 900) / 500);
   if (chipIn > 0) {
@@ -2842,6 +2953,14 @@ export function h51LockScene(g: SceneCtx): void {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(heirs, W * 0.655, H * 0.38);
+    // (UX-3 THE H51 OCCLUSION BUG) the heirs column was NEVER registered
+    // with the layout engine — no registerText, so the collision guard
+    // could not see it and the presenter's torso parked ON the text for
+    // the whole 35.9s beat (verified frame 408s of the first-upload
+    // cut: "6th & [torso]eneration"). Registered here, the rig's own
+    // draw-time nudge steps the stance out of the column.
+    registerText('h51-heirs', W * 0.655 - 12, H * 0.34, W * 0.30, H * 0.20);
+    registerTextPair('h51-heirs', PALETTE.ivory, '#13273F');
     setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
     const lines = [
@@ -2871,7 +2990,11 @@ export function h51LockScene(g: SceneCtx): void {
   {
     const rig = 2.8;
     const ground = stageGroundY(H);
-    const standX = W * 0.545; // (P3.2) clear of the ring's arc (B10)
+    // (UX-3) the stance closes to 0.505W: with the heirs column now
+    // registered, the draw-time nudge holds the torso clear — and the
+    // stance itself stops sharing the text band. The ring's right edge
+    // (0.42W + 8px pad) still clears the torso's left envelope.
+    const standX = W * 0.505;
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
