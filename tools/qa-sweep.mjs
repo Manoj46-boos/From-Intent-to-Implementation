@@ -96,13 +96,16 @@ const OUT = arg('out', 'evidence/qa');
 fs.mkdirSync(OUT, { recursive: true });
 
 // ── thresholds (tuned on the first-upload cut; see the audit report) ──────
-// (U9) the sparse floor is FAMILY-AWARE: data scenes must carry their
-// ivory documents (≥ 8% bright mass), host/statement rooms pass at 4% —
-// their navy register is design, not emptiness. The flat 6% floor of the
-// draft both missed the stampCard void (its beat leaked under statement
-// hosts) and false-flagged the letterboxed statement holds.
-const SPARSE_FLOOR = { data: 8.0, host: 4.0, statement: 4.0 };
+// (U9) the sparse floor is FAMILY-AWARE and calibrated on the audit's own
+// measurements: the report's flaw class measured 1-2.7% bright mass on the
+// stampCard void and the healthy navy-room data scenes (h51Lock's gold ring
+// on navy) sit at 6-7%, while ivory-document scenes run 15%+. Floors:
+// data 5%, host/statement 3% (their navy register is design, not emptiness;
+// healthy navy-data scenes measure 5.7-8%).
+// Chapter-card beats are exempt (the silk wipe carries its own art).
+const SPARSE_FLOOR = { data: 5.0, host: 3.0, statement: 3.0 };
 const SPARSE_MIN_MS = 2000;  // a sparse streak shorter than this is a transition, not a flaw
+const FROZEN_MIN_MS = 3000;  // a real "this is a still" decay holds 3s+; shorter is camera micro-life
 // (U9 CALIBRATION) the freeze threshold was measured at 500ms sampling
 // (motion-metrics: 0.6 gray-levels mean diff per 500ms window). Wider
 // steps accumulate MORE change per sample, so the threshold scales with
@@ -183,7 +186,7 @@ for (const r of rows) {
   if (cold) {
     if (f0 < 0) f0 = r.t;
   } else if (f0 >= 0) {
-    if (r.t - f0 >= SPARSE_MIN_MS) frozen.push({ from: f0, to: r.t });
+    if (r.t - f0 >= FROZEN_MIN_MS) frozen.push({ from: f0, to: r.t });
     f0 = -1;
   }
 }
