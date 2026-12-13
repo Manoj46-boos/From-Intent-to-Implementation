@@ -841,7 +841,11 @@ export function reckoningScene(g: SceneCtx): void {
   // (FIG-06 / THE BRACE) on the synthesis stamp the host BRACES — both
   // hands grip the desk edge as the verdict lands: the weight of the
   // argument arrives in the body, not just the seal.
-  const stampAgeBrace = t - Math.max(2200, g.d * 0.42);
+  // (clock) g.d is the group SEGMENT's duration — the brace keys to the
+  // BEAT's own hold (beatP = bt/beatDur), so the brace peaks at the
+  // synthesis stamp of the whole 26s beat, not a 7s segment.
+  const beatDurR = g.beatP > 0.001 ? Math.max(1, Math.round(t / g.beatP)) : Math.max(1, g.d);
+  const stampAgeBrace = t - Math.max(2200, beatDurR * 0.42);
   const braceK = stampAgeBrace >= 0 && stampAgeBrace < 1600
     ? Math.sin(clamp01(stampAgeBrace / 1600) * Math.PI)
     : 0;
