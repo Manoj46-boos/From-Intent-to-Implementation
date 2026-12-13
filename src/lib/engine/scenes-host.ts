@@ -980,6 +980,7 @@ export function commentPromptScene(g: SceneCtx): void {
   ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.98);
   ctx.textBaseline = 'middle';
   drawSpaced(ctx, 'THE COMMENT DEBATE', px + 128, py + ph * 0.26, 4, 'left'); // (TEXT-03) drawSpaced
+  ctx.textAlign = 'left'; // (TEXT-03 fix) the prompt + stakes rows align to the plate inset
   const size = fitText(ctx, prompt, pw - 130, FONT_DISPLAY, 52, 600);
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
   ctx.fillStyle = PALETTE.ivory;
@@ -1182,6 +1183,7 @@ export function endScreenScene(g: SceneCtx): void {
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
   ctx.textBaseline = 'middle';
   drawSpaced(ctx, g.channelName.toUpperCase(), W / 2, cy + 10, 6, 'center'); // (TEXT-03) drawSpaced
+  ctx.textAlign = 'center'; // (TEXT-03 fix) the title + sources center on the seal
   const size = fitText(ctx, nextTitle, W * 0.56, FONT_DISPLAY, 58, 600);
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR + 4), 600);
   ctx.fillStyle = PALETTE.ivory;

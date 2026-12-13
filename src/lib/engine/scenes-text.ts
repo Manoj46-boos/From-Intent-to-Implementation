@@ -68,6 +68,7 @@ export function bigTextScene(g: SceneCtx): void {
     // every target, no reliance on the browser-only letterSpacing property
     drawSpaced(ctx, kicker.toUpperCase(), textCx, H * 0.28, 6, 'center');
     drawRule(ctx, textCx, H * 0.315, W * 0.12, 0.7);
+    ctx.textAlign = 'center'; // (TEXT-03 fix) the display lines center on the block axis
   }
   // the display lines — engraved serif, one gold
   // (P3.1 / audit B10) the lines draw CENTERED on the block's axis: the
@@ -480,7 +481,7 @@ export function stampCardScene(g: SceneCtx): void {
     if (sub) {
       setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
       ctx.fillStyle = rgba(PALETTE.ink, 0.9 * pop); // (UX-6) ink on the document
-      ctx.textAlign = 'center';
+      ctx.textAlign = 'center'; // (TEXT-03 fix) explicit — the slam's drawSpaced no longer leaves it
       ctx.textBaseline = 'middle';
       ctx.fillText(sub, plateCx, H * 0.60);
     }

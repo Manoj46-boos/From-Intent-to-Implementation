@@ -1063,10 +1063,14 @@ export function statCardsScene(g: SceneCtx): void {
   const x0 = W * 0.71 - (n * gw + (n - 1) * gap);
   const cardX = (i: number): number =>
     i === 0 ? x0 : x0 + gw + gap;
-  // the DRAWN rect — the animated width, centered on the pinned slot
+  // the DRAWN rect — BOTH cards anchor their RIGHT edge at their slot's
+  // right boundary and grow LEFTWARD: card 0 grows into the frame's left
+  // air, card 1 grows over the DIMMED neighbour (which fades as the hero
+  // rises — the narration is on the hero's number). The neighbour's slot
+  // never moves (BUG-03) and the presenter's column is never reached.
   const cardRect = (i: number): { x: number; w: number } => {
     const cwI = cardW(i);
-    return { x: cardX(i) + gw / 2 - cwI / 2, w: cwI };
+    return { x: cardX(i) + gw - cwI, w: cwI };
   };
   if (kicker) {
     ctx.save();
@@ -1202,9 +1206,14 @@ export function statCardsScene(g: SceneCtx): void {
     // window rises to 900ms on the claim cards — the report's upgrade
     // law: spread the odometer across ~27 frames so the eye catches it.
     const pop = narratedReveal(g, i, cards.length, { dur: 900 });
-    // (BUG-03) the pinned slot center — the plate grows IN PLACE, the
-    // neighbour never moves
+    // (BUG-03) right-edge pinned — the hero grows leftward
     const cx = cardRect(i).x;
+    // (BUG-03 companion) the NON-hero card yields to the hero: as the other
+    // card's numeral rises, this card fades to a ghost (its slot stays
+    // registered), so the hero's leftward growth reads as the claim coming
+    // FORWARD, never as a collision. The fade returns as the hero falls.
+    const otherHeroK = i === 0 ? hero1.heroK : hero0.heroK;
+    const yieldA = 1 - 0.7 * otherHeroK;
     const cw = cardRect(i).w;
     const h = i === 0 ? hero0 : hero1;
     const isActive = i === actC && pop > 0.9;
@@ -1265,7 +1274,7 @@ export function statCardsScene(g: SceneCtx): void {
     const st = deskSettle(pop);
     const cy2 = cy + (1 - pop) * 26 + st.dy - (isActive ? 6 : 0);
     ctx.save();
-    ctx.globalAlpha = 1; // (FLAW-12) the plate never rides the reveal's alpha — the slide + settle carry the entrance
+    ctx.globalAlpha = yieldA; // (BUG-03) rides only the hero's yield — the reveal carries the entrance
     ctx.translate(st.dx, 0);
     deskContactShadow(ctx, cx + cw / 2, cy2 + ch, cw, pop);
     estateCard(ctx, cx, cy2, cw, ch, { tone: c.tone as any, shadow: 0.5 });
@@ -2234,7 +2243,7 @@ export function failureBarsScene(g: SceneCtx): void {
     // (A1) rig 2.6 — the presenter stands the audit floor in his own column
     const rig = 2.6; // (U9) the scale floor
     const ground = H * DESK_LINE;            // (B11) feet ON the desk edge
-    const standX = W * 0.885;                // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
+    let standX = W * 0.885;                  // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
     let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
     let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
     // (UPG-5a / THE HAND DOES THE WORK) the grab windows key to each row's
@@ -2246,7 +2255,10 @@ export function failureBarsScene(g: SceneCtx): void {
       const rowY = by + i * rowH * 1.18 + rowH * 0.5;
       const tipX = trackX + trackW * clamp01(rows[i].value / Math.max(1, max)) * revI;
       if (revI > 0.12 && revI < 0.88) {
-        // the grab — the fist rides the growing tip
+        // the grab — the fist rides the growing tip, and the STANCE CLOSES
+        // to the grab (the audit's own F-2 law: walk to the object, then
+        // touch — the fist can never park short of the tip it owns)
+        standX = clamp(tipX + 190, W * 0.62, W * 0.885);
         contact = { x: tipX + 12, y: rowY, hand: 'fist', bend: -1 };
         break;
       }
@@ -4184,7 +4196,11 @@ export function orgBodiesScene(g: SceneCtx): void {
   // same question, the reckoning register) — consumed in-beat, so the
   // film's length never changes.
   {
-    const iTail = Math.max(0, d - 1300);
+    // (clock note) g.t runs BEAT-local across the beat's group segments while
+    // g.d is the current SEGMENT's duration — the tail window keys to the
+    // BEAT's own duration (the last 1.3s of the whole beat).
+    const beatDurO = g.beatP > 0.001 ? Math.max(1, Math.round(g.t / g.beatP)) : 0; // (clock) beatP = bt/beatDur
+    const iTail = Math.max(0, beatDurO - 1300);
     if (t >= iTail && test) {
       const k = Math.min(clamp01((t - iTail) / 300), clamp01((1300 - (t - iTail)) / 260));
       ctx.save();
@@ -4293,9 +4309,18 @@ export function decisionMatrixScene(g: SceneCtx): void {
   // pivot register (cinema bars + one serif line), re-cutting the room
   // before the third same-grammar beat arrives. In-beat: length unchanged.
   {
-    const iTail = Math.max(0, d - 1300);
+    // (clock note) the letterboxed interrupt keys to the BEAT's own duration
+    const beatDurD = g.beatP > 0.001 ? Math.max(1, Math.round(g.t / g.beatP)) : 0; // (clock) beatP = bt/beatDur
+    const iTail = Math.max(0, beatDurD - 1300);
     if (t >= iTail) {
       const k = Math.min(clamp01((t - iTail) / 300), clamp01((1300 - (t - iTail)) / 260));
+      // (UPG-7a) the room RECEDES under the interrupt — the same veil the
+      // paradox plate uses — so the serif line reads against the darkened
+      // room, never against the ivory plate it crosses.
+      ctx.save();
+      ctx.fillStyle = rgba('#04070E', 0.55 * k);
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
       letterbox(ctx, W, H, k, 0.085);
       if (k > 0.3) {
         ctx.save();
@@ -4777,8 +4802,8 @@ export function wiringGapScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
       pointBias: 'left',
     });
-    poseGap.rAU = Math.min(poseGap.rAU, 34);
-    poseGap.rAL = Math.min(poseGap.rAL, 44);
+    poseGap.rAU = Math.min(poseGap.rAU, 28); // the drawn mitt stays ~20px clear of the HEIR card's edge
+    poseGap.rAL = Math.min(poseGap.rAL, 40);
     const rig2 = 2.6;
     const ground2 = stageGroundY(H);
     subjectHalo(ctx, W * 0.49, ground2 - 234 * rig2 * 0.42, W * 0.13, 0.9);

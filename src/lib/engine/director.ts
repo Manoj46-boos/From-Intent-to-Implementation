@@ -863,6 +863,7 @@ export function drawFrame(
       setFont(ctx, FONT_UI, 24, 800, 'promise-kicker', { raw: true });
       ctx.fillStyle = rgba(PALETTE.gold, 0.72 * promiseK);
       drawSpaced(ctx, 'THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.035, H * 0.315, 5, 'left'); // (TEXT-03) drawSpaced
+      ctx.textAlign = 'left'; // (TEXT-03 fix) the five questions align to the left column
       GHOST_QS.forEach((q, qi) => {
         // (FRAME-AUDIT FLAW-03) the promise block moves into the CLEAR left
         // column — the old seat (x 0.062W, width 0.185W) ran its right edge
