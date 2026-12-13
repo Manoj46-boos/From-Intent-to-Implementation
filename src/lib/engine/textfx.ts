@@ -54,12 +54,19 @@ export function drawCaptions(
   // the wordmark grazed the pill's corner on long caption segments. The
   // width budget now reserves the lockup column: the pill's right edge
   // stays ~45px clear of the brand, whatever the sentence does.
-  const maxW = Math.min(W * CAPTION_MAX_W, W - 990);
+  const maxW = Math.min(W * CAPTION_MAX_W, W * (1 - 990 / 1920)); // (R-A) the lockup reserve scales with the canvas - the old W-990 was a 1920-only constant and collapsed captions to 2-word pills below 1080p
   // (H9/U5) THE CAPTION MEETS THE FILM'S OWN FLOOR: the pill ran 36px —
   // under the engine's own 40px "nothing the viewer must read" law, on
   // the most-consumed text in the film (sound-off feeds, accessibility,
-  // non-native viewers in DE/Nordics). 40px by construction now.
-  const SIZE = 40;
+  // non-native viewers in DE/Nordics). 40px by construction now — AT THE
+  // 1080p MASTER. (U13) THE PILL SCALES WITH THE CANVAS: 40px was a
+  // 1080p-authored absolute, so at 1280x720 the pill's relative size
+  // grew 1.5x — its two-row form reached up into H-relative content (the
+  // legacy beat's NO SYSTEM card) and the wrap segmented differently
+  // from the master. The size now rides the canvas height (floored at
+  // 24px so a small preview canvas never ships unreadable text): every
+  // canvas size wraps, seats and reads like the 1080p master.
+  const SIZE = Math.max(24, Math.round(40 * (H / 1080)));
   setFont(ctx, FONT_UI, SIZE, 700);
   const spaceW = ctx.measureText(' ').width;
   const rowH = SIZE * 1.36;
@@ -299,27 +306,6 @@ export function drawChapterCard(
   ctx.restore();
 }
 
-/** drawWatermark — the estate monogram, quiet, top-right. */
-export function drawWatermark(
-  ctx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  tMs: number,
-  channelName: string
-): void {
-  ctx.save();
-  ctx.globalAlpha = 0.5;
-  drawSeal(ctx, W - 74, 74, 34, 1);
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 9), 700);
-  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '3px';
-  ctx.fillText(channelName.toUpperCase(), W - 122, 74);
-  ctx.letterSpacing = '0px';
-  ctx.restore();
-}
-
 /**
  * drawProgressBar — the film's rail: a gold hairline along the foot with
  * a chapter diamond at the active chapter.
@@ -435,37 +421,3 @@ export function drawEndScreen(
   ctx.restore();
 }
 
-/** drawStamp — the verdict stamp: a gold "VERIFIED"/"RETIRE IT" seal slam. */
-export function drawStamp(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  text: string,
-  ageMs: number,
-  rotate = -0.12
-): void {
-  if (ageMs < 0 || ageMs > 5000) return;
-  const pop = easeOutExpo(clamp01(ageMs / 340));
-  const s = 0.7 + 0.3 * pop;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(rotate);
-  ctx.scale(s, s);
-  ctx.globalAlpha = pop * 0.95;
-  const w = Math.max(260, ctx.measureText(text).width * 1.7);
-  ctx.strokeStyle = rgba(PALETTE.fail, 0.9);
-  ctx.lineWidth = 7;
-  roundRect(ctx, -w / 2, -54, w, 108, 12);
-  ctx.stroke();
-  ctx.lineWidth = 3;
-  roundRect(ctx, -w / 2 + 12, -42, w - 24, 84, 8);
-  ctx.stroke();
-  setFont(ctx, FONT_UI, 56, 800);
-  ctx.fillStyle = rgba(PALETTE.fail, 0.95);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '8px';
-  ctx.fillText(text, 0, 0);
-  ctx.letterSpacing = '0px';
-  ctx.restore();
-}

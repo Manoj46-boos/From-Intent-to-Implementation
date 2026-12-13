@@ -527,7 +527,14 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // the phone-motion floor the market's channels clear every second).
   const acc = accentPulse(t, o.wordTimes ?? []);
   if (acc > 0.01) {
-    const leanBoost = pose.lean + 11 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
+    // (D10) THE STRIKE NEVER TILTS THE FIGURE. The boost ADDED 11° on top
+    // of the base pose's own lean (presentR/counsel already carry 2-8°),
+    // so strike frames stacked to 13-14° — energy that read as losing
+    // balance ("a leaning tower of pose adjustments"). The COMBINED lean
+    // now caps at ±9°: the strike keeps its ≥6px motion floor (the
+    // FIX-F9 law) but the body stays inside the human lean band.
+    const rawLean = pose.lean + 11 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
+    const leanBoost = Math.max(-9, Math.min(9, rawLean));
     pose = {
       ...pose,
       lean: leanBoost,

@@ -20,6 +20,9 @@ const KNOWN_PROPS = new Set<string>([
   'bodies', 'test', 'run', 'rules', 'sentence', 'data', 'rungs',
   'mode', 'caption', 'questions', 'prompt', 'phase', 'seed',
   'leftTitle', 'rightTitle', 'title',
+  // the reckoning's paradox plate (c4-paradox) — the wired validator
+  // surfaced these two real keys on its first script walk (T3)
+  'claims', 'synthesis',
   // misc
   'nextTitle',
 ]);
@@ -31,12 +34,34 @@ export interface PropIssue {
   hint?: string;
 }
 
-/** Sweep the script's beats for unknown prop keys (dev guard). */
+/** Sweep the script's beats for unknown prop keys (dev guard).
+ *  (T3) THE LEDGER IS WIRED. The old sweep returned [] unconditionally —
+ *  the "prop validator" protected nothing while the header claimed a
+ *  full script walk (the audit's honesty-drift class). It now walks the
+ *  real SCRIPT: every beat's scene props are checked against the
+ *  KNOWN_PROPS ledger, misspelled keys report with their beat + scene. */
 export function validateSceneProps(): PropIssue[] {
   const out: PropIssue[] = [];
   const known = new Set(KNOWN_PROPS);
-  // scene.ts validates lazily; here we sweep the SCRIPT import graph-free
-  // (script-data is imported by timeline; the director wires this in dev)
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { SCRIPT } = require('./script-data') as {
+    SCRIPT: { id: string; title: string; beats: { vo: string; scene: { type: string; sceneKey: string; [k: string]: unknown } }[] }[];
+  };
+  SCRIPT.forEach((chapter, ci) => {
+    chapter.beats.forEach((beat, bi) => {
+      const { type, sceneKey, ...props } = beat.scene;
+      for (const k of Object.keys(props)) {
+        if (!known.has(k)) {
+          out.push({
+            beat: `${chapter.id}#${bi} (${sceneKey})`,
+            sceneType: type,
+            key: k,
+            hint: `unknown prop key on ${type} — add it to KNOWN_PROPS or fix the spelling (chapter ${ci + 1}, beat ${bi + 1})`,
+          });
+        }
+      }
+    });
+  });
   return out;
 }
 

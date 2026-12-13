@@ -16,7 +16,7 @@ import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drif
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
-  deskEdgeY,
+  deskEdgeY, plateFootprint,
 } from './theme';
 import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse, microShake } from './effects';
 import { SceneCtx } from './scene-context';
@@ -25,6 +25,7 @@ import { registerText } from './collision';
 import { speakerIsSecond, activeRow } from './narration';
 import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
 import { accentPulse } from './stickman';
+import { sentenceTake } from './stickman';
 import { drawStickmanV3, figureHeadRegistry } from './stickman-v3';
 
 // the blocking set — three stage blocks the host walks between. (A8)
@@ -156,7 +157,12 @@ export function hostScene(g: SceneCtx): void {
   // (S16 FIX) ch0 hangs the ESTATE wall plate — the same family the cold
   // open establishes. The old 'ledger' seat put a ledger wall behind the
   // reunion host: two different rooms for one chapter.
-  const HOST_PLATE_FAMILIES = ['estate', 'heirs', 'case', 'heirs', 'system', 'court', 'heirs', 'ledger', 'heirs'];
+  // (U12) THE TWO IDENTITY SYSTEMS AGREE. The host plate table hung a
+  // grafted "heirs" tree behind Act I's statistics host (ch1) and a
+  // ledger plate behind Act VII's skeptic chapter (ch7) — contradicting
+  // the chapter family table (ch1 = ledger, ch7 = court) the data scenes
+  // key to. The two entries now match it: one wall grammar per chapter.
+  const HOST_PLATE_FAMILIES = ['estate', 'ledger', 'case', 'heirs', 'system', 'court', 'heirs', 'court', 'heirs'];
   const hostFamily = HOST_PLATE_FAMILIES[Math.min(g.chapterIdx, HOST_PLATE_FAMILIES.length - 1)] ?? 'estate';
   scenePlate(ctx, W, H, g.chapterTone, 1, hostFamily as any, { seed: String(`${g.chapterIdx}-${g.beat.scene.sceneKey ?? 'host'}`) });
   // the host's stage light
@@ -484,12 +490,20 @@ export function duoCounselScene(g: SceneCtx): void {
     // desk edge (the banker at his desk — no arm reaching into void).
     // (P0.6) the desk-edge rests sit a hand-clearance ABOVE the gold
     // edge: the palm lies ON the desk's far edge, fingertips kissing it.
+    // (U9) THE WEIGH POSE DOCKS AT THE CHIN. POSES.weigh raises the
+    // pinch beside the face a head-width short of the jaw — a salute,
+    // not "hand to chin weighing" (S10, duoCounsel defer at 472.8s full
+    // cut). Once the hand-off clears, the pinch hand docks ON the TRUE
+    // drawn jaw from the head registry (the same source the speech-cue
+    // arcs already read): the pose name, the narration register and the
+    // screen finally agree. Registry lags one frame at the pose switch —
+    // the figure is static in weigh, so the dock lands exact.
     contact: mode === 'defer'
       ? (t >= 2400 && handoffP < 0.62
           ? { x: handoffDocX - 26, y: handoffDocY, hand: 'palm', bend: 1 }
           : t < 2400
             ? { x: W * 0.285 + 30 * hostRig, y: deskEdgeY(H) - 10, hand: 'palm', bend: 1 }
-            : undefined)
+            : { dock: 'chin' as const, hand: 'pinch', bend: 1 as const, closeBend: true })
       : mode === 'leave'
         // (B14) in leave the founder's hand stays ON the desk — the
         // walking heir's swing can never overlap it (frame 33: two hands
@@ -793,10 +807,25 @@ export function reckoningScene(g: SceneCtx): void {
     ctx.globalAlpha = clamp01(age / 400) * 0.97;
     ctx.translate(W * 0.5 + shake.dx, H * 0.155 + shake.dy);
     ctx.rotate(-0.02);
-    setFont(ctx, FONT_UI, 46, 800);
+    // (U6) THE WALL HANG IS A KEEP-OUT FOR THE TITLE BAND TOO. The gold
+    // synthesis plate measures against the plate footprint: when its
+    // right edge would cross the hang's left edge (24px air), the type
+    // steps down to the corridor the art leaves — the film's key paradox
+    // chip never prints across a picture frame again.
+    const footR = plateFootprint();
+    let synthSize = 46;
+    setFont(ctx, FONT_UI, synthSize, 800);
+    let tw = ctx.measureText(synthesis).width;
+    if (footR) {
+      const synthMaxW = footR.x - 24 - W * 0.5 - 44;
+      if (synthMaxW > 200 && tw + 88 > synthMaxW) {
+        synthSize = Math.max(34, Math.floor(synthSize * synthMaxW / (tw + 88)));
+        setFont(ctx, FONT_UI, synthSize, 800);
+        tw = ctx.measureText(synthesis).width;
+      }
+    }
     ctx.strokeStyle = rgba(PALETTE.gold, 0.9);
     ctx.lineWidth = 6;
-    const tw = ctx.measureText(synthesis).width;
     roundRect(ctx, -tw / 2 - 44, -52, tw + 88, 104, 14);
     ctx.stroke();
     ctx.lineWidth = 2.4;
@@ -883,10 +912,36 @@ export function commentPromptScene(g: SceneCtx): void {
     ctx.fillText(ln, px + 70, py + ph * (0.52 + (i - (lines.length - 1) / 2) * 0.24));
   });
   // (E3) the stakes visual — the scoreline as a ledger row inside the plate
+  // (U3c) THE SECOND ACT. At 12s the row flips: the two dynasty names
+  // recede, "YOUR FAMILY?" lifts to the gold register and an underline
+  // sweeps beneath it — the 24s low-variety hold becomes two
+  // compositions, and the community ask fires its natural second beat
+  // right where session-value viewers decide to stay or leave.
+  const act2 = clamp01((t - 12000) / 700);
+  const act2E = easeOutCubic(act2);
   const stakesY = py + ph * 0.78;
   setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
-  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
-  ctx.fillText('THE ROCKEFELLERS  \u00b7  THE VANDERBILTS  \u00b7  YOUR FAMILY?', px + 70, stakesY);
+  const rowBase = 'THE ROCKEFELLERS  \u00b7  THE VANDERBILTS';
+  const rowAsk = '  \u00b7  YOUR FAMILY?';
+  const rowBaseW = ctx.measureText(rowBase).width;
+  // the dynasty names recede as the ask takes the row's value mass
+  ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92 - 0.37 * act2E);
+  ctx.fillText(rowBase, px + 70, stakesY);
+  // "YOUR FAMILY?" lifts: gold, heavier, 6px rise
+  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8) + 1, 800);
+  ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.62 + 0.38 * act2E);
+  ctx.fillText(rowAsk, px + 70 + rowBaseW, stakesY - 6 * act2E);
+  // the underline sweeps under the ask once the flip starts
+  if (act2 > 0) {
+    const askW = ctx.measureText(rowAsk).width;
+    ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.95);
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(px + 70 + rowBaseW + 2, stakesY + 13);
+    ctx.lineTo(px + 70 + rowBaseW + 2 + (askW - 4) * act2E, stakesY + 13);
+    ctx.stroke();
+  }
+  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
   // the gold kicker rule — the plate's value accent (gate 7)
   ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.95);
   ctx.lineWidth = 3.2;
@@ -931,9 +986,14 @@ export function commentPromptScene(g: SceneCtx): void {
     wordTimes: g.gWordTimes,
     pointBias: 'left',
   });
+  // (U3c) the figure TAKES the flip: a double-take keyed to the row's
+  // second act (t=12s), not to the narration — the ask is the beat here.
+  const posed = t >= 12000 && t < 12700
+    ? sentenceTake(pose, t, 12000)
+    : pose;
   subjectHalo(ctx, figX, ground - 234 * rig * 0.5, W * 0.15, 1.1);
   drawStickmanV3(ctx, fx, ground, rig, t, {
-    pose,
+    pose: posed,
     talk: g.speaking ? 1 : 0,
     wordTimes: g.gWordTimes,
     wordTexts: g.wordTexts,
@@ -1080,7 +1140,12 @@ export function endScreenScene(g: SceneCtx): void {
     // plate's edge, which read as type crammed edge-to-edge on the film's
     // last frame. fitText shrinks the SIZE instead: the title keeps its
     // letterforms and a real right margin.
-    const wnSize = fitText(ctx, n.title, wnW - 110, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 700, 16);
+    // (D18/U12) THE SESSION-VALUE TYPE CLEARS THE COMPRESSION FLOOR. The
+    // watch-next titles fit from 30px (the old 24-28px results sat at the
+    // mobile-bitrate edge on the film's LAST frame — the conversion
+    // furniture) and the duration chips floor at 24px. Same layout, one
+    // size class up.
+    const wnSize = fitText(ctx, n.title, wnW - 110, FONT_UI, Math.max(30, LABEL_FLOOR + 2), 700, 18);
     // (FIX-F19) THE TITLE DRAWS AT ITS MEASURED FIT. The fit is now taken
     // at true sizes (the probe measures raw), so drawing raw at the fitted
     // size is the honest result: the title fills its box at the largest
@@ -1091,8 +1156,8 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.fillText(n.title, px + 74, py + wnH * 0.58);
     // the duration chip — (FIX-F19) lifted off the 15px sub-floor: chips
     // at 15-17px raw die at 480p compression, the exact fate the floor
-    // law exists to prevent
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
+    // law exists to prevent. (D18) the chip floor steps to 24px.
+    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
     ctx.fillText(n.dur, px + 74, py + wnH * 0.82);
     ctx.restore();

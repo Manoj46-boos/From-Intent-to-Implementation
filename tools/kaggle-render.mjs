@@ -108,15 +108,41 @@ async function buildManifest() {
     return manifest;
   }
   const { EdgeTTS } = await import('@andresaya/edge-tts');
+  fs.mkdirSync(path.join(REPO, 'tts-cache'), { recursive: true });
   const manifest = { lines: {} };
   for (const l of lines) {
-    const tts = new EdgeTTS({ voice: 'en-US-AndrewMultilingualNeural' });
-    await tts.synthesize(l.text);
-    const buf = tts.toBuffer();
+    // (U11) A 429 COSTS 15 SECONDS, NOT THE SESSION. The old loop awaited
+    // synthesize() bare for ~330 lines: one HTTP 429 / network blip
+    // aborted the whole Kaggle render after however many minutes of
+    // synthesis. Two laws now: (1) THE CACHE IS THE RESUME — a line whose
+    // mp3 is already on disk is reused (measure + word timings only), so
+    // every rerun is free and every crash resumes where it died; (2) the
+    // synthesize call retries 5 times with a quadratic backoff before the
+    // run is allowed to fail.
+    const cache = path.join(REPO, 'tts-cache', l.id + '.mp3');
+    let buf = null;
+    if (fs.existsSync(cache)) {
+      buf = fs.readFileSync(cache);
+    } else {
+      let done = false;
+      for (let attempt = 0; attempt < 5 && !done; attempt++) {
+        try {
+          const tts = new EdgeTTS({ voice: 'en-US-AndrewMultilingualNeural' });
+          await tts.synthesize(l.text);
+          buf = tts.toBuffer();
+          fs.writeFileSync(cache, buf);
+          done = true;
+        } catch (e) {
+          const backoff = 1500 * (attempt + 1) * (attempt + 1);
+          console.warn(`tts ${l.id} failed (${e.message}); retry in ${backoff}ms`);
+          await new Promise((r) => setTimeout(r, backoff));
+        }
+      }
+      if (!done) throw new Error(`tts exhausted retries: ${l.id}`);
+    }
     const durMs = await mp3DurationMs(buf);       // decode via ffmpeg -f mp3 -i
     const words = wordTimings(l.text, durMs);     // even spread; refine with per-word TTS later
     manifest.lines[l.id] = { key: 's-' + l.id, durationMs: durMs, words };
-    fs.writeFileSync(path.join(REPO, 'tts-cache', l.id + '.mp3'), buf);
   }
   return manifest;
 }

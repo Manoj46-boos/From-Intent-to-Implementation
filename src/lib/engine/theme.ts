@@ -707,6 +707,17 @@ export function scenePlate(
   const wx = W * seatX, wy = H * seatY, ww = W * 0.10 * scaleK, wh = H * 0.24 * scaleK;
   // the companion frame — a salon wall, not a lone card
   const hasMate = h3 > 0.45;
+  // (U6) the hang's KEEP-OUT footprint, measured before any drawing so
+  // text columns can file BESIDE the art instead of through it. The
+  // companion frame (when hung) extends the union's left edge; the brass
+  // caption plaque extends its bottom by 26px.
+  const mateX = wx - ww * 0.78;
+  lastPlateFoot = {
+    x: hasMate ? mateX : wx,
+    y: wy,
+    w: hasMate ? wx + ww - mateX : ww,
+    h: wh + 26,
+  };
   if (hasMate) {
     const mx = wx - ww * 0.78, my = wy + wh * (0.35 + h1 * 0.2);
     const mw = ww * 0.5, mh = wh * 0.52;
@@ -896,7 +907,15 @@ export function scenePlate(
   ctx.restore();
 }
 
-// ── The background painter ──────────────────────────────────────────────────
+// ── (U6) THE PLATE KEEP-OUT API ────────────────────────────────────────────
+/** The wall hang's occupied rect, published by the most recent scenePlate
+ *  call. Text seats (the h51 heirs column, the constitution side note,
+ *  the reckoning title band) measure against it and file RIGHT of the
+ *  hang — text files beside the art, never through it, from one source
+ *  of truth instead of three hand-tuned offsets. */
+export interface PlateFootprint { x: number; y: number; w: number; h: number }
+let lastPlateFoot: PlateFootprint | null = null;
+export function plateFootprint(): PlateFootprint | null { return lastPlateFoot; }
 /**
  * paintBg — the WALLS. Called by every scene first. The stack:
  *   1. the navy vertical gradient (three stops, bled 96px past the frame
@@ -1116,8 +1135,6 @@ export function snapshotDeskBand(ctx: CanvasRenderingContext2D, W: number, H: nu
 let deskBandSnap: OffscreenCanvas | null = null;
 
 // ── The value planes (plate tones per beat family) ──────────────────────────
-export type ValuePlane = 'card' | 'room' | 'desk';
-
 /**
  * deskEdgeY (P0.6) — the desk's far edge, the presenter's VISIBLE ground
  * line: objects land on it, hands rest on it, feet hide below it.
@@ -1223,9 +1240,6 @@ export function drawDeskFootwell(
   ctx.restore();
 }
 
-export function valuePlaneFor(chapterIdx: number): ValuePlane {
-  return chapterIdx % 3 === 0 ? 'room' : chapterIdx % 3 === 1 ? 'desk' : 'card';
-}
 export function roomFill(tone: RoomTone): string {
   return TONE(tone).soft;
 }

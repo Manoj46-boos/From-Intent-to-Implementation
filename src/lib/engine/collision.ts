@@ -226,13 +226,21 @@ export function collectViolations(): Violation[] {
     for (const c of contents) {
       const allowed = c.depth ?? FIGURE_CONTENT_DEPTH;
       const isDisc = f.w === f.h && f.w <= 44;
+      // (U8) THE GUARD LEARNS WIDE PALMS. The contact-point law made a
+      // palm CENTERED on a content border invisible (depth 0, pass) while
+      // its drawn ink covered glyphs — the D23 blind spot: the wiringGap
+      // palm printed over a claim's first word and the guard reported
+      // zero violations on that exact frame. WIDE discs (host-rig palms,
+      // > 20px) measure by raw rect overlap like the body bbox; only the
+      // small fingertip discs keep the honest contact-point law.
+      const wideDisc = isDisc && f.w > 20;
       // (U7) the sanctioned work zone — the body at a declared interaction
       // (the tree carve) is staging, not occlusion.
       const fcx = f.x + f.w / 2;
       const fcy = f.y + f.h / 2;
       const inWork = WORK_ZONES.some((z) => fcx >= z.x && fcx <= z.x + z.w && fcy >= z.y && fcy <= z.y + z.h);
       if (inWork) continue;
-      if (isDisc) {
+      if (isDisc && !wideDisc) {
         const ccx = f.x + f.w / 2;
         const ccy = f.y + f.h / 2;
         const dxIn = Math.min(ccx - c.x, c.x + c.w - ccx);

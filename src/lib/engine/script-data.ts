@@ -781,7 +781,18 @@ export const NEXT_VIDEO_TITLE = 'The Trust Nobody Audits \u00b7 Episode 6';
  * theme.ts key room tone + family to that id (see TONE_BY_ID/FAM_BY_ID),
  * so the audit close renders the gold estate study, never the courtroom.
  */
-const ch2Trimmed: ChapterSpec = { ...SCRIPT[2], beats: SCRIPT[2].beats.slice(0, 8) };
+// (U4) THE ACT ENDS ON ITS LINE. The old slice(0,8) kept Citi..Sun Life
+// and dropped BOTH the cultural-layer duo beat AND the act pivot — so the
+// debut cut ended Act II on a survey statistic, mid-argument, and the
+// pivot line the narration architecture promises never played (retention
+// graphs exit at act boundaries that end on data, not on a line). The cut
+// now keeps beats 0-7 (Citi..Sun Life) AND beat 10 (the pivot); it drops
+// 8-9 (duo + France). The pivot closes the intention-action gap and hands
+// the Gucci case file its springboard. Cost: ~4s of runtime.
+const ch2Trimmed: ChapterSpec = {
+  ...SCRIPT[2],
+  beats: [...SCRIPT[2].beats.slice(0, 8), SCRIPT[2].beats[10]],
+};
 
 export const FIRST_UPLOAD_CUT: ChapterSpec[] = [
   SCRIPT[0],

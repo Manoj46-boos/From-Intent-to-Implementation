@@ -68,17 +68,6 @@ export function cadenceWeightShift(t: number): number {
   return Math.sin(cadencePhase(t) * Math.PI * 2) * 3.5;   // 1.5% of the 234-unit stand height
 }
 
-/** Parallax depth shift for background/foreground planes. */
-export function depthShift(depth: number): { dx: number; dy: number; scale: number } {
-  return {
-    dx: -camState.dx * (depth - 1) * 0.5,
-    dy: -camState.dy * (depth - 1) * 0.5,
-    scale: 1,
-  };
-}
-
-export const BG_PARALLAX = 0.45;
-
 // ── Film grain ──────────────────────────────────────────────────────────────
 let grainTile: HTMLCanvasElement | OffscreenCanvas | null = null;
 const GRAIN_T = 144;
@@ -373,23 +362,6 @@ export function inkReveal(t: number, dur = 800): number {
   return easeOutExpo(clamp01(t / dur));
 }
 
-/** flash — a 300ms warm flash when gold hardware stamps down. */
-export function flash(
-  ctx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  age: number,
-  dur = 300
-): void {
-  if (age < 0 || age > dur) return;
-  const p = 1 - clamp01(age / dur);
-  ctx.save();
-  ctx.globalCompositeOperation = 'screen';
-  ctx.fillStyle = rgba(PALETTE.key, 0.10 * p);
-  ctx.fillRect(0, 0, W, H);
-  ctx.restore();
-}
-
 /**
  * softBloom — a one-pass screen-space bloom over bright zones: samples
  * the canvas brightness via a cheap downscale approximation. In the node
@@ -676,37 +648,6 @@ export function drawRule(
   ctx.lineTo(cx - 5.5, y);
   ctx.closePath();
   ctx.fill();
-  ctx.restore();
-}
-
-/**
- * drawLaurel — two laurel branches flanking a point (used on the audit
- * card and the seal moments).
- */
-export function drawLaurel(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  r: number,
-  alpha = 0.8
-): void {
-  ctx.save();
-  ctx.strokeStyle = rgba(PALETTE.gold, alpha);
-  ctx.lineWidth = 2.2;
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(cx + side * r * 0.5, cy + r * 0.5);
-    ctx.quadraticCurveTo(cx + side * r * 1.05, cy, cx + side * r * 0.5, cy - r * 0.5);
-    ctx.stroke();
-    for (let i = 0; i < 5; i++) {
-      const p = i / 4;
-      const lx = cx + side * (r * 0.62 + Math.sin(p * Math.PI) * r * 0.34);
-      const ly = cy + r * 0.38 - p * r * 0.76;
-      ctx.beginPath();
-      ctx.ellipse(lx, ly, r * 0.10, r * 0.05, side * (0.9 - p * 1.8), 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
   ctx.restore();
 }
 

@@ -67,13 +67,6 @@ export function activeRow(g: SceneCtx, count: number, periodMs = 4600): number {
   return Math.floor(g.t / periodMs) % count;
 }
 
-/** the active row's fade envelope — 420ms ease when the row changes. */
-export function rowFocusP(g: SceneCtx, row: number, periodMs = 4600): number {
-  void row;
-  void periodMs;
-  return 1;
-}
-
 // ── (U4-2) THE SECOND VISUAL CLOCK — the plate changes SHAPE, not just
 // color. On every sentence onset the ACTIVE row re-lays out at +4% scale
 // (rowLiftK) and the inactive rows dim one value step (rowDimA), so a

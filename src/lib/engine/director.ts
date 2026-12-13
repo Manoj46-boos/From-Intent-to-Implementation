@@ -23,7 +23,7 @@ import { beatAt, chapterAt, type Timeline, type TimelineBeat } from './timeline'
 import { setFrameContext, familyOf, resetOccupancy } from './composition';
 import { collisionGuard, resetGuard, collectViolations, setGuardCaptions } from './collision';
 import { figureHeadRegistry } from './stickman-v3';
-import { drawCaptions, drawChapterCard, drawWatermark, drawProgressBar, drawChapterLabel } from './textfx';
+import { drawCaptions, drawChapterCard, drawProgressBar, drawChapterLabel } from './textfx';
 import { SceneCtx } from './scene-context';
 import { SCENE_TABLE } from './scene-registry';
 import { revealFocusAt } from './narration';
@@ -100,7 +100,12 @@ function computeGroups(tl: Timeline): Group[] {
   // the camera re-enters mid-beat with the punch, the scene clock (g.t)
   // runs on so reveals and staggers never restart, and the measured
   // median lands in the 9-15s band the contract promises.
-  const GROUP_MAX = 15000;
+  // (U3b) the caps sit INSIDE the felt band the market holds: data shots
+  // cap at 11.5s and statements at 8.2s — the explainer niche's best
+  // 10-minute films run 3-6 visible cuts/min, and the estimator timeline
+  // lands the edit at ~3.4/min with these constants (2.5/min at the old
+  // 15s/9s pair). Durations, captions and narration are untouched.
+  const GROUP_MAX = 11500;
   const GROUP_MIN = 6000;
   // (UPGRADE-R6) THE STATEMENT CAP. The 15s contract exempted the
   // statement register in practice: statement holds of 10-15s passed
@@ -110,7 +115,7 @@ function computeGroups(tl: Timeline): Group[] {
   // hold — so even a one-layout statement recomposes at least twice a
   // minute. The cap changes the GROUP clock only; durations, captions
   // and narration are untouched.
-  const STATEMENT_MAX = 9000;
+  const STATEMENT_MAX = 8200;
   const isStatementType = (t: string): boolean =>
     ['bigText', 'quoteCard', 'stampCard', 'purposeSentence'].includes(t);
   const groups: Group[] = [];
@@ -146,7 +151,35 @@ function computeGroups(tl: Timeline): Group[] {
           }
         }
       }
-      bounds.push(b.endMs);
+      // (U3a) THE LONG-SENTENCE FALLBACK. GROUP_MIN = 6000 means one
+      // sentence longer than ~9s can never be split by the boundary loop
+      // — the treeCollapse/citeCollapse mechanism sentences ran to a
+      // 22.3s single shot, the film's own contract broken on exactly the
+      // beats where attention is most expensive. The fallback walks the
+      // SEGMENTS the boundary loop produced: any segment still over the
+      // cap is cut at the first WORD onset past 55% of the cap that
+      // keeps a 3s runway on both sides — word-boundary seams hide under
+      // the per-group 220ms settle + 1.5% punch, so the seam reads as a
+      // camera beat, not a glitch. Pure in (timeline); scrub-safe.
+      if (b.endMs - b.startMs > cap) {
+        const segs = [...bounds, b.endMs];
+        for (let k = 0; k + 1 < segs.length; k++) {
+          const s0 = segs[k], s1 = segs[k + 1];
+          if (s1 - s0 <= cap) continue;
+          let cut = -1;
+          outer: for (const s of b.sentences) {
+            for (const w of s.words) {
+              const c = s.startMs + w.t;
+              if (c - s0 >= cap * 0.55 && s1 - c >= 3000 && c - s0 >= 3000) { cut = c; break outer; }
+            }
+          }
+          if (cut > 0) { segs.splice(k + 1, 0, cut); k--; }
+        }
+        bounds.length = 0;
+        bounds.push(...segs);
+      } else {
+        bounds.push(b.endMs);
+      }
       for (let k = 0; k < bounds.length - 1; k++) {
         groups.push({
           startMs: bounds[k],
@@ -325,9 +358,16 @@ function cameraFor(
   }
   // publish the camera state for the parallax readers
   const m = ctx.getTransform();
-  camState.dx = m.e - (1 - m.a) * 0 - 0;
+  // (R-C) publish the CAMERA'S OWN state in design space: the transform
+  // composes with the design-scale (W/1920), so at any non-1920 canvas the
+  // raw matrix values scaled the parallax readers' and the layout engine's
+  // mapping by W/1920 (287 guard violations at 720p, figures walked into
+  // content). Solve the composition back out:
+  const sxk = ctx.canvas.width / 1920 || 1;
+  const sCam = m.a / sxk;
+  camState.dx = m.e / sxk - 960 * (1 - sCam);
   camState.dy = 0;
-  camState.scale = m.a;
+  camState.scale = sCam;
   void lerp;
 }
 
@@ -632,7 +672,19 @@ export function drawFrame(
   // — the room carries the performance, the furniture steps back — and
   // the caption pill itself gains real air over the progress rail
   // (textfx pins the pill 50px off the foot).
-  const chromeK = familyOf(sceneType) === 'data' ? 0.34 : familyOf(sceneType) === 'host' ? 0.45 : 1;
+  // (D2b) THE WIDE-CAPTION RECESSE. On long holds the bottom fifth stacked
+  // rail + watermark + progress rail + a wide caption pill — four UI
+  // layers in one band, busy even after the M-1 recede. When the active
+  // caption segment is WIDE (≥ 12 words → a full-width two-row pill),
+  // the room furniture steps one more notch down: the caption owns the
+  // band, the chrome whispers. Accessibility rails never dim.
+  const activeCap = tl.captionLines.find((l) => t >= l.start - 60 && t <= l.end + 240);
+  const wideCaption = !!activeCap && activeCap.words.length >= 12;
+  // (D2b-ITER) THE RECEDE MUST READ. 0.45 → 0.30 measured Δ≈0 on the
+  // panel's luminance check — a recede nobody can see is not a recede.
+  // The wide-caption steps go one notch deeper: the rail + watermark
+  // whisper while the caption owns the band.
+  const chromeK = familyOf(sceneType) === 'data' ? (wideCaption ? 0.20 : 0.34) : familyOf(sceneType) === 'host' ? (wideCaption ? 0.24 : 0.45) : 1;
   if (roomFamily && !['endScreen'].includes(sceneType)) {
     drawRoomRail(ctx, W, H, roomFamily, chromeK);
   }
@@ -668,7 +720,19 @@ export function drawFrame(
 
   // the captions
   if (opts.captions !== 'off') {
-    drawCaptions(ctx, W, H, tl.captionLines, t, { scale: W / 1920, style: opts.captions === 'plain' ? 'plain' : 'karaoke' });
+    // (U13-ROOT) THE CAPTION DRAWS IN DESIGN SPACE. The screen-space chrome
+    // after the camera restore still runs inside the design-grid transform
+    // (the save at the 1920×1080 grid stays open for the chrome stack),
+    // but this call handed drawCaptions the CANVAS dims — so at any
+    // non-1920 canvas the pill computed its seat in canvas px inside a
+    // design-scaled context: at 720p the pill drew at 2/3 of its seat,
+    // OFF the foot and ON the legacy beat's NO SYSTEM card (the panel's
+    // residual T5-legacy flag). Design dims in, design coords out: the
+    // pill seats at the 1080p master's foot and wraps in the master's own
+    // widths at every canvas size — identical segments, the audit's own
+    // verification claim for U13. scale: 1 registers the pill rect in the
+    // design space the collision guard already reads.
+    drawCaptions(ctx, 1920, 1080, tl.captionLines, t, { scale: 1, style: opts.captions === 'plain' ? 'plain' : 'karaoke' });
   }
   // (UPGRADE-R10) THE OPEN LOOP GETS ITS OBJECT. The cold open lands its
   // number at ~6s (the right move), but the audit's save artifact — the

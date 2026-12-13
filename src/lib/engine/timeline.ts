@@ -195,7 +195,13 @@ export function buildTimeline(
   }
   const dataDingTimes: number[] = [];
   for (const b of beats) {
-    if (['statCards', 'surveyBars', 'readinessSplit', 'gauge', 'dotGrid'].includes(b.beat.scene.type)) {
+    // (T3/U12) THE DING CLOCK FIRES ON REAL SCENE TYPES. The old list
+    // named surveyBars / readinessBar / dotGrid / gauge — scene types
+    // that do not exist in the registry — so the glass ding silently
+    // skipped most of the counting beats it was written for. The list is
+    // the film's actual counting register: statCards, gapBars,
+    // contrastColumns, readinessSplit, h51Lock.
+    if (['statCards', 'gapBars', 'contrastColumns', 'readinessSplit', 'h51Lock'].includes(b.beat.scene.type)) {
       dataDingTimes.push(b.startMs + 1400);
     }
   }
