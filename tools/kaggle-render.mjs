@@ -89,6 +89,7 @@ const audio = require(path.join(BUILD, 'audio.js'));
 // 3) the voice manifest — measured durations, not estimates.
 //    On Kaggle set EDGE_TTS=1 and the network is available; without it we fall
 //    back to the estimator so the visual pipeline still runs end to end.
+const wordBoundariesOf = new Map();
 async function buildManifest() {
   // (UPGRADE-R7 / FIX-F04) the debut cut is the DEFAULT; --cut full opts
   // into the 26-minute assembly.
@@ -128,8 +129,15 @@ async function buildManifest() {
       for (let attempt = 0; attempt < 5 && !done; attempt++) {
         try {
           const tts = new EdgeTTS({ voice: 'en-US-AndrewMultilingualNeural' });
-          await tts.synthesize(l.text);
-          buf = tts.toBuffer();
+          // (UPG-X10) REAL WORD BOUNDARIES. The old path kept even-spread
+          // word timings; the neural stream carries true per-word offsets,
+          // so the karaoke captions and the figure's word strikes land on
+          // the actual syllables (offset/duration are 100ns ticks).
+          const res = await tts.generate(l.text, 'en-US-AndrewMultilingualNeural');
+          buf = Buffer.from(res.audio);
+          wordBoundariesOf.set(l.id, (res.wordBoundaries ?? []).map((w) => ({
+            t: Math.round(w.offset / 1e4), d: Math.round(w.duration / 1e4), w: w.text,
+          })));
           fs.writeFileSync(cache, buf);
           done = true;
         } catch (e) {
@@ -141,7 +149,10 @@ async function buildManifest() {
       if (!done) throw new Error(`tts exhausted retries: ${l.id}`);
     }
     const durMs = await mp3DurationMs(buf);       // decode via ffmpeg -f mp3 -i
-    const words = wordTimings(l.text, durMs);     // even spread; refine with per-word TTS later
+    // (UPG-X10) measured per-word boundaries when the TTS provided them;
+    // the even-spread estimator stays the offline fallback.
+    const wb = wordBoundariesOf.get(l.id) ?? null;
+    const words = wb && wb.length ? wb : wordTimings(l.text, durMs);
     manifest.lines[l.id] = { key: 's-' + l.id, durationMs: durMs, words };
   }
   return manifest;
@@ -168,6 +179,14 @@ async function mp3DurationMs(buf) {
 // override.
 const W = Number(arg('w', 1920)); const H = Number(arg('h', 1080));
 const FPS = Number(arg('fps', 30));
+// (UPG-F18) THE SILENT RENDER FAILS LOUDLY. The estimator manifest exists
+// for offline visual QA; shipping it as the film would upload a silent MP4.
+// Without EDGE_TTS the render refuses unless --allow-silent is passed
+// explicitly (offline visual pipelines opt in).
+if (!process.env.EDGE_TTS && !flag('allow-silent')) {
+  console.error('REFUSING TO RENDER: no EDGE_TTS network voice and no --allow-silent. Set EDGE_TTS=1 (measured VO + mix) or pass --allow-silent for offline visual QA (video-only).');
+  process.exit(1);
+}
 const manifest = await buildManifest();
 // (FIX-T) the cut's manifest and the cut's chapter list must build the
 // timeline TOGETHER — the old call let buildTimeline hard-wire SCRIPT,

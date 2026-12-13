@@ -408,6 +408,10 @@ export function walkIn(
   const cycles = Math.max(1,
     Math.round(Math.min(dur, Math.max(WALK_CYCLE_MS, (dist / WALK_CYCLE_GROUND) * WALK_CYCLE_MS)) / WALK_CYCLE_MS));
   const walkMs = Math.min(dur, cycles * WALK_CYCLE_MS);
+  // (UPG-V7) THE ARRIVAL PLANT. When the caller's dur outlives the gait,
+  // the old path returned phase ≈ 0.9995 forever — a mid-stride freeze
+  // for the rest of the beat. Arrival = feet together, stride released.
+  if (t >= walkMs) return { x: x1, phase: 0, walkMs };
   const p = clamp01(t / walkMs);
   const eased = p < 0.92 ? p : 0.92 + (p - 0.92) * (1 - (p - 0.92) * 8); // mild settle
   // the boardroom ease: a gentle start and a settled arrival — the old
@@ -430,6 +434,19 @@ const GESTURES: Record<string, string[]> = {
   warm: ['warm', 'openArms'],
   verdict: ['verdict', 'leanBack'],
   count: ['count1', 'count2', 'count3', 'count4'],
+  // (UPG-V2) THE SCRIPT REGISTERS. script-data.ts stages hosts with
+  // presentR / pointR / leanIn / leanBack / bow / counsel / openArms —
+  // none of which keyed a bank, so every sentence on those beats drew its
+  // target from the neutral bank and the scripted gesture read ~once.
+  presentR: ['presentR', 'presentL', 'openArms'],
+  presentL: ['presentL', 'presentR', 'openArms'],
+  pointR: ['pointR', 'presentR', 'counsel'],
+  pointL: ['pointL', 'presentL', 'counsel'],
+  leanIn: ['leanIn', 'weigh', 'wry'],
+  leanBack: ['leanBack', 'verdict', 'wry'],
+  bow: ['bow', 'warm', 'neutral'],
+  counsel: ['counsel', 'presentR', 'presentL', 'weigh'],
+  openArms: ['openArms', 'presentR', 'presentL', 'warm'],
 };
 
 export interface PoseOpts {
@@ -462,7 +479,15 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   if (o.sentenceId) {
     const bank = GESTURES[o.gesture ?? 'neutral'] ?? GESTURES.neutral;
     const h = hashStr(o.sentenceId);
-    const pick = bank[Math.floor(h * bank.length) % bank.length];
+    let pick = bank[Math.floor(h * bank.length) % bank.length];
+    // (UPG-F03b) A TARGET NEVER SITS ON ITS OWN BASE. When the hash lands
+    // the sentence on the same pose as its base register, the whole cycle
+    // blends base -> base and the hold freezes (measured on c0-host-a:
+    // four cells, zero pose delta). Advance one bank step in that case —
+    // deterministic, hash-keyed — so every sentence re-stages.
+    if (pick === o.gesture && bank.length > 1) {
+      pick = bank[(Math.floor(h * bank.length) + 1) % bank.length];
+    }
     // mirror point gestures by bias
     const biased = pick === 'pointR' && o.pointBias === 'left' ? 'pointL'
       : pick === 'pointL' && o.pointBias === 'right' ? 'pointR' : pick;

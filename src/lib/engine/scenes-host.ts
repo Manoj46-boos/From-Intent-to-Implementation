@@ -16,7 +16,7 @@ import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drif
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
-  deskEdgeY, plateFootprint,
+  deskEdgeY, plateFootprint, CAPTION_ZONE_TOP,
 } from './theme';
 import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse, microShake } from './effects';
 import { SceneCtx } from './scene-context';
@@ -325,7 +325,12 @@ export function hostScene(g: SceneCtx): void {
         return rows;
       })
     : [];
-  wrapped.forEach((ln, i) => {
+  // (UPG-V8) THE SUB STOPS ABOVE THE CAPTION BAND. The wrap had no row
+  // cap: a long thesis sub under three headline lines reached ~922px —
+  // inside the pill's reserved band (CAPTION_ZONE_TOP = 800) — and the
+  // caption printed over the copy. The wrap now ends above the band.
+  const maxRows = Math.max(1, Math.floor((CAPTION_ZONE_TOP - subY0 - 24) / 42));
+  wrapped.slice(0, maxRows).forEach((ln, i) => {
     ctx.fillText(ln, tx, subY0 + i * 42);
   });
   ctx.restore();
@@ -515,7 +520,17 @@ export function duoCounselScene(g: SceneCtx): void {
   // (3.1) the two figures FACE EACH OTHER: flip mirrors the second
   // figure's blocking toward the host (except the leave walk-out), and
   // the head's look-at chain turns the face toward its own target.
-  const heirPoseFinal = bWalk ? POSES.walkPose : poseB;
+  // (UPG-F27 / R10f) THE PAYOFF REACHES THE LISTENER'S FACE: on the
+  // beat's final sentence onset the non-speaking figure blends toward
+  // the shock pose for ~900ms — the expressive range the rig codes but
+  // no scene ever routed. Pure in (t, sentenceT); scrub-safe.
+  const lastOnset = g.sentenceOnsets && g.sentenceOnsets.length ? g.sentenceOnsets[g.sentenceOnsets.length - 1] : -1;
+  const payoffK = lastOnset >= 0 && g.sentenceT !== undefined && g.sentenceT >= lastOnset && g.sentenceT < lastOnset + 900 && !speaker2
+    ? easeOutCubic(clamp01((g.sentenceT - lastOnset) / 900)) * 0.75
+    : 0;
+  const heirPoseFinal = payoffK > 0.01
+    ? blendPose(bWalk ? POSES.walkPose : poseB, POSES.shock, payoffK)
+    : (bWalk ? POSES.walkPose : poseB);
   drawStickmanV3(ctx, bWalk ? bWalk.x : heirX, groundY, heirRigFinal, t + 600, {
     pose: heirPoseFinal,
     walkPhase: bWalk?.phase,
@@ -760,7 +775,10 @@ export function reckoningScene(g: SceneCtx): void {
   // it stamps, so both chips read as owned.
   subjectHalo(ctx, W * 0.5, H * 0.5, W * 0.17, 1.1);
   const actClaim = activeRow(g, 2, 4600);
-  const pose = poseAt(t, { gesture: 'openArms', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
+  // (UPG-F27 / R10f) THE VERDICT REGISTER ROUTES: the reckoning host now
+  // draws his sentence targets from the verdict/leanBack bank (coded since
+  // the first cut, unreachable before the R2 bank fix).
+  const pose = poseAt(t, { gesture: 'verdict', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
   drawStickmanV3(ctx, W * 0.5, stageGroundY(H), HOST_RIG, t, {
     pose,
     talk: g.speaking ? 1 : 0,
@@ -1021,8 +1039,13 @@ export function commentPromptScene(g: SceneCtx): void {
     const tailP = easeOutCubic(clamp01((t - 420) / 480));
     const tailHead = figureHeadRegistry.get('host');
     const tailAnchor = dampHeadAnchor('comment-host', tailHead);
-    const tx2 = tailAnchor ? tailAnchor.x - (tailAnchor.r + 10) : figX - 74;
-    const ty2 = tailAnchor ? tailAnchor.y + tailAnchor.r * 0.05 : ground - 234 * rig * 0.795;
+    // (UPG-F29) THE CORD STOPS AT THE SHOULDER, NOT THE CHEEK: the old
+    // anchor sat beside the face with a chevron aimed at it — a stray
+    // wire to first-time viewers. The cord now lands at the shoulder
+    // line (head anchor + 2.35r) and ends in a small gold dot, reading
+    // as a tether between the debate plate and its presenter.
+    const tx2 = tailAnchor ? tailAnchor.x - tailAnchor.r * 0.62 : figX - 74;
+    const ty2 = tailAnchor ? tailAnchor.y + tailAnchor.r * 2.35 : ground - 234 * rig * 0.795;
     ctx.save();
     ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
     ctx.lineWidth = 2.6;
@@ -1037,10 +1060,10 @@ export function commentPromptScene(g: SceneCtx): void {
     ctx.stroke();
     ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);
     ctx.beginPath();
-    ctx.moveTo(x1 + 12, y1);
-    ctx.lineTo(x1, y1 - 9);
-    ctx.lineTo(x1, y1 + 9);
-    ctx.closePath();
+    ctx.arc(x1, y1, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x0, y0, 3.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }

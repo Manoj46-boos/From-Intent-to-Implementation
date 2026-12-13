@@ -972,7 +972,11 @@ function drawHead(
   // (UPGRADE-R10 / F-3) THE BAND RIDES THE HAIR, NOT UNDER IT — the
   // silhouette mark draws after the hair mass so it is actually visible
   // on every rig the gate admits.
-  if (scale <= 2.0 || (globalThis as any).__ESTATE_THUMB__ === true) {
+  // (UPG-F26) THE MARK IS ALWAYS ON. The band was dormant at the film's
+  // staged rigs, so the thumbnail character and the film character
+  // differed by their one brand mark. The gate now admits every rig: the
+  // gold crest band reads in-film exactly as it does on the packaging.
+  if (scale <= 2.0 || scale >= 2.6 || (globalThis as any).__ESTATE_THUMB__ === true) {
     ctx.strokeStyle = rgba(spec.gild.rim, 0.6);
     ctx.lineWidth = Math.max(1.6, ry * 0.1);
     ctx.beginPath();
@@ -2511,7 +2515,11 @@ export function drawStickmanV3(
   // the near arm — the variant's gild; the Skeptic's rolled sleeve puts
   // the forearm in shirt ivory instead of metal (B4)
   const sleeveTone = spec.sleeve === 'rolled' ? '#EFE3C8' : undefined;
-  taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 4.4 * scale, 3.6 * scale, { rim: true, gild: spec.gild });
+  // (UPG-F19 / R10a) ONE MATERIAL ON THE ARM: the upper arm takes the
+  // coat ink (the legs' own treatment — ink core, gold lamp rim) so the
+  // limb reads as a SLEEVE. Gold survives at the cuff, the hand glyph
+  // and the rim sliver — the signature accent, not the limb.
+  taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 4.4 * scale, 3.6 * scale, { ink: true, tone: spec.coat[1], rim: true, rimAlpha: 0.5 });
   // (U1c) THE SHOULDER ANCHOR — the deltoid cap RESEATS over the arm
   // root before the forearm draws: on X-fold reaches the root can never
   // detach from the torso (the 1568s comment-debate pose's floating
@@ -2533,11 +2541,16 @@ export function drawStickmanV3(
     ctx.arc(nearShoulder, nearShoulderY - 0.4 * scale, nsCapR * 0.66, Math.PI * 1.05, Math.PI * 1.55);
     ctx.stroke();
   }
-  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), { rim: true, gild: spec.gild, tone: sleeveTone });
+  // (UPG-F19 / R10a) the forearm joins the sleeve material; the Skeptic's
+  // rolled sleeve keeps its shirt-ivory read, now shaded like cloth.
+  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), { ink: true, tone: sleeveTone ?? spec.coat[1], rim: true, rimAlpha: 0.46 });
   // (B4) the near elbow cap — gilded, with the rim sliver
   // (U11d) + the normal bridge across the two segment normals
-  jointCap(ctx, nearArm.ex, nearArm.ey, 3.5 * scale, spec.gild.mid, rgba(spec.gild.rim, 0.55));
-  jointBridge(ctx, nearArm.ex, nearArm.ey, nsx, nsy, strikeEndX, strikeEndY, 3.9 * scale, 3.3 * scale, spec.gild.mid);
+  // (UPG-F19 / R10a) the elbow cap and bridge join the sleeve material —
+  // no more brass ball joint at the sleeve's seam.
+  const sleeveMat = sleeveTone ?? spec.coat[1];
+  jointCap(ctx, nearArm.ex, nearArm.ey, 3.5 * scale, sleeveMat, rgba(spec.gild.rim, 0.4));
+  jointBridge(ctx, nearArm.ex, nearArm.ey, nsx, nsy, strikeEndX, strikeEndY, 3.9 * scale, 3.3 * scale, sleeveMat);
 
   // ── the wrist follow-through (B5 + B27): the hand is the last joint on
   // the whip — it lags the forearm, overshoots, and settles. Keyed to the

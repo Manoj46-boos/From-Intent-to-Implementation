@@ -43,7 +43,13 @@ export function bigTextScene(g: SceneCtx): void {
   letterbox(ctx, W, H, barsP, 0.085);
 
   const kicker = (s.kicker as string) ?? null;
-  const textCx = W * 0.42;
+  // (UPG-F08) THE PIVOTS ALTERNATE SIDES. All four statement pivots shared
+  // one composition — text left, presenter right — so by the third pivot
+  // the register read as a template. Odd chapters mirror the block: text
+  // right, presenter left, seal left. Every scripted element (kicker,
+  // rule, guard rect, seal target, walk origin) rides the same flag.
+  const alt = g.chapterIdx % 2 === 1;
+  const textCx = W * (alt ? 0.58 : 0.42);
   ctx.save();
   // (FRAME-AUDIT U4 / FLAW-10) THE FADE-IN DEAD FRAME IS GONE. The old
   // block cut in at 0.35 alpha — for ~0.8-1s after every hard cut the
@@ -108,11 +114,11 @@ export function bigTextScene(g: SceneCtx): void {
   // 0.80W it sits inside the presenter's reach, so his palm ACTS on it
   // (dims it, cracks the ledger line) instead of pointing at a target
   // ~580px away it cannot touch.
-  const seal = statementSeal(g, W * 0.735, H * 0.27, 74); // (S18) clear of the presenter's arm lane
+  const seal = statementSeal(g, W * (alt ? 0.265 : 0.735), H * 0.27, 74); // (UPG-F08) the seal rides the parity side
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
-    const standX = W * 0.885; // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
+    const standX = W * (alt ? 0.115 : 0.885); // (UPG-F08) the presenter owns the column opposite the text
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -120,7 +126,7 @@ export function bigTextScene(g: SceneCtx): void {
       // (B24) the landing gates on the walk's OWN clock (walkMs) — the
       // squash fires on the real footfall, never on a guessed duration
       // (U5 MOTION PASS) the entry walk at the boardroom cap
-      const w = walkIn(W * 1.04, standX, t, Math.max(900, Math.ceil((W * 1.04 - standX) / 0.29)));
+      const w = walkIn(alt ? -W * 0.04 : W * 1.04, standX, t, Math.max(900, Math.ceil((W * 1.04 - standX) / 0.29))); // (UPG-F08) mirrored origin
       if (t < w.walkMs) {
         fx = w.x;
         walkPhase = w.phase;
@@ -135,7 +141,7 @@ export function bigTextScene(g: SceneCtx): void {
       prevSentenceId: g.prevSentenceId,
       sentenceT: g.sentenceT,
       wordTimes: g.gWordTimes,
-      pointBias: 'left',
+      pointBias: alt ? 'right' : 'left',
     });
     subjectHalo(ctx, standX, H * 0.44, W * 0.16, 1);
     drawStickmanV3(ctx, fx, ground, rig, t, {
@@ -152,11 +158,17 @@ export function bigTextScene(g: SceneCtx): void {
       // poked in from the frame edge alone for ~0.5s — a floating prop
       // with no carrier. The folder lands WITH the hand that holds it.
       prop: walkPhase === undefined ? 'document' : undefined,
-      flip: true,
+      flip: !alt, // (UPG-F08) the mirrored figure faces the text block
       walkPhase,
       landAt,
       pointAt: t > 1150 ? { ...seal, hand: 'palm' as const } : undefined,
     });
+    // (UPG-F08) THE SEAL GETS USED. The figure's palm seats on the seal at
+    // 1150ms; the estate's own stamp furniture (impact ring + expanding
+    // seal ring) fires under the palm at that instant — the statement is
+    // sealed on screen instead of a prop hovering beside the line.
+    if (t >= 1150 && t < 1670) impactRing(ctx, seal.x + seal.w / 2, seal.y + seal.h / 2, t - 1150, 60, 340);
+    if (t >= 1150 && t < 1850) sealRing(ctx, seal.x + seal.w / 2, seal.y + seal.h / 2, 250, t - 1150);
   }
 }
 
@@ -367,7 +379,11 @@ export function stampCardScene(g: SceneCtx): void {
   // anticipation read is the classic pre-beat, and the sparsest frame
   // carries the beat's own information.
   {
-    const ghostA = 0.32 * inP; // (UX-6) the ghost doubles so the lead-in actually reads on the plate
+    // (UPG-F07) THE GHOST WHISPERS. At 0.32 alpha the verdict was READABLE
+    // half a second before the stamp — the reveal leaked its payoff. The
+    // ghost keeps its pre-seat law at a whisper (0.12): geometry reads,
+    // verdict does not.
+    const ghostA = 0.12 * inP;
     if (ghostA > 0.01) {
       ctx.save();
       ctx.globalAlpha = ghostA;
@@ -628,7 +644,7 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.textBaseline = 'middle';
     ctx.fillText(String(gi + 1), px + 44, gy + rowH * 0.34);
     setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
-    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.5);
+    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.26); // (UPG-F07) the ghost kicker whispers — geometry reads, words do not
     ctx.letterSpacing = '3px';
     ctx.fillText(questions[gi].kicker, px + 92, gy + 14);
     ctx.letterSpacing = '0px';
@@ -656,7 +672,11 @@ export function auditCardScene(g: SceneCtx): void {
     // (S47 FIX) the 1.04 lift only fires when the row has HEADROOM
     // (rowH > 96) — at the five-question geometry the lift pushed the
     // active row's second text line INTO the next row's kicker.
-    const liftK = rowH > 96 ? rowLiftK(g, i, questions.length) : 1;
+    // (UPG-V9) THE LIFT FIRES AT THE FILM'S OWN GEOMETRY. The 96px gate
+    // excluded the five-question rows (~89.5px), so the active row never
+    // led visually on the close. 86 keeps the guard and restores the lift;
+    // the -4px seat shift below already compensates the headroom.
+    const liftK = rowH > 86 ? rowLiftK(g, i, questions.length) : 1;
     const dimK = rowDimA(g, i, questions.length);
     const ry = py + 136 + i * rowH - (isActive && liftK !== 1 ? 4 : 0);
     // (U20) the camera drifts to the question the VO is on
@@ -719,7 +739,10 @@ export function auditCardScene(g: SceneCtx): void {
       wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
     }
     const qLead = Math.max(22, Math.min(30, rowH * 0.30));
-    while (wrap.length > 1 && 38 + (wrap.length - 1) * qLead + qSize * 0.42 > rowH - 8 && qSize > 20) {
+    // (UPG-F11 / R10c) THE HEIGHT FLOOR STEPS UP 20 -> 24. The 20px tail
+    // class was the least legible surface on the film's save artifact; at
+    // 24px the longest questions still fit their ~89.5px rows.
+    while (wrap.length > 1 && 38 + (wrap.length - 1) * qLead + qSize * 0.42 > rowH - 8 && qSize > 24) {
       qSize -= 2;
       setFont(ctx, FONT_UI, qSize, 600);
       wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);

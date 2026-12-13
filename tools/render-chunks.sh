@@ -2,7 +2,7 @@
 # render-chunks.sh — chunked full render of the FIRST-UPLOAD CUT (U1).
 # Each chunk fits the sandbox's per-command limit; segments concat losslessly.
 set -e
-cd /home/z/my-project/work/repo
+cd "$(dirname "$0")/.."  # (UPG-X09) checkout-relative
 DUR=614          # cut duration in seconds (probe: 613.999)
 CHUNK=88         # seconds per chunk
 FPS=30

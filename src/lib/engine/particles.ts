@@ -17,10 +17,14 @@ export type EmitterKind = 'goldDust' | 'coldAsh' | 'paperMotes' | 'lampFlare' | 
 /** The scene-family → emitter map (the director asks per beat). */
 export function emitterKindFor(sceneType: string): EmitterKind {
   if (['bigText', 'stampCard', 'auditCard', 'quoteCard'].includes(sceneType)) return 'none';
-  if (['host', 'walkHost', 'duoCounsel', 'reckoning', 'paradoxResolve'].includes(sceneType)) return 'lampFlare';
-  if (['endScreen', 'commentPrompt', 'auditClose'].includes(sceneType)) return 'goldDust';
-  if (['caseFile', 'verdictTimeline', 'assetSplit', 'h51Lock'].includes(sceneType)) return 'paperMotes';
-  if (['statCards', 'surveyBars', 'splitCards', 'wealthRiver', 'treeCollapse', 'readinessBar'].includes(sceneType)) return 'coldAsh';
+  // (UPG-X11) every emitter list is registry-aligned: the old lists named
+  // drawers that do not exist (caseFile, verdictTimeline, assetSplit,
+  // surveyBars...), so their intended emitters silently fell through to
+  // the goldDust default and most data beats never saw their particle kind.
+  if (['host', 'duoCounsel', 'reckoning'].includes(sceneType)) return 'lampFlare';
+  if (['endScreen', 'commentPrompt'].includes(sceneType)) return 'goldDust';
+  if (['caseTimeline', 'h51Lock', 'poolGrid'].includes(sceneType)) return 'paperMotes';
+  if (['statCards', 'gapBars', 'contrastColumns', 'readinessSplit', 'wealthRiver', 'treeCollapse', 'failureBars', 'citeCollapse', 'passRates'].includes(sceneType)) return 'coldAsh';
   return 'goldDust';
 }
 

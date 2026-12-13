@@ -346,8 +346,14 @@ export const DESK_DOCK = 0.645;
  */
 function deskSettle(pop: number, slidePx = 54): { dx: number; dy: number; sx: number; sy: number } {
   const p = easeOutCubic(clamp01(pop * 1.75));
+  // (UPG-V4) THE ARRIVAL CARRIES. The engine's restrained easeOutBack
+  // (c1=0.9, one pass, no wobble) was imported and never called; the
+  // settle now rides it so plates overshoot ~3.5% at the landing and
+  // settle back — classic follow-through, applied to EVERY desk arrival
+  // in one place.
+  const ob = easeOutBack(clamp01(pop * 1.75));
   const sq = settleSquash(p * 226);
-  return { dx: (1 - p) * slidePx, dy: (1 - p) * 12, sx: sq.sx, sy: sq.sy };
+  return { dx: (1 - p) * slidePx, dy: (1 - p) * 12, sx: sq.sx * (0.965 + 0.035 * ob), sy: sq.sy * (1.035 - 0.035 * ob) };
 }
 /**
  * deskContactShadow (U8) — the soft shadow an object casts on the ledger
@@ -770,7 +776,11 @@ export function proverbRowScene(g: SceneCtx): void {
     let landAt: number | undefined;
     const walkMs0 = Math.max(1500, Math.ceil((W * 1.04 - stanceOf(0)) / 0.29)); // (U5) boardroom cap
     if (siP === 0) {
-      const w = walkIn(W * 1.04, stanceOf(0), t, walkMs0);
+      // (UPG-F09) THE WALK STARTS 1100ms AHEAD of the beat clock: the
+      // figure is already mid-stride at frame 0 and crosses the card row
+      // in the beat's first third, so the staging law (cards paint over
+      // him) costs ~2s of occlusion instead of the middle third.
+      const w = walkIn(W * 1.04, stanceOf(0), t + 1100, walkMs0);
       if (t < w.walkMs) { fx = w.x; walkPhase = w.phase; }
       else if (t < w.walkMs + 226) { landAt = t - w.walkMs; fx = stanceOf(0); }
       else fx = stanceOf(0);
@@ -1053,6 +1063,16 @@ export function statCardsScene(g: SceneCtx): void {
   // the row.
   {
     const lastCard = { x: cardX(n - 1), y: cy, w: cardW(n - 1), h: ch };
+    // (UPG-F06 / R10b) THE POINT TRACKS THE REVEAL. The point arm used to
+    // park on the last card's edge from leanT1 — while an earlier card was
+    // still the only one on screen, the fingertips aimed at a ghost slot.
+    // The active card (the newest with a live narratedReveal pop) owns the
+    // strip: the arm re-stages to each landing exactly as the VO counts.
+    let actIdx = 0;
+    for (let ci2 = 0; ci2 < n; ci2++) {
+      if (narratedReveal(g, ci2, n, { dur: 900 }) > 0.12) actIdx = ci2;
+    }
+    const actCard = { x: cardX(actIdx), y: cy, w: cardW(actIdx), h: ch };
     // (A1) rig 2.8 on the audit floor; the stand clamps inside the frame
     // so the walk-in always lands fully staged, never cut at the edge
     const standX = W * 0.885; // (P3.2) the presenter column — the figure OWNS 0.86W→1.0W
@@ -1093,7 +1113,7 @@ export function statCardsScene(g: SceneCtx): void {
       // the numeral band (the upper 45% of the edge, where the big
       // number lives): the band is inside the reach envelope from the
       // 0.885W column, so the fingertip LANDS ON the edge (P3.2/B13)
-      pointAt = { x: lastCard.x + lastCard.w + 24, y: lastCard.y, w: 14, h: lastCard.h * 0.45, hand: 'point' };
+      pointAt = { x: actCard.x + actCard.w + 24, y: actCard.y, w: 14, h: actCard.h * 0.45, hand: 'point' }; // (UPG-F06) the strip rides the ACTIVE card's edge
     }
     const pose = poseAt(t + 200, {
       gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'presentR' : 'counsel',
@@ -1581,7 +1601,11 @@ export function treeCollapseScene(g: SceneCtx): void {
   deskRoom(g, 'ledger');
   const gens = (g.s.gens as { count: number; label: string; tone: string }[]) ?? [];
   const note = (g.s.note as string) ?? '';
-  const y0 = H * 0.24;
+  // (UPG-V3b) rows shift +24px and the note block seats 44px under the
+  // plate hairline: the note's two 32px lines and the founder row now
+  // hold ~9px of clear air on both sides (the old seat printed the note
+  // caps across the card edge; the first re-seat collided with the row).
+  const y0 = H * 0.24 + 24;
   const rowH = H * 0.17;
   // (M2) THE TREE CARRIES DATA MASS: the ivory document plate under the
   // tree zone — the dilution arithmetic lives on the film's own document
@@ -1889,10 +1913,13 @@ export function treeCollapseScene(g: SceneCtx): void {
     const noteMaxW = plateW2 - 110;
     const noteLines = wrapWords((w) => ctx.measureText(w).width, note, noteMaxW, 2);
     noteLines.forEach((ln, li) => {
-      ctx.fillText(ln, plateX + 86, H * 0.175 + li * 34); // (UX-4) keyed to the plate's own left margin
+      // (UPG-V3) first baseline seats 58px UNDER the plate's 0.16H top
+      // hairline — the old 0.175H seat left only ~16px of clearance, so the
+      // 32px caps crossed the card edge onto the wall.
+      ctx.fillText(ln, plateX + 86, H * 0.16 + 44 + li * 34);
     });
     ctx.restore();
-    registerText('tree-note', plateX + 86, H * 0.175 - 26, Math.min(noteMaxW, ctx.measureText(noteLines[0] ?? note).width), 34 + (noteLines.length - 1) * 34);
+    registerText('tree-note', plateX + 86, H * 0.16 + 20, Math.min(noteMaxW, ctx.measureText(noteLines[0] ?? note).width), 34 + (noteLines.length - 1) * 34);
   }
   // ── the figure: walks the row, winds up, and carves each cluster ──
   {
@@ -2465,7 +2492,7 @@ export function contrastColumnsScene(g: SceneCtx): void {
       ctx.fillText(label, col.x + 36, ry + rowH * 0.3);
       // the value bar
       const trackW = colW - 150;
-      ctx.fillStyle = rgba(PALETTE.ink, 0.08);
+      ctx.fillStyle = rgba(PALETTE.ink, 0.16); // (UPG-F21) 0.08 -> 0.16: the track reads as a scale, not air
       roundRect(ctx, col.x + 36, ry + rowH * 0.52, trackW, 18, 9);
       ctx.fill();
       const tw = trackW * clamp01(value / 100) * rp;
@@ -2630,12 +2657,12 @@ export function readinessSplitScene(g: SceneCtx): void {
       // (SK FIX + UPGRADE-R9) THE SMALLEST READING TEXT STEPS UP. The
       // stack draws RAW at 28px (the statCards ladder register) with 36px
       // leading — 1.3 line-height, no touch, readable at 480p.
-      setFont(ctx, FONT_UI, 28, 700, 'readiness-sublabel', { raw: true });
+      setFont(ctx, FONT_UI, 30, 700, 'readiness-sublabel', { raw: true }); // (UPG-F10) 28 -> 30, above the blur band
       ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
       const words = sg.label.split(' ');
       const lines = [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')];
       lines.forEach((ln, j) => {
-        ctx.fillText(ln.toUpperCase(), cx, barY + barH + 30 + j * 36);
+        ctx.fillText(ln.toUpperCase(), cx, barY + barH + 32 + j * 40); // (UPG-F10) the label band opens 40px per row
       });
       ctx.restore();
     }
@@ -2790,7 +2817,14 @@ export function wealthRiverScene(g: SceneCtx): void {
     // (frames 16–17: the gold arm ran straight through "$105T TO HEIRS";
     // the panel's re-review caught the fingertip still grazing the "0" at
     // u = 0.24 — the pinch now seats two steps higher up the curve).
-    const u = 0.16;
+    // (UPG-V5) THE HAND MEETS THE WATER. u=0.16 sat ~348px from the
+    // stance — beyond the rig's ~257px reach envelope — so the contact
+    // clamp parked the palm short of the curve and the beat read as a
+    // hover. u=0.02 pinches at the river's SOURCE (the lip under the
+    // hero): ~251px from the stance, inside reach, still below the hero's
+    // glyph band and clear of the $18T label. p0/c/p1 below already match
+    // the drawn curve, so draw and contact stay in lockstep.
+    const u = 0.02;
     const p0x = W * 0.462, p0y = H * 0.375; // (S35/SM) the river's true start — under the hero, clear of the crest
     const pcx = W * 0.265 + pullP * 22, pcy = H * 0.55; // (S35) matches the DRAWN control point (fx + pull)
     const p1x = W * 0.265, p1y = H * 0.60;
@@ -3067,7 +3101,12 @@ export function caseTimelineScene(g: SceneCtx): void {
   ctx.letterSpacing = '0px';
   ctx.restore();
   // the spine
-  const spineX = W * 0.16;
+  // (UPG-F12) THE SPINE STEPS OUT OF THE FIGURE'S LANE. 0.16W ran the
+  // gold timeline within the stance's torso envelope (0.115W + torso) —
+  // a line through the body on walk frames. 0.185W keeps the spine inside
+  // the card column's left margin and clears the shoulder; the fist-tap
+  // contact (spineX + 16) rides the same constant.
+  const spineX = W * 0.185;
   const spineY0 = H * 0.24;
   // (B12) the spine stops above the caption band — the old cut ran it to
   // 78% of frame height and parked its citation at 92%, all under the pill
@@ -3165,7 +3204,7 @@ export function caseTimelineScene(g: SceneCtx): void {
     ctx.fillStyle = PALETTE.ink;
     if (chh < 62) {
       // the tight-row budget: one line, word-ellipsized, never bleeding
-      setFont(ctx, FONT_UI, 24, 600, 'case-row-tight', { raw: true });
+      setFont(ctx, FONT_UI, 26, 600, 'case-row-tight', { raw: true }); // (UPG-F25) 24 -> 26 with the same measured ellipsis re-solve
       let txt = ev.text;
       while (txt.length > 8 && ctx.measureText(txt + '\u2026').width > cw - 190) txt = txt.slice(0, -1);
       if (txt.length < ev.text.length) txt += '\u2026';
@@ -3676,7 +3715,7 @@ export function constitutionDocScene(g: SceneCtx): void {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText('FAMILY CONSTITUTION', dx + 104, dy + 56);
-  setFont(ctx, FONT_UI, Math.max(19, LABEL_FLOOR - 10), 700);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 700); // (UPG-F15) 22 -> 26
   ctx.fillStyle = rgba(PALETTE.goldDeep, 0.9);
   ctx.letterSpacing = '3px';
   ctx.fillText('NOT LEGALLY BINDING \u2014 AND THAT IS THE POINT', dx + 104, dy + 84);
@@ -3867,7 +3906,7 @@ export function orgBodiesScene(g: SceneCtx): void {
     ctx.letterSpacing = '2px';
     ctx.fillText(b.title, bx + cw / 2, by + ch * 0.52);
     ctx.letterSpacing = '0px';
-    setFont(ctx, FONT_UI, 20, 600, 'org-sub', { raw: true });
+    setFont(ctx, FONT_UI, 26, 600, 'org-sub', { raw: true }); // (UPG-F15) 20 -> 26: the smallest content text re-enters the readable band
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
     const words = b.sub.split(' ');
     const lines: string[] = [''];

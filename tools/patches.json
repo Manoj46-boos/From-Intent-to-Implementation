@@ -1,0 +1,379 @@
+[
+ {
+  "id": "V1-mouth-and-strikes",
+  "file": "src/lib/engine/director.ts",
+  "why": "Rig consumers clock group-local gWordTimes against beat-local beatT \u2014 the mouth freezes and word strikes die on beat 2+ of every multi-beat scene group (portraitWall ch0, auditCard close). Beat-local words restore speech sync.",
+  "find": "    gWordTimes: wordTimes.map((wt) => wt + (beat.startMs - group.startMs)),",
+  "replace": "    // (UPG-V1) BEAT-LOCAL WORDS. Every rig consumer (talkAt, visemeAt,\n    // accentPulse) clocks words against g.beatT / g.t, which are BEAT-local;\n    // the old group-local shift pushed word times tens of seconds into the\n    // future on beat 2+ of a multi-beat group, so the mouth stayed shut and\n    // the accent springs never fired (portraitWall, auditCard). Beat-local\n    // words restore speech sync; blocking continuity rides prevSentenceId.\n    gWordTimes: wordTimes,"
+ },
+ {
+  "id": "V2-gesture-banks",
+  "file": "src/lib/engine/stickman.ts",
+  "why": "The script drives gestures by register names (presentR, pointR, leanIn, leanBack, bow, counsel) but GESTURES only keys neutral/present/point/weigh/warm/verdict/count \u2014 every unknown key fell back to the neutral bank, so scripted pointing beats hashed to idle poses. The bank map now covers the full script vocabulary.",
+  "find": "const GESTURES: Record<string, string[]> = {\n  neutral: ['neutral', 'counsel', 'presentR', 'presentL'],\n  present: ['presentR', 'presentL', 'openArms'],\n  point: ['pointR', 'pointL'],\n  weigh: ['weigh', 'wry', 'leanIn'],\n  warm: ['warm', 'openArms'],\n  verdict: ['verdict', 'leanBack'],\n  count: ['count1', 'count2', 'count3', 'count4'],\n};",
+  "replace": "const GESTURES: Record<string, string[]> = {\n  neutral: ['neutral', 'counsel', 'presentR', 'presentL'],\n  present: ['presentR', 'presentL', 'openArms'],\n  point: ['pointR', 'pointL'],\n  weigh: ['weigh', 'wry', 'leanIn'],\n  warm: ['warm', 'openArms'],\n  verdict: ['verdict', 'leanBack'],\n  count: ['count1', 'count2', 'count3', 'count4'],\n  // (UPG-V2) THE SCRIPT REGISTERS. script-data.ts stages hosts with\n  // presentR / pointR / leanIn / leanBack / bow / counsel / openArms \u2014\n  // none of which keyed a bank, so every sentence on those beats drew its\n  // target from the neutral bank and the scripted gesture read ~once.\n  presentR: ['presentR', 'presentL', 'openArms'],\n  presentL: ['presentL', 'presentR', 'openArms'],\n  pointR: ['pointR', 'presentR', 'counsel'],\n  pointL: ['pointL', 'presentL', 'counsel'],\n  leanIn: ['leanIn', 'weigh', 'wry'],\n  leanBack: ['leanBack', 'verdict', 'wry'],\n  bow: ['bow', 'warm', 'neutral'],\n  counsel: ['counsel', 'presentR', 'presentL', 'weigh'],\n  openArms: ['openArms', 'presentR', 'presentL', 'warm'],\n};"
+ },
+ {
+  "id": "V3-tree-note-seat",
+  "file": "src/lib/engine/scenes-data.ts",
+  "why": "treeCollapse note baseline at 0.175H vs plate top 0.16H pokes the 32px caps ~8px ABOVE the card hairline \u2014 ink printed across the card edge and onto the navy wall (verified on rendered frames). The block moves fully inside the card.",
+  "find": "    noteLines.forEach((ln, li) => {\n      ctx.fillText(ln, plateX + 86, H * 0.175 + li * 34); // (UX-4) keyed to the plate's own left margin\n    });\n    ctx.restore();\n    registerText('tree-note', plateX + 86, H * 0.175 - 26, Math.min(noteMaxW, ctx.measureText(noteLines[0] ?? note).width), 34 + (noteLines.length - 1) * 34);",
+  "replace": "    noteLines.forEach((ln, li) => {\n      // (UPG-V3) first baseline seats 58px UNDER the plate's 0.16H top\n      // hairline \u2014 the old 0.175H seat left only ~16px of clearance, so the\n      // 32px caps crossed the card edge onto the wall.\n      ctx.fillText(ln, plateX + 86, H * 0.16 + 44 + li * 34);\n    });\n    ctx.restore();\n    registerText('tree-note', plateX + 86, H * 0.16 + 20, Math.min(noteMaxW, ctx.measureText(noteLines[0] ?? note).width), 34 + (noteLines.length - 1) * 34);"
+ },
+ {
+  "id": "V3b-tree-rows-air",
+  "file": "src/lib/engine/scenes-data.ts",
+  "why": "The tree rows shift +24px so the re-seated note and the founder row hold ~9px of clear air on both sides; row pitch unchanged, all medallions stay inside the plate.",
+  "find": "  const y0 = H * 0.24;\n  const rowH = H * 0.17;",
+  "replace": "  // (UPG-V3b) rows shift +24px and the note block seats 44px under the\n  // plate hairline: the note's two 32px lines and the founder row now\n  // hold ~9px of clear air on both sides (the old seat printed the note\n  // caps across the card edge; the first re-seat collided with the row).\n  const y0 = H * 0.24 + 24;\n  const rowH = H * 0.17;"
+ },
+ {
+  "id": "V4-landing-overshoot",
+  "file": "src/lib/engine/scenes-data.ts",
+  "why": "deskSettle drives every arriving plate with monotonic easeOutCubic + squash \u2014 competent but flat. The engine ships a restrained easeOutBack that no scene calls; wiring it into the settle gives every card a one-pass ~3.5% over-scale arrival (follow-through) for free, everywhere at once.",
+  "find": "  const p = easeOutCubic(clamp01(pop * 1.75));\n  const sq = settleSquash(p * 226);\n  return { dx: (1 - p) * slidePx, dy: (1 - p) * 12, sx: sq.sx, sy: sq.sy };",
+  "replace": "  const p = easeOutCubic(clamp01(pop * 1.75));\n  // (UPG-V4) THE ARRIVAL CARRIES. The engine's restrained easeOutBack\n  // (c1=0.9, one pass, no wobble) was imported and never called; the\n  // settle now rides it so plates overshoot ~3.5% at the landing and\n  // settle back \u2014 classic follow-through, applied to EVERY desk arrival\n  // in one place.\n  const ob = easeOutBack(clamp01(pop * 1.75));\n  const sq = settleSquash(p * 226);\n  return { dx: (1 - p) * slidePx, dy: (1 - p) * 12, sx: sq.sx * (0.965 + 0.035 * ob), sy: sq.sy * (1.035 - 0.035 * ob) };"
+ },
+ {
+  "id": "V5-river-touch",
+  "file": "src/lib/engine/scenes-data.ts",
+  "why": "wealthRiver stages a pinch at Bezier u=0.16 \u2014 ~348px from the figure stance, past the rig reach (~257px at rig 2.6) \u2014 so the palm parks short of the water and the \"pinch the ribbon\" beat reads as a hover. Pinching at u=0.02 (the river source, still below the hero glyph band) puts the hand ON the water at ~251px, inside reach.",
+  "find": "    const u = 0.16;",
+  "replace": "    // (UPG-V5) THE HAND MEETS THE WATER. u=0.16 sat ~348px from the\n    // stance \u2014 beyond the rig's ~257px reach envelope \u2014 so the contact\n    // clamp parked the palm short of the curve and the beat read as a\n    // hover. u=0.02 pinches at the river's SOURCE (the lip under the\n    // hero): ~251px from the stance, inside reach, still below the hero's\n    // glyph band and clear of the $18T label. p0/c/p1 below already match\n    // the drawn curve, so draw and contact stay in lockstep.\n    const u = 0.02;"
+ },
+ {
+  "id": "V6-endscreen-captions",
+  "file": "src/lib/engine/director.ts",
+  "why": "The end screen\u2019s subscribe pill seats at 0.845H \u2014 the caption band\u2019s own seat (pill bottom H-50, two-row pills reach ~0.81H) \u2014 and captions draw AFTER scenes, so a live karaoke pill can print across the conversion row on the final beat. Captions skip the end card.",
+  "find": "  if (opts.captions !== 'off') {\n    // (U13-ROOT) THE CAPTION DRAWS IN DESIGN SPACE.",
+  "replace": "  if (opts.captions !== 'off' && sceneType !== 'endScreen') {\n    // (UPG-V6) CAPTIONS SKIP THE END CARD. The subscribe pill seats at\n    // 0.845H inside the caption band; a live karaoke pill drew OVER the\n    // conversion row on the final beat. The guard already treats the\n    // endScreen as caption-free \u2014 the renderer now agrees.\n    // (U13-ROOT) THE CAPTION DRAWS IN DESIGN SPACE."
+ },
+ {
+  "id": "V7-arrival-plant",
+  "file": "src/lib/engine/stickman.ts",
+  "why": "walkIn completes its gait at cycles*880ms but callers hold dur longer (duoCounsel leave: dur 4700ms, walkMs 880ms) \u2014 the old return kept phase at ~0.9995, a mid-stride mannequin freeze for seconds, with voice marks gated the whole time. Arrival now plants the feet.",
+  "find": "  const walkMs = Math.min(dur, cycles * WALK_CYCLE_MS);\n  const p = clamp01(t / walkMs);",
+  "replace": "  const walkMs = Math.min(dur, cycles * WALK_CYCLE_MS);\n  // (UPG-V7) THE ARRIVAL PLANT. When the caller's dur outlives the gait,\n  // the old path returned phase \u2248 0.9995 forever \u2014 a mid-stride freeze\n  // for the rest of the beat. Arrival = feet together, stride released.\n  if (t >= walkMs) return { x: x1, phase: 0, walkMs };\n  const p = clamp01(t / walkMs);"
+ },
+ {
+  "id": "V8-sub-band-cap",
+  "file": "src/lib/engine/scenes-host.ts",
+  "why": "hostScene wraps the sub with no line cap \u2014 three headline lines plus five sub rows reach ~922px, inside the caption band (y>=800), where the karaoke pill prints over the thesis line. The wrap now stops above the reserved band.",
+  "find": "  wrapped.forEach((ln, i) => {\n    ctx.fillText(ln, tx, subY0 + i * 42);\n  });",
+  "replace": "  // (UPG-V8) THE SUB STOPS ABOVE THE CAPTION BAND. The wrap had no row\n  // cap: a long thesis sub under three headline lines reached ~922px \u2014\n  // inside the pill's reserved band (CAPTION_ZONE_TOP = 800) \u2014 and the\n  // caption printed over the copy. The wrap now ends above the band.\n  const maxRows = Math.max(1, Math.floor((CAPTION_ZONE_TOP - subY0 - 24) / 42));\n  wrapped.slice(0, maxRows).forEach((ln, i) => {\n    ctx.fillText(ln, tx, subY0 + i * 42);\n  });"
+ },
+ {
+  "id": "V8b-import-band",
+  "file": "src/lib/engine/scenes-host.ts",
+  "why": "V8 needs CAPTION_ZONE_TOP imported.",
+  "find": "import {\n  PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,\n  paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,\n  deskEdgeY, plateFootprint,\n} from './theme';",
+  "replace": "import {\n  PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,\n  paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,\n  deskEdgeY, plateFootprint, CAPTION_ZONE_TOP,\n} from './theme';"
+ },
+ {
+  "id": "V9-audit-lift",
+  "file": "src/lib/engine/scenes-text.ts",
+  "why": "The active-row lift (rowLiftK) is gated to rowH > 96, but the five-question geometry gives ~89.5px rows \u2014 the lift never fires on the film\u2019s save artifact, so the row the VO is on never visually leads. Gate drops to 86 with the existing -4px seat compensation.",
+  "find": "    const liftK = rowH > 96 ? rowLiftK(g, i, questions.length) : 1;",
+  "replace": "    // (UPG-V9) THE LIFT FIRES AT THE FILM'S OWN GEOMETRY. The 96px gate\n    // excluded the five-question rows (~89.5px), so the active row never\n    // led visually on the close. 86 keeps the guard and restores the lift;\n    // the -4px seat shift below already compensates the headroom.\n    const liftK = rowH > 86 ? rowLiftK(g, i, questions.length) : 1;"
+ },
+ {
+  "id": "F17-reset-unconditional",
+  "file": "src/lib/engine/director.ts",
+  "find": "  if (collisionGuard.enabled) {\n    resetGuard(`t=${Math.round(t)}ms`);",
+  "replace": "  // (UPG-F17) THE REGISTRIES RESET EVERY FRAME, enabled or not: text/rect\n  // registrations are per-frame facts (the reach router reads the CURRENT\n  // frame's rects), so an always-on reset keeps them per-frame and bounds\n  // the memory a 47k-frame single-process render needs.\n  resetGuard(`t=${Math.round(t)}ms`);\n  if (collisionGuard.enabled) {"
+ },
+ {
+  "id": "F16-fallback-room",
+  "file": "src/lib/engine/director.ts",
+  "find": "    paintBg(ctx, 1920, 1080, gt, chapterTone);\n  }\n  ctx.restore(); // camera",
+  "replace": "    // (UPG-F16) THE FALLBACK KEEPS THE STAGE. A scene exception used to\n    // drop the frame to a bare paintBg \u2014 a multi-second blank room that\n    // reads as dead film time. The fallback holds the room world (stage\n    // floor, colonnade, desk) and \u2014 when the QA guard is on \u2014 carries a\n    // red error chip with the scene id so the harness catches the failure\n    // on the contact sheet instead of shipping silence.\n    paintBg(ctx, 1920, 1080, gt, chapterTone);\n    cadencePulse(ctx, 1920, 1080, gt, 0.7);\n    if (collisionGuard.enabled) {\n      ctx.save();\n      setFont(ctx, FONT_UI, 26, 800, 'qa-chip', { raw: true });\n      const chip = 'SCENE ERROR \\u00b7 ' + sceneId;\n      const cwChip = ctx.measureText(chip).width + 44;\n      ctx.fillStyle = 'rgba(156,62,48,0.92)';\n      ctx.beginPath();\n      ctx.roundRect(24, 24, cwChip, 46, 10);\n      ctx.fill();\n      ctx.fillStyle = '#F2EBDB';\n      ctx.textAlign = 'left';\n      ctx.textBaseline = 'middle';\n      ctx.fillText(chip, 46, 47);\n      ctx.restore();\n    }\n  }\n  ctx.restore(); // camera"
+ },
+ {
+  "id": "F16-import-cadence",
+  "file": "src/lib/engine/director.ts",
+  "find": "  impactRing, microShake, scalePunch, inkDissolve, glints, drawRule,\n} from './effects';",
+  "replace": "  impactRing, microShake, scalePunch, inkDissolve, glints, drawRule, cadencePulse,\n} from './effects';"
+ },
+ {
+  "id": "F23-statement-chrome",
+  "file": "src/lib/engine/director.ts",
+  "find": "  const chromeK = familyOf(sceneType) === 'data' ? (wideCaption ? 0.20 : 0.34) : familyOf(sceneType) === 'host' ? (wideCaption ? 0.24 : 0.45) : 1;",
+  "replace": "  // (UPG-F23) THE STATEMENT REGISTER JOINS THE CHROME BUDGET. Statements\n  // held chromeK 1.0 while carrying the least content (two serif lines\n  // plus letterbox) \u2014 the most furniture on the emptiest frame. They\n  // recede one step (0.72); captions and progress never dim.\n  const chromeK = familyOf(sceneType) === 'data' ? (wideCaption ? 0.20 : 0.34) : familyOf(sceneType) === 'host' ? (wideCaption ? 0.24 : 0.45) : familyOf(sceneType) === 'statement' ? 0.72 : 1;"
+ },
+ {
+  "id": "F22-preview-clock",
+  "file": "src/lib/engine/director.ts",
+  "find": "      const previewClock = 0;",
+  "replace": "      // (UPG-F22) THE PREVIEW SHOWS THE ROOM, NOT THE VOID. t=0 is the\n      // incoming scene's emptiest state \u2014 every reveal is narration-keyed\n      // and starts no earlier than the first sentence onset + lead\n      // (>= 240ms). 120ms seats the wall furniture (kickers pre-seat at\n      // t/220, plates land) without starting a single reveal, so the cut\n      // still plays each reveal exactly once (the M-4 law holds).\n      const previewClock = 120;"
+ },
+ {
+  "id": "F14-kicker",
+  "file": "src/lib/engine/director.ts",
+  "find": "      setFont(ctx, FONT_UI, 20, 800, 'promise-kicker', { raw: true });",
+  "replace": "      setFont(ctx, FONT_UI, 24, 800, 'promise-kicker', { raw: true });"
+ },
+ {
+  "id": "F14-qfloor",
+  "file": "src/lib/engine/director.ts",
+  "find": "        const qSize = fitText(ctx, q, W * 0.165, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700, 20);",
+  "replace": "        const qSize = fitText(ctx, q, W * 0.165, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700, 26);"
+ },
+ {
+  "id": "F14-qalpha",
+  "file": "src/lib/engine/director.ts",
+  "find": "        ctx.fillStyle = rgba(PALETTE.ivory, 0.62 * promiseK * (1 - qi * 0.1));",
+  "replace": "        ctx.fillStyle = rgba(PALETTE.ivory, 0.78 * promiseK * (1 - qi * 0.1));"
+ },
+ {
+  "id": "F19-upper-arm",
+  "file": "src/lib/engine/stickman-v3.ts",
+  "find": "  taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 4.4 * scale, 3.6 * scale, { rim: true, gild: spec.gild });",
+  "replace": "  // (UPG-F19 / R10a) ONE MATERIAL ON THE ARM: the upper arm takes the\n  // coat ink (the legs' own treatment \u2014 ink core, gold lamp rim) so the\n  // limb reads as a SLEEVE. Gold survives at the cuff, the hand glyph\n  // and the rim sliver \u2014 the signature accent, not the limb.\n  taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 4.4 * scale, 3.6 * scale, { ink: true, tone: spec.coat[1], rim: true, rimAlpha: 0.5 });"
+ },
+ {
+  "id": "F19-forearm",
+  "file": "src/lib/engine/stickman-v3.ts",
+  "find": "  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), { rim: true, gild: spec.gild, tone: sleeveTone });",
+  "replace": "  // (UPG-F19 / R10a) the forearm joins the sleeve material; the Skeptic's\n  // rolled sleeve keeps its shirt-ivory read, now shaded like cloth.\n  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), { ink: true, tone: sleeveTone ?? spec.coat[1], rim: true, rimAlpha: 0.46 });"
+ },
+ {
+  "id": "F19-elbow",
+  "file": "src/lib/engine/stickman-v3.ts",
+  "find": "  jointCap(ctx, nearArm.ex, nearArm.ey, 3.5 * scale, spec.gild.mid, rgba(spec.gild.rim, 0.55));\n  jointBridge(ctx, nearArm.ex, nearArm.ey, nsx, nsy, strikeEndX, strikeEndY, 3.9 * scale, 3.3 * scale, spec.gild.mid);",
+  "replace": "  // (UPG-F19 / R10a) the elbow cap and bridge join the sleeve material \u2014\n  // no more brass ball joint at the sleeve's seam.\n  const sleeveMat = sleeveTone ?? spec.coat[1];\n  jointCap(ctx, nearArm.ex, nearArm.ey, 3.5 * scale, sleeveMat, rgba(spec.gild.rim, 0.4));\n  jointBridge(ctx, nearArm.ex, nearArm.ey, nsx, nsy, strikeEndX, strikeEndY, 3.9 * scale, 3.3 * scale, sleeveMat);"
+ },
+ {
+  "id": "F26-band-gate",
+  "file": "src/lib/engine/stickman-v3.ts",
+  "find": "  if (scale <= 2.0 || (globalThis as any).__ESTATE_THUMB__ === true) {",
+  "replace": "  // (UPG-F26) THE MARK IS ALWAYS ON. The band was dormant at the film's\n  // staged rigs, so the thumbnail character and the film character\n  // differed by their one brand mark. The gate now admits every rig: the\n  // gold crest band reads in-film exactly as it does on the packaging.\n  if (scale <= 2.0 || scale >= 2.6 || (globalThis as any).__ESTATE_THUMB__ === true) {"
+ },
+ {
+  "id": "F06-act-card",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "    const lastCard = { x: cardX(n - 1), y: cy, w: cardW(n - 1), h: ch };",
+  "replace": "    const lastCard = { x: cardX(n - 1), y: cy, w: cardW(n - 1), h: ch };\n    // (UPG-F06 / R10b) THE POINT TRACKS THE REVEAL. The point arm used to\n    // park on the last card's edge from leanT1 \u2014 while an earlier card was\n    // still the only one on screen, the fingertips aimed at a ghost slot.\n    // The active card (the newest with a live narratedReveal pop) owns the\n    // strip: the arm re-stages to each landing exactly as the VO counts.\n    let actIdx = 0;\n    for (let ci2 = 0; ci2 < n; ci2++) {\n      if (narratedReveal(g, ci2, n, { dur: 900 }) > 0.12) actIdx = ci2;\n    }\n    const actCard = { x: cardX(actIdx), y: cy, w: cardW(actIdx), h: ch };"
+ },
+ {
+  "id": "F06-point-target",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "      pointAt = { x: lastCard.x + lastCard.w + 24, y: lastCard.y, w: 14, h: lastCard.h * 0.45, hand: 'point' };",
+  "replace": "      pointAt = { x: actCard.x + actCard.w + 24, y: actCard.y, w: 14, h: actCard.h * 0.45, hand: 'point' }; // (UPG-F06) the strip rides the ACTIVE card's edge"
+ },
+ {
+  "id": "F09-proverb-walk",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "    const walkMs0 = Math.max(1500, Math.ceil((W * 1.04 - stanceOf(0)) / 0.29)); // (U5) boardroom cap\n    if (siP === 0) {\n      const w = walkIn(W * 1.04, stanceOf(0), t, walkMs0);",
+  "replace": "    const walkMs0 = Math.max(1500, Math.ceil((W * 1.04 - stanceOf(0)) / 0.29)); // (U5) boardroom cap\n    if (siP === 0) {\n      // (UPG-F09) THE WALK STARTS 1100ms AHEAD of the beat clock: the\n      // figure is already mid-stride at frame 0 and crosses the card row\n      // in the beat's first third, so the staging law (cards paint over\n      // him) costs ~2s of occlusion instead of the middle third.\n      const w = walkIn(W * 1.04, stanceOf(0), t + 1100, walkMs0);"
+ },
+ {
+  "id": "F10-sub-font",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "      setFont(ctx, FONT_UI, 28, 700, 'readiness-sublabel', { raw: true });",
+  "replace": "      setFont(ctx, FONT_UI, 30, 700, 'readiness-sublabel', { raw: true }); // (UPG-F10) 28 -> 30, above the blur band"
+ },
+ {
+  "id": "F10-sub-lead",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "        ctx.fillText(ln.toUpperCase(), cx, barY + barH + 30 + j * 36);",
+  "replace": "        ctx.fillText(ln.toUpperCase(), cx, barY + barH + 32 + j * 40); // (UPG-F10) the label band opens 40px per row"
+ },
+ {
+  "id": "F12-spine",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "  const spineX = W * 0.16;",
+  "replace": "  // (UPG-F12) THE SPINE STEPS OUT OF THE FIGURE'S LANE. 0.16W ran the\n  // gold timeline within the stance's torso envelope (0.115W + torso) \u2014\n  // a line through the body on walk frames. 0.185W keeps the spine inside\n  // the card column's left margin and clears the shoulder; the fist-tap\n  // contact (spineX + 16) rides the same constant.\n  const spineX = W * 0.185;"
+ },
+ {
+  "id": "F15-org-sub",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "    setFont(ctx, FONT_UI, 20, 600, 'org-sub', { raw: true });",
+  "replace": "    setFont(ctx, FONT_UI, 26, 600, 'org-sub', { raw: true }); // (UPG-F15) 20 -> 26: the smallest content text re-enters the readable band"
+ },
+ {
+  "id": "F15-const-kicker",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "  setFont(ctx, FONT_UI, Math.max(19, LABEL_FLOOR - 10), 700);",
+  "replace": "  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 700); // (UPG-F15) 22 -> 26"
+ },
+ {
+  "id": "F21-track",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "      ctx.fillStyle = rgba(PALETTE.ink, 0.08);\n      roundRect(ctx, col.x + 36, ry + rowH * 0.52, trackW, 18, 9);",
+  "replace": "      ctx.fillStyle = rgba(PALETTE.ink, 0.16); // (UPG-F21) 0.08 -> 0.16: the track reads as a scale, not air\n      roundRect(ctx, col.x + 36, ry + rowH * 0.52, trackW, 18, 9);"
+ },
+ {
+  "id": "F25-tight-rows",
+  "file": "src/lib/engine/scenes-data.ts",
+  "find": "      setFont(ctx, FONT_UI, 24, 600, 'case-row-tight', { raw: true });",
+  "replace": "      setFont(ctx, FONT_UI, 26, 600, 'case-row-tight', { raw: true }); // (UPG-F25) 24 -> 26 with the same measured ellipsis re-solve"
+ },
+ {
+  "id": "F07-audit-ghost",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.5);",
+  "replace": "    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.26); // (UPG-F07) the ghost kicker whispers \u2014 geometry reads, words do not"
+ },
+ {
+  "id": "F11-audit-floor",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "    while (wrap.length > 1 && 38 + (wrap.length - 1) * qLead + qSize * 0.42 > rowH - 8 && qSize > 20) {",
+  "replace": "    // (UPG-F11 / R10c) THE HEIGHT FLOOR STEPS UP 20 -> 24. The 20px tail\n    // class was the least legible surface on the film's save artifact; at\n    // 24px the longest questions still fit their ~89.5px rows.\n    while (wrap.length > 1 && 38 + (wrap.length - 1) * qLead + qSize * 0.42 > rowH - 8 && qSize > 24) {"
+ },
+ {
+  "id": "F27-reckoning-gesture",
+  "file": "src/lib/engine/scenes-host.ts",
+  "find": "  const pose = poseAt(t, { gesture: 'openArms', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });",
+  "replace": "  // (UPG-F27 / R10f) THE VERDICT REGISTER ROUTES: the reckoning host now\n  // draws his sentence targets from the verdict/leanBack bank (coded since\n  // the first cut, unreachable before the R2 bank fix).\n  const pose = poseAt(t, { gesture: 'verdict', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });"
+ },
+ {
+  "id": "F27-duo-payoff",
+  "file": "src/lib/engine/scenes-host.ts",
+  "find": "  const heirPoseFinal = bWalk ? POSES.walkPose : poseB;",
+  "replace": "  // (UPG-F27 / R10f) THE PAYOFF REACHES THE LISTENER'S FACE: on the\n  // beat's final sentence onset the non-speaking figure blends toward\n  // the shock pose for ~900ms \u2014 the expressive range the rig codes but\n  // no scene ever routed. Pure in (t, sentenceT); scrub-safe.\n  const lastOnset = g.sentenceOnsets && g.sentenceOnsets.length ? g.sentenceOnsets[g.sentenceOnsets.length - 1] : -1;\n  const payoffK = lastOnset >= 0 && g.sentenceT !== undefined && g.sentenceT >= lastOnset && g.sentenceT < lastOnset + 900 && !speaker2\n    ? easeOutCubic(clamp01((g.sentenceT - lastOnset) / 900)) * 0.75\n    : 0;\n  const heirPoseFinal = payoffK > 0.01\n    ? blendPose(bWalk ? POSES.walkPose : poseB, POSES.shock, payoffK)\n    : (bWalk ? POSES.walkPose : poseB);"
+ },
+ {
+  "id": "F29-cord-target",
+  "file": "src/lib/engine/scenes-host.ts",
+  "find": "    const tx2 = tailAnchor ? tailAnchor.x - (tailAnchor.r + 10) : figX - 74;\n    const ty2 = tailAnchor ? tailAnchor.y + tailAnchor.r * 0.05 : ground - 234 * rig * 0.795;",
+  "replace": "    // (UPG-F29) THE CORD STOPS AT THE SHOULDER, NOT THE CHEEK: the old\n    // anchor sat beside the face with a chevron aimed at it \u2014 a stray\n    // wire to first-time viewers. The cord now lands at the shoulder\n    // line (head anchor + 2.35r) and ends in a small gold dot, reading\n    // as a tether between the debate plate and its presenter.\n    const tx2 = tailAnchor ? tailAnchor.x - tailAnchor.r * 0.62 : figX - 74;\n    const ty2 = tailAnchor ? tailAnchor.y + tailAnchor.r * 2.35 : ground - 234 * rig * 0.795;"
+ },
+ {
+  "id": "F29-cord-dots",
+  "file": "src/lib/engine/scenes-host.ts",
+  "find": "    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);\n    ctx.beginPath();\n    ctx.moveTo(x1 + 12, y1);\n    ctx.lineTo(x1, y1 - 9);\n    ctx.lineTo(x1, y1 + 9);\n    ctx.closePath();\n    ctx.fill();\n    ctx.restore();",
+  "replace": "    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);\n    ctx.beginPath();\n    ctx.arc(x1, y1, 3.4, 0, Math.PI * 2);\n    ctx.fill();\n    ctx.beginPath();\n    ctx.arc(x0, y0, 3.4, 0, Math.PI * 2);\n    ctx.fill();\n    ctx.restore();"
+ },
+ {
+  "id": "F30-vignette",
+  "file": "src/lib/engine/theme.ts",
+  "find": "  g.addColorStop(1, rgba('#030509', 0.33 * strength));",
+  "replace": "  g.addColorStop(1, rgba('#030509', 0.24 * strength)); // (UPG-F30) 0.33 -> 0.24: the corners keep their last register under the chrome band"
+ },
+ {
+  "id": "F27-delete-reactions",
+  "file": "src/lib/engine/scene-context.ts",
+  "find": "/**\n * The reaction system \u2014 the camera's push windows. A scene declares a\n * reaction beat (start, dur, faceScale); the director pushes in and the\n * host's face enlarges for that window. Deterministic in t.\n */\nexport interface Reaction {\n  start: number;\n  dur: number;\n  faceTarget: number;\n  pose?: string;\n}\n\nconst REACTIONS = new Map<string, Reaction[]>();\n\nexport function declareReactions(sceneKey: string, rs: Reaction[]): void {\n  REACTIONS.set(sceneKey, rs);\n}\n\nexport function reactionsFor(sceneKey: string): Reaction[] {\n  return REACTIONS.get(sceneKey) ?? [];\n}\n\n/** The active reaction at scene-group time t (null outside windows). */\nexport function reactionAt(sceneKey: string, t: number): { r: Reaction; p: number; out: number } | null {\n  const rs = reactionsFor(sceneKey);\n  for (const r of rs) {\n    if (t >= r.start && t < r.start + r.dur) {\n      const inP = Math.min(1, (t - r.start) / 500);\n      const outP = Math.max(0, (t - (r.start + r.dur - 500)) / 500);\n      return { r, p: inP, out: outP };\n    }\n  }\n  return null;\n}",
+  "replace": "// (UPG-F27 / R10f) the never-wired Reaction declaration system is deleted \u2014\n// the camera push and face-pop windows it duplicated are owned by the\n// narration-keyed revealFocus registry (narration.ts) in production."
+ },
+ {
+  "id": "X11-composition",
+  "file": "src/lib/engine/composition.ts",
+  "find": "const HOST_FAMILY_TYPES = new Set([\n  'host', 'duoCounsel', 'auditClose', 'endScreen', 'commentPrompt',\n  'walkHost', 'sealStamp', 'paradoxResolve', 'reckoning',\n]);",
+  "replace": "// (UPG-X11) THE FAMILY LISTS ALIGN TO THE REGISTRY. walkHost, sealStamp,\n// paradoxResolve and auditClose have no drawer in scene-registry.ts \u2014 a\n// script beat with those types would render the bare-room fallback while\n// the family lists promised them chrome. The phantom names are gone.\nconst HOST_FAMILY_TYPES = new Set([\n  'host', 'duoCounsel', 'endScreen', 'commentPrompt', 'reckoning',\n]);"
+ },
+ {
+  "id": "X11-gates",
+  "file": "src/lib/engine/gates.ts",
+  "find": "const LIVING_FIGURE = new Set(['host', 'duoCounsel', 'reckoning', 'walkHost', 'sealStamp', 'paradoxResolve']);",
+  "replace": "const LIVING_FIGURE = new Set(['host', 'duoCounsel', 'reckoning']); // (UPG-X11) registry-aligned"
+ },
+ {
+  "id": "X11-particles",
+  "file": "src/lib/engine/particles.ts",
+  "find": "  if (['host', 'walkHost', 'duoCounsel', 'reckoning', 'paradoxResolve'].includes(sceneType)) return 'lampFlare';\n  if (['endScreen', 'commentPrompt', 'auditClose'].includes(sceneType)) return 'goldDust';\n  if (['caseFile', 'verdictTimeline', 'assetSplit', 'h51Lock'].includes(sceneType)) return 'paperMotes';\n  if (['statCards', 'surveyBars', 'splitCards', 'wealthRiver', 'treeCollapse', 'readinessBar'].includes(sceneType)) return 'coldAsh';",
+  "replace": "  // (UPG-X11) every emitter list is registry-aligned: the old lists named\n  // drawers that do not exist (caseFile, verdictTimeline, assetSplit,\n  // surveyBars...), so their intended emitters silently fell through to\n  // the goldDust default and most data beats never saw their particle kind.\n  if (['host', 'duoCounsel', 'reckoning'].includes(sceneType)) return 'lampFlare';\n  if (['endScreen', 'commentPrompt'].includes(sceneType)) return 'goldDust';\n  if (['caseTimeline', 'h51Lock', 'poolGrid'].includes(sceneType)) return 'paperMotes';\n  if (['statCards', 'gapBars', 'contrastColumns', 'readinessSplit', 'wealthRiver', 'treeCollapse', 'failureBars', 'citeCollapse', 'passRates'].includes(sceneType)) return 'coldAsh';"
+ },
+ {
+  "id": "F28-readme",
+  "file": "README.md",
+  "find": "- **~340 spoken lines** of neural voiceover (free Microsoft/Edge voices, per-beat vocal direction: calm/urgent/reveal)",
+  "replace": "- **~300 spoken sentences** of neural voiceover (free Microsoft/Edge voices, per-beat vocal direction: calm/urgent/reveal); measured per-word Edge-TTS boundaries drive the karaoke captions"
+ },
+ {
+  "id": "F18-silent-guard",
+  "file": "tools/kaggle-render.mjs",
+  "find": "const manifest = await buildManifest();",
+  "replace": "// (UPG-F18) THE SILENT RENDER FAILS LOUDLY. The estimator manifest exists\n// for offline visual QA; shipping it as the film would upload a silent MP4.\n// Without EDGE_TTS the render refuses unless --allow-silent is passed\n// explicitly (offline visual pipelines opt in).\nif (!process.env.EDGE_TTS && !flag('allow-silent')) {\n  console.error('REFUSING TO RENDER: no EDGE_TTS network voice and no --allow-silent. Set EDGE_TTS=1 (measured VO + mix) or pass --allow-silent for offline visual QA (video-only).');\n  process.exit(1);\n}\nconst manifest = await buildManifest();"
+ },
+ {
+  "id": "X10-map",
+  "file": "tools/kaggle-render.mjs",
+  "find": "async function buildManifest() {",
+  "replace": "const wordBoundariesOf = new Map();\nasync function buildManifest() {"
+ },
+ {
+  "id": "X10-generate",
+  "file": "tools/kaggle-render.mjs",
+  "find": "        try {\n          const tts = new EdgeTTS({ voice: 'en-US-AndrewMultilingualNeural' });\n          await tts.synthesize(l.text);\n          buf = tts.toBuffer();\n          fs.writeFileSync(cache, buf);\n          done = true;",
+  "replace": "        try {\n          const tts = new EdgeTTS({ voice: 'en-US-AndrewMultilingualNeural' });\n          // (UPG-X10) REAL WORD BOUNDARIES. The old path kept even-spread\n          // word timings; the neural stream carries true per-word offsets,\n          // so the karaoke captions and the figure's word strikes land on\n          // the actual syllables (offset/duration are 100ns ticks).\n          const res = await tts.generate(l.text, 'en-US-AndrewMultilingualNeural');\n          buf = Buffer.from(res.audio);\n          wordBoundariesOf.set(l.id, (res.wordBoundaries ?? []).map((w) => ({\n            t: Math.round(w.offset / 1e4), d: Math.round(w.duration / 1e4), w: w.text,\n          })));\n          fs.writeFileSync(cache, buf);\n          done = true;"
+ },
+ {
+  "id": "X10-words",
+  "file": "tools/kaggle-render.mjs",
+  "find": "    const durMs = await mp3DurationMs(buf);       // decode via ffmpeg -f mp3 -i\n    const words = wordTimings(l.text, durMs);     // even spread; refine with per-word TTS later\n    manifest.lines[l.id] = { key: 's-' + l.id, durationMs: durMs, words };",
+  "replace": "    const durMs = await mp3DurationMs(buf);       // decode via ffmpeg -f mp3 -i\n    // (UPG-X10) measured per-word boundaries when the TTS provided them;\n    // the even-spread estimator stays the offline fallback.\n    const wb = wordBoundariesOf.get(l.id) ?? null;\n    const words = wb && wb.length ? wb : wordTimings(l.text, durMs);\n    manifest.lines[l.id] = { key: 's-' + l.id, durationMs: durMs, words };"
+ },
+ {
+  "id": "X09-evidence",
+  "file": "tools/render-evidence.mjs",
+  "find": "const REPO = '/home/z/my-project/repo-stickman';",
+  "replace": "const REPO = new URL('..', import.meta.url).pathname; // (UPG-X09) checkout-relative, not a sandbox absolute path"
+ },
+ {
+  "id": "X09-sweep",
+  "file": "tools/sweep-audit.mjs",
+  "find": "const REPO = '/home/z/my-project/repo-stickman';",
+  "replace": "const REPO = new URL('..', import.meta.url).pathname; // (UPG-X09) checkout-relative"
+ },
+ {
+  "id": "X09-chunks",
+  "file": "tools/render-chunks.sh",
+  "find": "cd /home/z/my-project/work/repo",
+  "replace": "cd \"$(dirname \"$0\")/..\"  # (UPG-X09) checkout-relative"
+ },
+ {
+  "id": "F08-textcx",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "  const kicker = (s.kicker as string) ?? null;\n  const textCx = W * 0.42;",
+  "replace": "  const kicker = (s.kicker as string) ?? null;\n  // (UPG-F08) THE PIVOTS ALTERNATE SIDES. All four statement pivots shared\n  // one composition \u2014 text left, presenter right \u2014 so by the third pivot\n  // the register read as a template. Odd chapters mirror the block: text\n  // right, presenter left, seal left. Every scripted element (kicker,\n  // rule, guard rect, seal target, walk origin) rides the same flag.\n  const alt = g.chapterIdx % 2 === 1;\n  const textCx = W * (alt ? 0.58 : 0.42);"
+ },
+ {
+  "id": "F08-seal",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "  const seal = statementSeal(g, W * 0.735, H * 0.27, 74); // (S18) clear of the presenter's arm lane",
+  "replace": "  const seal = statementSeal(g, W * (alt ? 0.265 : 0.735), H * 0.27, 74); // (UPG-F08) the seal rides the parity side"
+ },
+ {
+  "id": "F08-standx",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "    const standX = W * 0.885; // (P3.2) the presenter column \u2014 the figure OWNS 0.86W\u21921.0W",
+  "replace": "    const standX = W * (alt ? 0.115 : 0.885); // (UPG-F08) the presenter owns the column opposite the text"
+ },
+ {
+  "id": "F08-walk",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "      const w = walkIn(W * 1.04, standX, t, Math.max(900, Math.ceil((W * 1.04 - standX) / 0.29)));",
+  "replace": "      const w = walkIn(alt ? -W * 0.04 : W * 1.04, standX, t, Math.max(900, Math.ceil((W * 1.04 - standX) / 0.29))); // (UPG-F08) mirrored origin"
+ },
+ {
+  "id": "F08-pointbias",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "      wordTimes: g.gWordTimes,\n      pointBias: 'left',\n    });\n    subjectHalo(ctx, standX, H * 0.44, W * 0.16, 1);",
+  "replace": "      wordTimes: g.gWordTimes,\n      pointBias: alt ? 'right' : 'left',\n    });\n    subjectHalo(ctx, standX, H * 0.44, W * 0.16, 1);"
+ },
+ {
+  "id": "F08-flip",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "      prop: walkPhase === undefined ? 'document' : undefined,\n      flip: true,",
+  "replace": "      prop: walkPhase === undefined ? 'document' : undefined,\n      flip: !alt, // (UPG-F08) the mirrored figure faces the text block"
+ },
+ {
+  "id": "F08-seal-stamp",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "    pointAt: t > 1150 ? { ...seal, hand: 'palm' as const } : undefined,\n    });\n  }",
+  "replace": "    pointAt: t > 1150 ? { ...seal, hand: 'palm' as const } : undefined,\n    });\n    // (UPG-F08) THE SEAL GETS USED. The figure's palm seats on the seal at\n    // 1150ms; the estate's own stamp furniture (impact ring + expanding\n    // seal ring) fires under the palm at that instant \u2014 the statement is\n    // sealed on screen instead of a prop hovering beside the line.\n    if (t >= 1150 && t < 1670) impactRing(ctx, seal.x + seal.w / 2, seal.y + seal.h / 2, t - 1150, 60, 340);\n    if (t >= 1150 && t < 1850) sealRing(ctx, seal.x + seal.w / 2, seal.y + seal.h / 2, 250, t - 1150);\n  }"
+ },
+ {
+  "id": "F07-stamp-ghost (scenes-text)",
+  "file": "src/lib/engine/scenes-text.ts",
+  "find": "    const ghostA = 0.32 * inP; // (UX-6) the ghost doubles so the lead-in actually reads on the plate",
+  "replace": "    // (UPG-F07) THE GHOST WHISPERS. At 0.32 alpha the verdict was READABLE\n    // half a second before the stamp \u2014 the reveal leaked its payoff. The\n    // ghost keeps its pre-seat law at a whisper (0.12): geometry reads,\n    // verdict does not.\n    const ghostA = 0.12 * inP;"
+ },
+ {
+  "id": "F03b-target-not-base",
+  "file": "src/lib/engine/stickman.ts",
+  "find": "    const pick = bank[Math.floor(h * bank.length) % bank.length];",
+  "replace": "    let pick = bank[Math.floor(h * bank.length) % bank.length];\n    // (UPG-F03b) A TARGET NEVER SITS ON ITS OWN BASE. When the hash lands\n    // the sentence on the same pose as its base register, the whole cycle\n    // blends base -> base and the hold freezes (measured on c0-host-a:\n    // four cells, zero pose delta). Advance one bank step in that case \u2014\n    // deterministic, hash-keyed \u2014 so every sentence re-stages.\n    if (pick === o.gesture && bank.length > 1) {\n      pick = bank[(Math.floor(h * bank.length) + 1) % bank.length];\n    }"
+ }
+]

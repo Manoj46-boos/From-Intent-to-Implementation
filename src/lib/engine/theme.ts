@@ -1340,7 +1340,7 @@ export function vignette(
   );
   g.addColorStop(0, 'rgba(0,0,0,0)');
   g.addColorStop(0.72, rgba('#04070D', 0.10 * strength));
-  g.addColorStop(1, rgba('#030509', 0.33 * strength));
+  g.addColorStop(1, rgba('#030509', 0.24 * strength)); // (UPG-F30) 0.33 -> 0.24: the corners keep their last register under the chrome band
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
   ctx.restore();

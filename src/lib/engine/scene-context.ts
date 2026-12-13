@@ -44,37 +44,6 @@ export interface SceneCtx {
   chapterTone: RoomTone;
 }
 
-/**
- * The reaction system — the camera's push windows. A scene declares a
- * reaction beat (start, dur, faceScale); the director pushes in and the
- * host's face enlarges for that window. Deterministic in t.
- */
-export interface Reaction {
-  start: number;
-  dur: number;
-  faceTarget: number;
-  pose?: string;
-}
-
-const REACTIONS = new Map<string, Reaction[]>();
-
-export function declareReactions(sceneKey: string, rs: Reaction[]): void {
-  REACTIONS.set(sceneKey, rs);
-}
-
-export function reactionsFor(sceneKey: string): Reaction[] {
-  return REACTIONS.get(sceneKey) ?? [];
-}
-
-/** The active reaction at scene-group time t (null outside windows). */
-export function reactionAt(sceneKey: string, t: number): { r: Reaction; p: number; out: number } | null {
-  const rs = reactionsFor(sceneKey);
-  for (const r of rs) {
-    if (t >= r.start && t < r.start + r.dur) {
-      const inP = Math.min(1, (t - r.start) / 500);
-      const outP = Math.max(0, (t - (r.start + r.dur - 500)) / 500);
-      return { r, p: inP, out: outP };
-    }
-  }
-  return null;
-}
+// (UPG-F27 / R10f) the never-wired Reaction declaration system is deleted —
+// the camera push and face-pop windows it duplicated are owned by the
+// narration-keyed revealFocus registry (narration.ts) in production.

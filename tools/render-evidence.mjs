@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createCanvas, registerFont } from 'canvas';
 
 const require = createRequire(import.meta.url);
-const REPO = '/home/z/my-project/repo-stickman';
+const REPO = new URL('..', import.meta.url).pathname; // (UPG-X09) checkout-relative, not a sandbox absolute path
 const BUILD = path.join(REPO, '.estate-build');
 
 const arg = (name, def = undefined) => {

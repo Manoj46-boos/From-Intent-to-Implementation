@@ -66,7 +66,7 @@ const PULSE_COVERED = new Set([
   'purposeSentence', 'heirsLadder', 'wiringGap', 'tailChart',
   'bigText', 'endScreen', 'quoteCard', 'stampCard', 'auditCard', 'commentPrompt',
 ]);
-const LIVING_FIGURE = new Set(['host', 'duoCounsel', 'reckoning', 'walkHost', 'sealStamp', 'paradoxResolve']);
+const LIVING_FIGURE = new Set(['host', 'duoCounsel', 'reckoning']); // (UPG-X11) registry-aligned
 
 export function cadenceGates(beats: GateBeatLike[]): GateResult[] {
   let lastKey = '';

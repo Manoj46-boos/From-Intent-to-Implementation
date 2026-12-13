@@ -29,9 +29,12 @@ export const AREA_FLOORS = {
 };
 
 /** Scene types that always stage the presenter (the host family). */
+// (UPG-X11) THE FAMILY LISTS ALIGN TO THE REGISTRY. walkHost, sealStamp,
+// paradoxResolve and auditClose have no drawer in scene-registry.ts — a
+// script beat with those types would render the bare-room fallback while
+// the family lists promised them chrome. The phantom names are gone.
 const HOST_FAMILY_TYPES = new Set([
-  'host', 'duoCounsel', 'auditClose', 'endScreen', 'commentPrompt',
-  'walkHost', 'sealStamp', 'paradoxResolve', 'reckoning',
+  'host', 'duoCounsel', 'endScreen', 'commentPrompt', 'reckoning',
 ]);
 const STATEMENT_FAMILY_TYPES = new Set(['bigText', 'quoteCard', 'auditCard', 'stampCard']);
 

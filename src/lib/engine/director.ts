@@ -16,7 +16,7 @@ import {
 } from './theme';
 import {
   camState, drawGrain, silkWipe, letterbox, lampBloom, lightSweep,
-  impactRing, microShake, scalePunch, inkDissolve, glints, drawRule,
+  impactRing, microShake, scalePunch, inkDissolve, glints, drawRule, cadencePulse,
 } from './effects';
 import { drawParticles, emitterKindFor } from './particles';
 import { beatAt, chapterAt, type Timeline, type TimelineBeat } from './timeline';
@@ -387,8 +387,12 @@ export function drawFrame(
   ctx.fillStyle = PALETTE.bgTop;
   ctx.fillRect(0, 0, W, H);
 
+  // (UPG-F17) THE REGISTRIES RESET EVERY FRAME, enabled or not: text/rect
+  // registrations are per-frame facts (the reach router reads the CURRENT
+  // frame's rects), so an always-on reset keeps them per-frame and bounds
+  // the memory a 47k-frame single-process render needs.
+  resetGuard(`t=${Math.round(t)}ms`);
   if (collisionGuard.enabled) {
-    resetGuard(`t=${Math.round(t)}ms`);
     // (B22) the guard now knows whether captions are live — the caption-zone
     // sweep only fires when the pill's band is actually reserved
     // (FRAME-AUDIT BUG-3) "live" is FRAME-ACCURATE: a caption line must
@@ -542,7 +546,13 @@ export function drawFrame(
     speaking,
     wordTimes,
     wordTexts,
-    gWordTimes: wordTimes.map((wt) => wt + (beat.startMs - group.startMs)),
+    // (UPG-V1) BEAT-LOCAL WORDS. Every rig consumer (talkAt, visemeAt,
+    // accentPulse) clocks words against g.beatT / g.t, which are BEAT-local;
+    // the old group-local shift pushed word times tens of seconds into the
+    // future on beat 2+ of a multi-beat group, so the mouth stayed shut and
+    // the accent springs never fired (portraitWall, auditCard). Beat-local
+    // words restore speech sync; blocking continuity rides prevSentenceId.
+    gWordTimes: wordTimes,
     sentenceId: act?.lineId,
     prevSentenceId: prevActLineId,
     sentenceT: act ? t - act.startMs : undefined,
@@ -579,7 +589,13 @@ export function drawFrame(
       // void) while the cut plays each reveal exactly once. Wipe progress
       // still drives the veil below.
       const wipeP = clamp01((t - cardNow.startMs) / Math.max(1, cardNow.endMs - cardNow.startMs));
-      const previewClock = 0;
+      // (UPG-F22) THE PREVIEW SHOWS THE ROOM, NOT THE VOID. t=0 is the
+      // incoming scene's emptiest state — every reveal is narration-keyed
+      // and starts no earlier than the first sentence onset + lead
+      // (>= 240ms). 120ms seats the wall furniture (kickers pre-seat at
+      // t/220, plates land) without starting a single reveal, so the cut
+      // still plays each reveal exactly once (the M-4 law holds).
+      const previewClock = 120;
       let drew = false;
       if (nextBeat) {
         const nextType = String(nextBeat.beat.scene.type);
@@ -626,7 +642,29 @@ export function drawFrame(
       sceneRenderErrors.push({ scene: sceneId, message: msg });
       console.warn(`[director] scene render error (${sceneId}):`, msg);
     }
+    // (UPG-F16) THE FALLBACK KEEPS THE STAGE. A scene exception used to
+    // drop the frame to a bare paintBg — a multi-second blank room that
+    // reads as dead film time. The fallback holds the room world (stage
+    // floor, colonnade, desk) and — when the QA guard is on — carries a
+    // red error chip with the scene id so the harness catches the failure
+    // on the contact sheet instead of shipping silence.
     paintBg(ctx, 1920, 1080, gt, chapterTone);
+    cadencePulse(ctx, 1920, 1080, gt, 0.7);
+    if (collisionGuard.enabled) {
+      ctx.save();
+      setFont(ctx, FONT_UI, 26, 800, 'qa-chip', { raw: true });
+      const chip = 'SCENE ERROR \u00b7 ' + sceneId;
+      const cwChip = ctx.measureText(chip).width + 44;
+      ctx.fillStyle = 'rgba(156,62,48,0.92)';
+      ctx.beginPath();
+      ctx.roundRect(24, 24, cwChip, 46, 10);
+      ctx.fill();
+      ctx.fillStyle = '#F2EBDB';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(chip, 46, 47);
+      ctx.restore();
+    }
   }
   ctx.restore(); // camera
 
@@ -684,7 +722,11 @@ export function drawFrame(
   // panel's luminance check — a recede nobody can see is not a recede.
   // The wide-caption steps go one notch deeper: the rail + watermark
   // whisper while the caption owns the band.
-  const chromeK = familyOf(sceneType) === 'data' ? (wideCaption ? 0.20 : 0.34) : familyOf(sceneType) === 'host' ? (wideCaption ? 0.24 : 0.45) : 1;
+  // (UPG-F23) THE STATEMENT REGISTER JOINS THE CHROME BUDGET. Statements
+  // held chromeK 1.0 while carrying the least content (two serif lines
+  // plus letterbox) — the most furniture on the emptiest frame. They
+  // recede one step (0.72); captions and progress never dim.
+  const chromeK = familyOf(sceneType) === 'data' ? (wideCaption ? 0.20 : 0.34) : familyOf(sceneType) === 'host' ? (wideCaption ? 0.24 : 0.45) : familyOf(sceneType) === 'statement' ? 0.72 : 1;
   if (roomFamily && !['endScreen'].includes(sceneType)) {
     drawRoomRail(ctx, W, H, roomFamily, chromeK);
   }
@@ -719,7 +761,11 @@ export function drawFrame(
   }
 
   // the captions
-  if (opts.captions !== 'off') {
+  if (opts.captions !== 'off' && sceneType !== 'endScreen') {
+    // (UPG-V6) CAPTIONS SKIP THE END CARD. The subscribe pill seats at
+    // 0.845H inside the caption band; a live karaoke pill drew OVER the
+    // conversion row on the final beat. The guard already treats the
+    // endScreen as caption-free — the renderer now agrees.
     // (U13-ROOT) THE CAPTION DRAWS IN DESIGN SPACE. The screen-space chrome
     // after the camera restore still runs inside the design-grid transform
     // (the save at the 1920×1080 grid stays open for the chrome stack),
@@ -773,7 +819,7 @@ export function drawFrame(
       ctx.translate(0, (1 - easeOutExpo(clamp01((t - wStart) / 500))) * 18);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      setFont(ctx, FONT_UI, 20, 800, 'promise-kicker', { raw: true });
+      setFont(ctx, FONT_UI, 24, 800, 'promise-kicker', { raw: true });
       ctx.fillStyle = rgba(PALETTE.gold, 0.72 * promiseK);
       ctx.letterSpacing = '5px';
       ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.035, H * 0.315);
@@ -786,9 +832,9 @@ export function drawFrame(
         // (the open promise's one job is to be legible). The block now fits
         // 0.165W of wall left of the figure's lane and the ink rises a full
         // read class: the five questions survive the phone.
-        const qSize = fitText(ctx, q, W * 0.165, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700, 20);
+        const qSize = fitText(ctx, q, W * 0.165, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700, 26);
         setFont(ctx, FONT_UI, qSize, 700);
-        ctx.fillStyle = rgba(PALETTE.ivory, 0.62 * promiseK * (1 - qi * 0.1));
+        ctx.fillStyle = rgba(PALETTE.ivory, 0.78 * promiseK * (1 - qi * 0.1));
         ctx.fillText(q, W * 0.035, H * 0.375 + qi * 54);
       });
       drawRule(ctx, W * 0.035 + 130, H * 0.345, W * 0.12, 0.6 * promiseK);
