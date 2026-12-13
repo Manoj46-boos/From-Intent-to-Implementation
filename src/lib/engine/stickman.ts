@@ -209,6 +209,26 @@ export const POSES: Record<string, Pose> = {
     lAU: 28, lAL: 32, lHand: 'grip',
     smile: 0.24,
   }),
+  // (FIG-06 / ACTING RANGE) THE BRACE — both hands grip the desk edge,
+  // torso pitched into the room: the beat where the weight of the argument
+  // lands (the synthesis stamp, the paradox resolve). The pose the figure
+  // never struck in 26 minutes — the banker leaning INTO his own desk.
+  brace: POSE({
+    lean: 7, rootY: 3, headTilt: -2, headYaw: 2,
+    rAU: 30, rAL: 24, rHand: 'grip',
+    lAU: 26, lAL: 22, lHand: 'grip',
+    pelvisTilt: -3, shoulderDrop: 4,
+    browAngle: 5, smile: 0.02,
+  }),
+  // (FIG-06) THE LEAF — the near hand turns the document's page: the
+  // mid-sweep of a page turn (the scene clocks the sweep), so the
+  // hand-off's receiving figure reads the paper he was handed.
+  leaf: POSE({
+    lean: 3, headTilt: 6, headYaw: 7,
+    rAU: 44, rAL: 66, rHand: 'grip',
+    lAU: 38, lAL: 48, lHand: 'grip',
+    browRaise: 0.18, smile: 0.1,
+  }),
 };
 
 // ── Blending ────────────────────────────────────────────────────────────────
@@ -579,11 +599,17 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // (D4) the old amplitudes — 1.7px breath, ±0.8° shift — were measured
   // SUB-PERCEPTUAL: 60% of frames had no readable motion at all. The
   // idle now sits above the perceptual floor while staying an idle.
+  // (FIG-07 / MOTION FLOOR) the a7970f3 floor still measured ±4.2px of
+  // breath on a 600px figure — the room's light pulses carried the hold
+  // while the body idled. The idle amplitudes step up one visible class:
+  // a ±6.4px breath, a ±3.2° weight shift, and a slow head drift — the
+  // body moves at the cadence the room already had.
   const breath = breatheAt(t);
-  pose.rootY += Math.sin((t / 3600) * Math.PI * 2) * 4.2;
-  pose.lean += Math.sin((t / 5200) * Math.PI * 2 + 1.2) * 2.0;
-  pose.shoulderDrop += Math.sin((t / 4400) * Math.PI * 2) * 2.6 * (breath - 0.5);
-  if (!speaking) pose.lean += Math.sin((t / 8600) * Math.PI * 2) * 2.2;
+  pose.rootY += Math.sin((t / 3600) * Math.PI * 2) * 6.4;
+  pose.lean += Math.sin((t / 5200) * Math.PI * 2 + 1.2) * 3.2;
+  pose.shoulderDrop += Math.sin((t / 4400) * Math.PI * 2) * 3.2 * (breath - 0.5);
+  pose.headTilt += Math.sin((t / 6100) * Math.PI * 2) * 1.1;
+  if (!speaking) pose.lean += Math.sin((t / 8600) * Math.PI * 2) * 2.6;
   return pose;
 }
 

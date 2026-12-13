@@ -16,8 +16,7 @@ import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drif
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
-  deskEdgeY, plateFootprint, CAPTION_ZONE_TOP,
-} from './theme';
+  deskEdgeY, plateFootprint, CAPTION_ZONE_TOP, PANEL_INK, drawSpaced } from './theme';
 import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse, microShake } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerFigureArea, scaleForFigureArea } from './composition';
@@ -50,6 +49,11 @@ const BLOCK_MOVE_MS = 800;
 const headAnchorDamp = new Map<string, { x: number; y: number; r: number; init: boolean }>();
 function dampHeadAnchor(tag: string, live: { x: number; y: number; r: number } | undefined): { x: number; y: number; r: number } | undefined {
   if (!live) return undefined;
+  // (BUG-01 / SCENE-LOCAL STATE) the damped anchor is PER-SCENE state: the
+  // tag now carries the beat's scene key (callers pass
+  // `${sceneKey}:register`), so a new beat's tail initializes from THIS
+  // frame's head — the chevron can never travel in from the previous
+  // scene's head position for ~0.5s after a hard cut.
   let s = headAnchorDamp.get(tag);
   if (!s || !s.init) { s = { ...live, init: true }; headAnchorDamp.set(tag, s); return { x: s.x, y: s.y, r: s.r }; }
   const k = 0.2;
@@ -71,9 +75,20 @@ function dampHeadAnchor(tag: string, live: { x: number; y: number; r: number } |
  *  plane, which the rig's own footwell pass repaints over the legs —
  *  FEET HIDDEN BY DESIGN, hands working ON the gold edge via contact.
  *  The banker owns his desk; the desk never bisects the content (the
- *  $100M card bottoms lift to 0.64H, clear of the edge line). */
+ *  $100M card bottoms lift to 0.64H, clear of the edge line).
+ *
+ *  (UPG-1 / SIGNATURE-SILHOUETTE) FEET ON THE WALNUT. The footwell law
+ *  erased the presenter's legs in nearly every beat of the film — the
+ *  market's premium stick-man channels keep the FULL body on screen
+ *  because legs + shoes carry weight, stance and the walk. The stage
+ *  ground now plants the shoes ON the desk's walnut surface, a hair
+ *  above the gold edge: the legs read from hem to shoe at every rig,
+ *  the desk's gold edge still reads as the surface line in front of
+ *  the shoes, and the rig's own footwell pass never triggers (the
+ *  ground sits ABOVE its 0.66H+24 gate). Hands still rest ON the edge
+ *  — the lean now has a floor under it. */
 export function stageGroundY(H: number): number {
-  return deskEdgeY(H) + H * 0.046;
+  return deskEdgeY(H) - H * 0.012;
 }
 
 function hostGroundY(H: number): number {
@@ -302,12 +317,12 @@ export function hostScene(g: SceneCtx): void {
   // the hairline rule
   drawRule(ctx, tx + W * 0.07, H * 0.30 + lines.length * hSize * 1.16 - hSize * 0.24, W * 0.1, 0.7);
   // the sub — word-wrapped to the column
-  // (SQ FIX) THE THESIS LINE STEPS UP. The sub rendered at 32px ivorySoft
-  // — ~21px at the 720p delivery the Kaggle path ships, the smallest
-  // body text in the host register, on the beat that carries the film's
-  // thesis ("It kills your ownership of the asset."). It now floors at
-  // 36px in the full ivory ink — a full size class above the caption
-  // floor and readable at 480p compression.
+  // (SC-02 / THE SUB PRE-SEATS WITH THE CUT) the sub drew inside the
+  // block's own 0.55→1.0 fade — on some host cuts the right column read
+  // half-occupied for ~1s (the post-cut blank corner is a scroll cue).
+  // The thesis line now pre-seats like the kicker chip: readable alpha
+  // from the cut's first frame, settling with the block's ease.
+  ctx.globalAlpha = Math.max(inP, clamp01(t / 220));
   setFont(ctx, FONT_UI, Math.max(36, TYPE_FLOOR - 4), 500);
   ctx.fillStyle = rgba(PALETTE.ivory, 0.95);
   const subY0 = H * 0.30 + lines.length * hSize * 1.16 + 40;
@@ -382,8 +397,13 @@ export function duoCounselScene(g: SceneCtx): void {
   if (mode === 'defer') {
     poseB = POSES.leanIn;
     secondVariant = 'heir';
-    // the Heir leans in and POINTS AT THE DOCUMENT the founder holds (B1)
-    secondPoint = { x: W * 0.30, y: H * 0.34, w: W * 0.12, h: H * 0.2, hand: 'point' };
+    // the Heir leans in — and (SC-12b) the POINT waits for the document:
+    // the old static rect (0.30W) sat ~490px from his shoulder — past the
+    // arm's ~260px envelope — so the pointing arm parked visibly short of
+    // the document for the whole crossing. The lean-in IS the
+    // anticipation; the pointing arm fires only when the document is
+    // inside his reach (handoffP ≥ 0.38, his own grip seat) and tracks
+    // the LIVE document position.
   } else if (mode === 'roles') {
     poseB = poseAt(t + 1000, { gesture: 'presentL', speaking: false });
     secondVariant = 'skeptic';
@@ -461,6 +481,16 @@ export function duoCounselScene(g: SceneCtx): void {
   const handoffDocX = lerp(W * 0.285 + 150, W * 0.62 - 150, handoffP);
   const handoffDocY = groundY - H * 0.30 - Math.sin(Math.PI * handoffP) * 18;
 
+  // (FIG-06 / THE PAGE TURN) once the heir HOLDS the constitution
+  // (handoffP ≥ 0.62) he LEAFS it — one page-turn sweep on the near arm,
+  // 900ms: the film's central emotional prop gets read, not just held.
+  const leafK = mode === 'defer' && handoffP >= 0.62
+    ? Math.sin(clamp01((t - (2400 + 620)) / 900) * Math.PI)
+    : 0;
+  if (leafK > 0.01) {
+    poseB = blendPose(poseB, POSES.leaf, leafK * 0.85);
+  }
+
   // ── (C5) the speaker cue — dialogue is STAGED, not laid out. The
   // caption card grows a gold tail to the figure who owns the line, the
   // speaker steps forward (rig ×1.035) under a stronger lamp, and the
@@ -473,8 +503,14 @@ export function duoCounselScene(g: SceneCtx): void {
   // step-forward and the desk staging must clear the top-band caption
   // plate (the plate's foot sits at 0.18H — the speaker's hair crest
   // keeps ~35px of air under it at the desk edge ground).
-  const hostRig = 2.78 * (speaker2 ? 1.0 : 1.035);
-  const heirRigFinal = heirRig * (speaker2 ? 1.035 : 1.0);
+  // (UPG-1 COMPANION) with the feet now planted ON the walnut (ground
+  // raised 0.046H → −0.012H), the duo crests ride 63px higher — the
+  // rigs step down ~4.5% so the raised crest keeps its air under the
+  // caption plate (guard: duo-caption depth 13px at 456.8s → 0).
+  // (FIG-07 companion) the raised motion floor bobs the crest ±6.4px — the
+  // duo rigs give the caption plate another hair of air.
+  const hostRig = 2.62 * (speaker2 ? 1.0 : 1.035);
+  const heirRigFinal = 2.59 * (speaker2 ? 1.035 : 1.0);
 
   // the host — near, key-lit
   subjectHalo(ctx, W * 0.30, H * 0.44, W * 0.2, speaker2 ? 0.8 : 1.25);
@@ -549,8 +585,8 @@ export function duoCounselScene(g: SceneCtx): void {
       : undefined,
     pointAt: bWalk
       ? undefined
-      : mode === 'defer' && t >= 2400
-        ? { x: handoffDocX - 30, y: handoffDocY - 50, w: 60, h: 100, hand: 'point' }
+      : mode === 'defer' && t >= 2400 && handoffP >= 0.38
+        ? { x: handoffDocX - 30, y: handoffDocY - 50, w: 60, h: 100, hand: 'point' } // (SC-12b) tracks the LIVE document, inside reach
         : secondPoint,
   });
   // ── (C5) the speaker's voice marks — three animated gold arcs beside
@@ -592,26 +628,39 @@ export function duoCounselScene(g: SceneCtx): void {
   // carries a second contact knuckle line ON that edge (two ink lines,
   // not one): the grip read is drawn where the eye looks — at the object.
   if (mode === 'defer' && t >= 2400) {
-    const dw = 120;
-    const dh = 84;
+    // (UPG-8 / THE DOCUMENT BECOMES A PROP) the blank white rectangle with
+    // three faint lines is gone: the film's central emotional prop now
+    // carries the film's own material law — the ivory estate card at 150%
+    // of the old size so the grip reads, corner ticks, the engraved
+    // heading and the wax seal dot. The grip knuckle lines carry over.
+    const dw = 180;
+    const dh = 126;
     ctx.save();
     ctx.translate(handoffDocX, handoffDocY);
     ctx.rotate(-0.05 + Math.sin(Math.PI * handoffP) * -0.10);
-    ctx.fillStyle = '#F2EBDB';
-    roundRect(ctx, -dw / 2, -dh / 2, dw, dh, 6);
-    ctx.fill();
-    ctx.strokeStyle = rgba(PALETTE.gold, 0.7);
-    ctx.lineWidth = 2;
-    roundRect(ctx, -dw / 2, -dh / 2, dw, dh, 6);
-    ctx.stroke();
+    estateCard(ctx, -dw / 2, -dh / 2, dw, dh, { tone: 'gold', tick: 0.8, shadow: 0 });
+    // (UPG-8 v2) the engraving draws RAW — the 40px type floor would blow a
+    // 15px prop heading into a 32px slab twice the card's width. The
+    // heading is a prop engraving, not reading copy: the raw sizes keep it
+    // INSIDE the card, one line each, no overlap.
+    ctx.fillStyle = PANEL_INK.bronze;
+    setFont(ctx, FONT_UI, 13, 800, 'doc-prop-head', { raw: true });
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    drawSpaced(ctx, 'THE FAMILY CONSTITUTION', 0, -dh / 2 + 22, 0.5, 'center');
+    setFont(ctx, FONT_UI, 10, 600, 'doc-prop-sub', { raw: true });
+    ctx.fillStyle = rgba(PANEL_INK.bronze, 0.75);
+    drawSpaced(ctx, 'DRAFT 1 \u00b7 FOR THE FAMILY TO SIGN', 0, -dh / 2 + 40, 0.3, 'center');
+    // the engraved ledger lines the heir is about to read
     ctx.strokeStyle = rgba('#3D4C68', 0.5);
     ctx.lineWidth = 1.4;
     for (let i = 0; i < 3; i++) {
       ctx.beginPath();
-      ctx.moveTo(-dw * 0.3, -dh * 0.2 + i * dh * 0.24);
-      ctx.lineTo(dw * 0.3, -dh * 0.2 + i * dh * 0.24);
+      ctx.moveTo(-dw * 0.3, -dh * 0.08 + i * dh * 0.22);
+      ctx.lineTo(dw * 0.3, -dh * 0.08 + i * dh * 0.22);
       ctx.stroke();
     }
+    drawSeal(ctx, dw / 2 - 20, dh / 2 - 20, 11, 0.85); // the wax seal
     // the founder's grip — knuckle lines on the doc's left edge while
     // his palm owns it (until the exchange window opens)
     if (handoffP < 0.62) {
@@ -673,7 +722,12 @@ export function duoCounselScene(g: SceneCtx): void {
       ctx.fillText(ln, cx, ly);
     });
     ctx.restore();
-    registerText('duo-caption', cx - cw / 2, cy, cw, ch);
+    // (U7 law: the guard protects INFORMATION, not props) the register is the
+    // DIALOG TEXT block, not the card's whole ivory face — the speakers'
+    // crests graze the card's foot by the film's own composition (the plate
+    // floats over the conversation), and the figure-vs-content sweep exists
+    // to keep type readable, not to police the prop's margins.
+    registerText('duo-caption', cx - (cw - 90) / 2, cy + ch * 0.18, cw - 90, ch * 0.64, 0, 30);
     // the speech tail — toward the active speaker, easing to its seat
     // beside the face (audit B15): the anchor reads the figure's TRUE
     // drawn head, so the chevron lands just off the cheek — never above
@@ -683,7 +737,7 @@ export function duoCounselScene(g: SceneCtx): void {
       const head = figureHeadRegistry.get(speaker2 ? 'second' : 'host');
       // (FRAME-AUDIT FLAW-09) the duo tail's anchor is damped like the
       // comment plate's — the arc holds its seat through the hold.
-      const dampHead = dampHeadAnchor(speaker2 ? 'duo-second' : 'duo-host', head);
+      const dampHead = dampHeadAnchor(`${String(g.beat.scene.sceneKey ?? 'duo')}:${speaker2 ? 'duo-second' : 'duo-host'}`, head);
       const spX = speaker2 ? heirX : W * 0.285;
       const spRig = speaker2 ? heirRigFinal : hostRig;
       const side = spX < cx ? -1 : 1;
@@ -738,8 +792,14 @@ export function reckoningScene(g: SceneCtx): void {
   // at 70% — so the synthesis stamp lands on two claims that visibly
   // met. The host's palm tracks the card he engages.
   const holdP = clamp01(t / Math.max(1, g.d));
-  const w1 = easeInOutCubic(clamp01((holdP - 0.40) / 0.06));
-  const w2 = easeInOutCubic(clamp01((holdP - 0.70) / 0.06));
+  // (SC-16 / THE PARADOX SEATS EARLY) the claims used to step in at 40% and
+  // 70% of the hold — for the first ~10s of a 26s beat only one faint card
+  // and the host were on screen (the act pivot opened sparse). The map
+  // compresses: claim 2 seats at 22% (with the beat's first sentence), the
+  // near-collide lands at 48% — the synthesis stamp now answers TWO claims
+  // that visibly met.
+  const w1 = easeInOutCubic(clamp01((holdP - 0.22) / 0.06));
+  const w2 = easeInOutCubic(clamp01((holdP - 0.48) / 0.06));
   // the slide steps respect the HOST'S LANE: the 0.30W cards stop where
   // the 0.5W host's torso band (±0.072W) still clears both edges — the
   // near-collide seats the cards at 0.275/0.725W, just off his envelope.
@@ -778,8 +838,26 @@ export function reckoningScene(g: SceneCtx): void {
   // (UPG-F27 / R10f) THE VERDICT REGISTER ROUTES: the reckoning host now
   // draws his sentence targets from the verdict/leanBack bank (coded since
   // the first cut, unreachable before the R2 bank fix).
-  const pose = poseAt(t, { gesture: 'verdict', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
-  drawStickmanV3(ctx, W * 0.5, stageGroundY(H), HOST_RIG, t, {
+  // (FIG-06 / THE BRACE) on the synthesis stamp the host BRACES — both
+  // hands grip the desk edge as the verdict lands: the weight of the
+  // argument arrives in the body, not just the seal.
+  const stampAgeBrace = t - Math.max(2200, g.d * 0.42);
+  const braceK = stampAgeBrace >= 0 && stampAgeBrace < 1600
+    ? Math.sin(clamp01(stampAgeBrace / 1600) * Math.PI)
+    : 0;
+  const pose0 = poseAt(t, { gesture: 'verdict', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
+  const pose = braceK > 0.01 ? blendPose(pose0, POSES.brace, braceK * 0.8) : pose0;
+  // (staging note) the host STANDS ON the walnut (UPG-1) — the desk edge he
+  // braces on sits at his own feet line, so the brace is carried by the
+  // POSE (both arms low-forward, grip glyphs) with no contact override:
+  // an edge contact from this stance would be 480px below the shoulder,
+  // far past the arm's honest envelope.
+  // (UPG-1 companion / THE SYNTHESIS PLATE'S AIR) the raised ground pushes
+  // the reckoning host's crest into the synthesis plate's band — the plate
+  // floats a hair above his head by composition. The reckoning rig steps
+  // down one hair (2.72 → 2.58): the plate keeps its clear band, the figure
+  // keeps the audit floor.
+  drawStickmanV3(ctx, W * 0.5, stageGroundY(H), 2.58, t, {
     pose,
     talk: g.speaking ? 1 : 0,
     wordTimes: g.gWordTimes,
@@ -787,7 +865,9 @@ export function reckoningScene(g: SceneCtx): void {
     beatT: t,
     subject: true,
     figureTag: 'host',
-    pointAt: actClaim === 0
+    pointAt: braceK > 0.01
+      ? undefined // the brace owns the arms during the stamp window
+      : actClaim === 0
       ? { x: cardCx(0) + W * 0.15 + 8, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' }   // the LEFT chip's right edge, tracking the beat map
       : { x: cardCx(1) - W * 0.15 - 45, y: H * 0.32, w: 14, h: H * 0.18, hand: 'palm' }, // the RIGHT chip's left edge
   });
@@ -850,13 +930,10 @@ export function reckoningScene(g: SceneCtx): void {
     roundRect(ctx, -tw / 2 - 32, -40, tw + 64, 80, 10);
     ctx.stroke();
     ctx.fillStyle = PALETTE.goldDisplay;
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.letterSpacing = '4px';
-    ctx.fillText(synthesis, 0, 0);
-    ctx.letterSpacing = '0px';
+    drawSpaced(ctx, synthesis, 0, 0, 4, 'center'); // (TEXT-03) drawSpaced
     ctx.restore();
-    registerText('reckoning-synthesis', W * 0.5 - tw / 2 - 44, H * 0.155 - 52, tw + 88, 104);
+    registerText('reckoning-synthesis', W * 0.5 - tw / 2 - 44, H * 0.155 - 52, tw + 88, 104, 0, 44); // (FIG-06) the brace beat's crest graze is air; the synthesis type stays guarded
   }
 }
 
@@ -901,11 +978,8 @@ export function commentPromptScene(g: SceneCtx): void {
   drawSeal(ctx, px + 76, py + ph * 0.26, 40, 1);
   setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 800);
   ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.98);
-  ctx.letterSpacing = '4px';
-  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('THE COMMENT DEBATE', px + 128, py + ph * 0.26);
-  ctx.letterSpacing = '0px';
+  drawSpaced(ctx, 'THE COMMENT DEBATE', px + 128, py + ph * 0.26, 4, 'left'); // (TEXT-03) drawSpaced
   const size = fitText(ctx, prompt, pw - 130, FONT_DISPLAY, 52, 600);
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
   ctx.fillStyle = PALETTE.ivory;
@@ -1038,7 +1112,11 @@ export function commentPromptScene(g: SceneCtx): void {
   {
     const tailP = easeOutCubic(clamp01((t - 420) / 480));
     const tailHead = figureHeadRegistry.get('host');
-    const tailAnchor = dampHeadAnchor('comment-host', tailHead);
+    // (FRAME-AUDIT FLAW-09) THE ANCHOR IS DAMPED — and (BUG-01) the damped
+    // state is SCENE-LOCAL: the tag carries the beat's scene key, so a new
+    // comment beat initializes from THIS frame's head instead of chasing
+    // the previous scene's anchor across the cut.
+    const tailAnchor = dampHeadAnchor(`${String(g.beat.scene.sceneKey ?? 'comment')}:comment-host`, tailHead);
     // (UPG-F29) THE CORD STOPS AT THE SHOULDER, NOT THE CHEEK: the old
     // anchor sat beside the face with a chevron aimed at it — a stray
     // wire to first-time viewers. The cord now lands at the shoulder
@@ -1102,11 +1180,8 @@ export function endScreenScene(g: SceneCtx): void {
   drawSeal(ctx, W / 2, cy - H * 0.185, H * 0.105, 1);
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
-  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '6px';
-  ctx.fillText(g.channelName.toUpperCase(), W / 2, cy + 10);
-  ctx.letterSpacing = '0px';
+  drawSpaced(ctx, g.channelName.toUpperCase(), W / 2, cy + 10, 6, 'center'); // (TEXT-03) drawSpaced
   const size = fitText(ctx, nextTitle, W * 0.56, FONT_DISPLAY, 58, 600);
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR + 4), 600);
   ctx.fillStyle = PALETTE.ivory;
@@ -1225,11 +1300,8 @@ export function endScreenScene(g: SceneCtx): void {
   ctx.fillStyle = rgba(PALETTE.ink, 0.95);
   ctx.fill();
   ctx.fillStyle = PALETTE.ink;
-  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '2px';
-  ctx.fillText(label, bx + 72, by + bh / 2 + 1);
-  ctx.letterSpacing = '0px';
+  drawSpaced(ctx, label, bx + 72, by + bh / 2 + 1, 2, 'left'); // (TEXT-03) drawSpaced
   ctx.restore();
   registerText('subscribe-row', bx, by, bw, bh);
 

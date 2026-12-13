@@ -263,3 +263,24 @@ export function youtubeChapters(tl: Timeline): string {
     })
     .join('\n');
 }
+
+/**
+ * (UPG-7 / REGISTER ROTATION) interruptTimes — the scheduler the report
+ * specifies: every ≈90 s of data register, a 1.2 s letterbox interject
+ * re-cuts the room (the pattern the pivots already use, formalized). Host
+ * and big-text beats are EXCLUDED — they are register changes themselves —
+ * so the interject only ever lands INSIDE a data hold that has been
+ * running ≈90 s since the last register change. Consumed IN-BEAT (the
+ * director overlays it on the current beat's clock), so the film's total
+ * duration never changes.
+ */
+export function interruptTimes(tl: Timeline, everyMs = 90000): number[] {
+  const out: number[] = [];
+  let last = -Infinity;
+  for (const b of tl.beats) {
+    const type = String(b.beat.scene.type);
+    if (type === 'host' || type.startsWith('big')) { last = b.endMs; continue; }
+    if (b.startMs - last >= everyMs) { out.push(b.startMs); last = b.startMs; }
+  }
+  return out;
+}

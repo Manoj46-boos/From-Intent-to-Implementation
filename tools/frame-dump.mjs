@@ -86,15 +86,30 @@ function estWords(text) {
   return { words: out, durMs: Math.round(t) };
 }
 
-const manifest = { lines: {} };
-SCRIPT.forEach((chapter, ci) => {
-  chapter.beats.forEach((beat, bi) => {
-    splitSentences(beat.vo).forEach((text, si) => {
-      const { words, durMs } = estWords(text);
-      manifest.lines[`${ci}-${bi}-${si}`] = { key: `s-${ci}-${bi}-${si}`, durationMs: durMs, words };
+// (PACE-03 / QA-vs-PRODUCTION DRIFT) the harness used to render its
+// evidence on the ESTIMATED word clock while the shipped MP4 keyed reveals
+// to the MEASURED Edge-TTS onsets (±5% drift) — the QA evidence could not
+// prove the shipped cut's onsets frame-exactly. --manifest <path> now
+// feeds the SAME measured manifest schema the production path builds
+// ({ lines: { key: { durationMs, words } } }), so a probe rendered with
+// the production manifest judges the production cut. Without the flag the
+// estimator still runs (offline QA stays self-contained).
+let manifest = { lines: {} };
+const manifestPath = arg('manifest');
+if (manifestPath) {
+  const measured = JSON.parse(fs.readFileSync(path.resolve(manifestPath), 'utf8'));
+  manifest = measured?.lines ? measured : { lines: measured };
+  console.log(`(frame-dump) measured manifest: ${manifestPath} (${Object.keys(manifest.lines).length} lines)`);
+} else {
+  SCRIPT.forEach((chapter, ci) => {
+    chapter.beats.forEach((beat, bi) => {
+      splitSentences(beat.vo).forEach((text, si) => {
+        const { words, durMs } = estWords(text);
+        manifest.lines[`${ci}-${bi}-${si}`] = { key: `s-${ci}-${bi}-${si}`, durationMs: durMs, words };
+      });
     });
   });
-});
+}
 const tl = buildTimeline(manifest, 30);
 const OPTS = {
   captions: 'karaoke',
@@ -156,17 +171,19 @@ if (flag('thumb')) {
   // only (the film's staged rigs are untouched).
   globalThis.__ESTATE_THUMB__ = true;
   const { registerFont: rf2 } = await import('canvas');
+  // (UPG-10a / THE MONEY SHOT PACKAGED) the DEFAULT thumbnail candidate is
+  // the audit's strongest composed frame — the h51Lock 50.2% ring with the
+  // presenter touching the arc, kicker THE 50% RING (the engine's own
+  // candidate table already named it strongest; A/B against the statCards
+  // 90% remains available at v1). The rest of the table keeps its A/B order.
   const variants = [
+    { scene: 'h51Lock', nth: 0, frac: 0.75, kicker: 'THE 50% RING' },
     { scene: 'statCards', nth: 0, frac: 0.62, kicker: 'THE WEALTH BURNS' },
     { scene: 'wealthRiver', nth: 0, frac: 0.55, kicker: 'THE GREAT TRANSFER' },
     { scene: 'gapBars', nth: 0, frac: 0.62, kicker: 'NOBODY IS READY' },
     { scene: 'statCards', nth: 1, frac: 0.60, kicker: 'THE LINE BREAKS' },
     { scene: 'statCards', nth: 5, frac: 0.58, kicker: 'HEIRS WANT OUT' },
     { scene: 'statCards', nth: 7, frac: 0.58, kicker: 'THEATER IS EXPENSIVE' },
-    // (U6) the audit's strongest candidate: the H51 lock ring (50.2%)
-    // with the presenter touching the arc — a composed, legible, on-brand
-    // hero frame that doubles as the cold-open redesign's source shot.
-    { scene: 'h51Lock', nth: 0, frac: 0.75, kicker: 'THE 50% RING' },
   ];
   const v = variants[Math.min(Number(arg('thumb', 0)) | 0, variants.length - 1)] ?? variants[0];
   const TW = 1280, TH = 720;

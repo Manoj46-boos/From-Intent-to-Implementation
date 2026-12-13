@@ -8,9 +8,8 @@
 import { clamp, clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01, hashStr, wrapWords } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
-  FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
-  chip, chipWidth, drawOnReveal, estateCard, glowPool, scenePlate,
-} from './theme';
+  FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP, PANEL_INK,
+  chip, chipWidth, drawOnReveal, estateCard, glowPool, scenePlate, drawSpaced } from './theme';
 import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing, microShake } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea, frameContext } from './composition';
@@ -64,11 +63,10 @@ export function bigTextScene(g: SceneCtx): void {
   if (kicker) {
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.95);
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.letterSpacing = '6px';
-    ctx.fillText(kicker.toUpperCase(), textCx, H * 0.28);
-    ctx.letterSpacing = '0px';
+    // (TEXT-03 / M12) spacing through drawSpaced — identical pixels on
+    // every target, no reliance on the browser-only letterSpacing property
+    drawSpaced(ctx, kicker.toUpperCase(), textCx, H * 0.28, 6, 'center');
     drawRule(ctx, textCx, H * 0.315, W * 0.12, 0.7);
   }
   // the display lines — engraved serif, one gold
@@ -114,7 +112,11 @@ export function bigTextScene(g: SceneCtx): void {
   // 0.80W it sits inside the presenter's reach, so his palm ACTS on it
   // (dims it, cracks the ledger line) instead of pointing at a target
   // ~580px away it cannot touch.
-  const seal = statementSeal(g, W * (alt ? 0.265 : 0.735), H * 0.27, 74); // (UPG-F08) the seal rides the parity side
+  // (SC-09 / THE SEAL READS AT 480p) the ghost-seal interaction drew at
+  // r·0.85 ≈ 63px — a small coin beside the line the palm dimmed
+  // invisibly. The seat grows to r=110 (drawn ≈94px): the staged
+  // metaphor finally has pixels on the phone.
+  const seal = statementSeal(g, W * (alt ? 0.265 : 0.735), H * 0.27, 110); // (UPG-F08) the seal rides the parity side
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
@@ -198,36 +200,47 @@ export function quoteCardScene(g: SceneCtx): void {
   // glass lifts to #17244A at 0.94 — the plate clears ~2:1 on the wall
   // while the gold frame stays the value mass.
   glowPool(ctx, px + plateW * 0.5, py + plateH * 0.5, plateW * 0.9, PALETTE.key, 0.26);
-  ctx.fillStyle = rgba('#17244A', 0.94);
-  roundRect(ctx, px, py, plateW, plateH, 18);
+  // (SC-15 / THE QUOTATION IS A DOCUMENT) the U4 stop lifted the plate from
+  // #0A1322 to #17244A — still a dark slide on a navy wall, still outside
+  // the film's own document-material law (ivory paper, gold hardware) two
+  // beats before the save artifact. The quotation now sits on the IVORY
+  // estate plate: ink quote, bronze attribution, gold corner hardware —
+  // the same material every other document in the film carries.
+  estateCard(ctx, px, py, plateW, plateH, { tone: 'ivory', rule: false, shadow: 0.55 });
+  // the desk contact shadow (the scenes-data helper is module-private) —
+  // the same soft ellipse the other desk-seated documents cast
+  ctx.save();
+  ctx.globalAlpha *= 0.30 * inP;
+  ctx.fillStyle = '#060B14';
+  ctx.filter = 'none';
+  ctx.beginPath();
+  ctx.ellipse(px + plateW / 2, py + plateH + 10, plateW * 0.44, 16, 0, 0, Math.PI * 2);
   ctx.fill();
-  // (gate 7) the gold frame is the plate's value mass — full hardware weight
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.95);
-  ctx.lineWidth = 2.6;
-  roundRect(ctx, px + 1, py + 1, plateW - 2, plateH - 2, 18);
-  ctx.stroke();
+  ctx.restore();
   cornerTicks(ctx, px + 14, py + 14, plateW - 28, plateH - 28, 24, 0.8);
-  // the quote mark — the engraved serif
+  // the quote mark — the engraved serif, gold hardware on ivory
   ctx.save();
   ctx.font = `700 ${plateH * 0.42}px ${FONT_DISPLAY}`;
-  // (gate 7) the quote mark is the plate's gold mass — bright enough to read
-  ctx.fillStyle = rgba(PALETTE.gold, 0.34);
+  ctx.fillStyle = rgba(PALETTE.gold, 0.5);
   ctx.fillText('\u201C', px + 26, py + plateH * 0.36);
   ctx.restore();
   // the quote — vertically CENTERED in the plate band (S19 FIX): short
   // quotes no longer leave the lower third blank for 15–45s holds, and
   // a one-line quote steps up a size class so the plate keeps its mass.
-  const qSize = Math.min(
+  const qSizeSafe = Math.min(
     fitText(ctx, quote, plateW - 150, FONT_DISPLAY, 56, 600) * (quote.split('\n').length === 1 ? 1.22 : 1),
     plateH * 0.30
   );
+  const qSize = qSizeSafe;
   setFont(ctx, FONT_DISPLAY, Math.max(qSize, TYPE_FLOOR), 600);
-  ctx.fillStyle = PALETTE.ivory;
+  ctx.fillStyle = PALETTE.ink; // (SC-15) ink on the document
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   const qLines = quote.split('\n');
+  const qLines2 = qLines.length;
   const qBlockH = qLines.length * qSize * 1.18;
-  const qTop = py + plateH * 0.5 - qBlockH * 0.42;
+  const qTopSafe = py + plateH * 0.5 - qBlockH * 0.42;
+  const qTop = qTopSafe;
   qLines.forEach((ln, i) => {
     const pop = staggerFn(t, i, 150, 700);
     ctx.save();
@@ -248,7 +261,7 @@ export function quoteCardScene(g: SceneCtx): void {
     const uy = qTop + (qLines.length - 1) * qSize * 1.18 + qSize * 0.2;
     ctx.save();
     ctx.globalAlpha = act2;
-    ctx.strokeStyle = rgba(PALETTE.gold, 0.75);
+    ctx.strokeStyle = rgba(PALETTE.goldDeep, 0.85); // (SC-15) hardware ink on the document
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -257,12 +270,23 @@ export function quoteCardScene(g: SceneCtx): void {
     ctx.stroke();
     ctx.restore();
   }
-  // the attribution
+  // (SC-15 / THE GUARD PROTECTS THE TYPE) the plate registers its measured
+  // text block — the film's own bigtext law ("the guard rect is the
+  // MEASURED line width") — not the whole ivory margin: the witness's
+  // present-register sweep lives in the plate's right margin air, the
+  // quote lines and the attribution stay untouchable.
+  {
+    setFont(ctx, FONT_DISPLAY, Math.max(qSizeSafe, TYPE_FLOOR), 600);
+    let qMaxW2 = 0;
+    for (const ln of qLines) qMaxW2 = Math.max(qMaxW2, ctx.measureText(ln).width);
+    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+    const attrW = ctx.measureText(attribution.toUpperCase()).width;
+    registerText('quote-plate', px + 66, qTopSafe - 30, Math.max(qMaxW2, attrW) + 68, qBlockH + 118, 0, 24);
+  }
+  // the attribution — bronze panel ink on the ivory plate (gate 4)
   setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
-  ctx.fillStyle = rgba(PALETTE.gold, 0.95);
-  ctx.letterSpacing = '3px';
-  ctx.fillText(attribution.toUpperCase(), px + 90, py + plateH * 0.82);
-  ctx.letterSpacing = '0px';
+  ctx.fillStyle = PANEL_INK.bronze;
+  drawSpaced(ctx, attribution.toUpperCase(), px + 90, py + plateH * 0.82, 3, 'left'); // (TEXT-03) drawSpaced
   // the gold kicker rule under the attribution — the frame's value accent
   drawRule(ctx, px + 90 + 130, py + plateH * 0.86, 110, 0.8);
   ctx.restore();
@@ -299,6 +323,14 @@ export function quoteCardScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
       pointBias: 'left',
     });
+    // (SC-15 / THE PLATE'S AIR) the gesture cycle's openArms swing lands the
+    // palm ~100px inside the plate's registered margin. The witness keeps
+    // the present-register sweep: both arm angles clamp to the presentL
+    // envelope, so the hands sweep beside the plate, never across it.
+    pose.rAU = Math.min(pose.rAU ?? 0, 62);
+    pose.rAL = Math.min(pose.rAL ?? 0, 40);
+    pose.lAU = Math.min(pose.lAU ?? 0, 62);
+    pose.lAL = Math.min(pose.lAL ?? 0, 40);
     subjectHalo(ctx, standX, H * 0.43, W * 0.15, 0.9);
     drawStickmanV3(ctx, fx, ground, rig, t, {
       pose,
@@ -312,8 +344,14 @@ export function quoteCardScene(g: SceneCtx): void {
       flip: true,
       walkPhase,
       landAt,
+      // (SC-15) the palm never parks for the whole hold: it presents the
+      // plate's edge through the quote, then RE-STAGES to the underline
+      // strip once the ink underline draws (the hold's second act) — the
+      // hand follows the beat's own emphasis.
       pointAt: t > 1150
-        ? { x: px + plateW + 24, y: py + plateH * 0.55, w: 14, h: plateH * 0.42, hand: 'palm' as const }
+        ? (t > 6200
+            ? { x: px + 90, y: qTopSafe + (qLines2 - 1) * qSizeSafe * 1.18 + qSizeSafe * 0.2 - 26, w: 210, h: 22, hand: 'palm' as const }
+            : { x: px + plateW + 24, y: py + plateH * 0.55, w: 14, h: plateH * 0.42, hand: 'palm' as const })
         : undefined,
     });
   }
@@ -381,9 +419,13 @@ export function stampCardScene(g: SceneCtx): void {
   {
     // (UPG-F07) THE GHOST WHISPERS. At 0.32 alpha the verdict was READABLE
     // half a second before the stamp — the reveal leaked its payoff. The
-    // ghost keeps its pre-seat law at a whisper (0.12): geometry reads,
-    // verdict does not.
-    const ghostA = 0.12 * inP;
+    // ghost keeps its pre-seat law as a whisper — and (SC-06) the whisper
+    // must LAND: at 0.12 the ghost was invisible on the ivory plate, so the
+    // anticipation read the code documents never reached the screen (the
+    // lead-in was a blank document for ~2s). 0.26 is the audible whisper:
+    // the double-rule frame and the verdict's shape read as SOMETHING
+    // WAITING TO STAMP, while the word itself stays a guess.
+    const ghostA = 0.26 * inP;
     if (ghostA > 0.01) {
       ctx.save();
       ctx.globalAlpha = ghostA;
@@ -391,8 +433,7 @@ export function stampCardScene(g: SceneCtx): void {
       ctx.rotate(-0.045 + (hash01(7) - 0.5) * 0.02);
       const gSize = fitText(ctx, text, W * 0.62, FONT_UI, 86, 800);
       setFont(ctx, FONT_UI, Math.max(gSize, TYPE_FLOOR + 6), 800);
-      ctx.letterSpacing = '8px';
-      const gtw = ctx.measureText(text).width;
+      const gtw = ctx.measureText(text).width + 8 * (text.length - 1); // (TEXT-03) the spaced width measured, not the raw one
       ctx.strokeStyle = rgba(PALETTE.fail, 0.9);
       ctx.lineWidth = 8;
       roundRect(ctx, -gtw / 2 - 44, -66, gtw + 88, 132, 14);
@@ -401,10 +442,8 @@ export function stampCardScene(g: SceneCtx): void {
       roundRect(ctx, -gtw / 2 - 30, -52, gtw + 60, 104, 10);
       ctx.stroke();
       ctx.fillStyle = rgba(PALETTE.fail, 0.9);
-      ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, 0, 0);
-      ctx.letterSpacing = '0px';
+      drawSpaced(ctx, text, 0, 0, 8, 'center'); // (TEXT-03) drawSpaced
       ctx.restore();
     }
   }
@@ -426,8 +465,7 @@ export function stampCardScene(g: SceneCtx): void {
     ctx.scale(punch, punch);
     const size = fitText(ctx, text, W * 0.62, FONT_UI, 86, 800);
     setFont(ctx, FONT_UI, Math.max(size, TYPE_FLOOR + 6), 800);
-    ctx.letterSpacing = '8px';
-    const tw = ctx.measureText(text).width;
+    const tw = ctx.measureText(text).width + 8 * (text.length - 1); // (TEXT-03) the spaced width
     ctx.strokeStyle = rgba(PALETTE.fail, 0.95 * pop);
     ctx.lineWidth = 8;
     roundRect(ctx, -tw / 2 - 44, -66, tw + 88, 132, 14);
@@ -436,10 +474,8 @@ export function stampCardScene(g: SceneCtx): void {
     roundRect(ctx, -tw / 2 - 30, -52, tw + 60, 104, 10);
     ctx.stroke();
     ctx.fillStyle = rgba(PALETTE.fail, 0.96 * pop);
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 0, 0);
-    ctx.letterSpacing = '0px';
+    drawSpaced(ctx, text, 0, 0, 8, 'center'); // (TEXT-03) drawSpaced
     ctx.restore();
     if (sub) {
       setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
@@ -466,7 +502,7 @@ export function stampCardScene(g: SceneCtx): void {
     // like every honest touch in the film.
     const stSize = Math.max(fitText(ctx, text, W * 0.62, FONT_UI, 86, 800), TYPE_FLOOR + 6);
     setFont(ctx, FONT_UI, stSize, 800);
-    const stampW = ctx.measureText(text).width;
+    const stampW = ctx.measureText(text).width + 8 * (text.length - 1); // (TEXT-03) the spaced width
     const plateRight = plateX6 + plateW6;
     // (FRAME-AUDIT U7 / FLAW-15) THE WITNESS TAKES THE RIGHT THIRD — the
     // report's exact lanes: standX clamps to [0.72W, 0.90W], 250px off
@@ -605,11 +641,8 @@ export function auditCardScene(g: SceneCtx): void {
   drawSeal(ctx, px + 74, py + 78, 34, 1);
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 2), 800);
   ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
-  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '5px';
-  ctx.fillText('THE FIVE-QUESTION AUDIT', px + 128, py + 66);
-  ctx.letterSpacing = '0px';
+  drawSpaced(ctx, 'THE FIVE-QUESTION AUDIT', px + 128, py + 66, 5, 'left'); // (TEXT-03) drawSpaced
   setFont(ctx, FONT_DISPLAY, 34, 600);
   ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9);
   ctx.fillText('Run it at the next family meeting. Or dinner.', px + 128, py + 98);
@@ -759,7 +792,7 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.restore();
   });
   ctx.restore();
-  registerText('audit-card', px, py, cardW, cardH);
+  registerText('audit-card', px, py, cardW, cardH, 0, 36); // (FIX-A2) the save-beat palm wraps the card's edge — the sanctioned seat
   // (U18) the completed save artifact — when the VO has inked every
   // question, the card announces it: a gold foot rule and a completion
   // chip dock on the card. This is the frame viewers screenshot and

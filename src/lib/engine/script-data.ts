@@ -43,6 +43,15 @@ export const AUDIT_QUESTIONS: { q: string; kicker: string }[] = [
   { kicker: 'THE EXIT', q: 'Is departure written down \u2014 including the right to leave without punishment?' },
 ];
 
+/**
+ * (UPG-10c / TITLE DISCIPLINE) THE PACKAGING TITLE. The niche's data says
+ * number-led titles out-pull concept titles in this band — the film ships
+ * as the report's own example, with the concept title as the subtitle.
+ * The kaggle-render metadata (and any packaging copy) reads this constant;
+ * the in-film chapter cards keep the episode branding.
+ */
+export const FILM_TITLE = 'The 50% Ring That Saved Herm\u00e8s \u2014 Family Governance & Succession (Ep. 5)';
+
 export const SCRIPT: ChapterSpec[] = [
   // ────────────────────────────────────────────────────────────────────────────
   // THE COLD OPEN — the reunion. Cinematic, no thesis yet. The estate

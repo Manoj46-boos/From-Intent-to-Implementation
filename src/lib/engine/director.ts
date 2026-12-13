@@ -12,14 +12,13 @@ import { clamp01, easeOutCubic, easeOutExpo, easeInOutSine, springTo, hash01, ha
 import {
   PALETTE, rgba, setChapterFamily, chapterFamilyFor, setWashChapter,
   getChapterFamily, drawRoomRail, sealWatermark,
-  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, fitText, type RoomTone, type ChapterFamily,
-} from './theme';
+  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, fitText, type RoomTone, type ChapterFamily, drawSpaced } from './theme';
 import {
   camState, drawGrain, silkWipe, letterbox, lampBloom, lightSweep,
   impactRing, microShake, scalePunch, inkDissolve, glints, drawRule, cadencePulse,
 } from './effects';
 import { drawParticles, emitterKindFor } from './particles';
-import { beatAt, chapterAt, type Timeline, type TimelineBeat } from './timeline';
+import { beatAt, chapterAt, type Timeline, type TimelineBeat, interruptTimes } from './timeline';
 import { setFrameContext, familyOf, resetOccupancy } from './composition';
 import { collisionGuard, resetGuard, collectViolations, setGuardCaptions } from './collision';
 import { figureHeadRegistry } from './stickman-v3';
@@ -319,7 +318,17 @@ function cameraFor(
   } else if (familyOf(sceneType) === 'host') {
     // the host breathe — the slow lamplight drift + the 1.4% breath
     // + (D5) a 1.6% cut-in on the sentence onsets
-    const breath = 1 + Math.sin((gt / 7000) * Math.PI * 2) * 0.007 + push * 0.016;
+    // (UPG-6a / FACE-FORWARD ACTING) on the sentence the script flags as a
+    // reaction window (the reactK envelope the rig already computes), the
+    // host camera gains a 6% FACE-WEIGHTED push for 900ms — the emotional
+    // beat is shot as a close-up, not held at conversation distance. The
+    // reaction the rig codes finally lands on the phone.
+    let latestOnset = -1;
+    for (const o of onsets) {
+      if (o <= gt && o > latestOnset) latestOnset = o;
+    }
+    const reactWin = latestOnset >= 0 ? revealPush(gt, latestOnset) : 0;
+    const breath = (1 + Math.sin((gt / 7000) * Math.PI * 2) * 0.007 + push * 0.016) * (1 + 0.060 * reactWin);
     ctx.translate(960, 540);
     ctx.scale(breath, breath);
     ctx.translate(-960, -540);
@@ -330,11 +339,17 @@ function cameraFor(
     // plus (U7) the persistent group dolly — 1.2% over the group's life
     // — so EVERY data group has continuous camera life between reveals,
     // plus the 18px drift toward the just-revealed centroid
-    const s = (1 + push * 0.024) * (1 + 0.012 * p);
+    // (UPG-4 / HERO PUNCH-IN) the camera CUTS IN on a live reveal-focus
+    // window: while the narration is announcing a hero (the reveal-focus
+    // registry a landing wrote), the scale gains a +2.0% boost under the
+    // same 1200ms decay envelope the 18px drift rides — the shot commits
+    // to the number instead of drifting past it. Felt at 480p, quiet
+    // enough not to fight the 1.5% cut punch.
     const foc = revealFocusAt(filmT);
     const fw = foc.age >= 0 && foc.age < 1200
       ? 1 - easeOutCubic(clamp01(foc.age / 1200))
       : 0;
+    const s = (1 + push * 0.024) * (1 + 0.012 * p) * (1 + 0.020 * fw);
     const fdx = foc.x - 960;
     const fdy = foc.y - 540;
     const flen = Math.max(1, Math.hypot(fdx, fdy));
@@ -744,6 +759,32 @@ export function drawFrame(
     const lbP = clamp01(bt / 500) * clamp01((beatDur - bt) / 420);
     letterbox(ctx, W, H, lbP, sceneType === 'reckoning' || sceneType === 'tailChart' ? 0.065 : 0.085);
   }
+  // (UPG-7b / THE 90-SECOND REGISTER ROTATION) the pacing contract fixed
+  // SHOT length, not register: long data holds panned across ONE
+  // composition for 30-60s (PACE-01's sameness ceiling). The scheduler's
+  // letterbox interject re-cuts the room INSIDE the beat — 1.2s of cinema
+  // bars + the chapter's own kicker in the statement register, then the
+  // data returns. Consumed in-beat: the film's total duration is
+  // unchanged (same length law).
+  if (!cardNow && !['host', 'endScreen', 'commentPrompt'].includes(sceneType) && !['bigText', 'quoteCard', 'stampCard', 'purposeSentence', 'reckoning', 'tailChart'].includes(sceneType)) {
+    const ints = interruptTimes(tl, 90000);
+    const hit = ints.find((iv) => t >= iv && t < iv + 1200);
+    if (hit !== undefined) {
+      const ageI = t - hit;
+      const k = Math.min(clamp01(ageI / 260), clamp01((1200 - ageI) / 220));
+      letterbox(ctx, W, H, k, 0.075);
+      if (k > 0.35) {
+        ctx.save();
+        ctx.globalAlpha = clamp01((k - 0.35) / 0.65) * 0.95;
+        setFont(ctx, FONT_UI, Math.max(30, LABEL_FLOOR + 2), 800);
+        ctx.fillStyle = PALETTE.goldDisplay;
+        ctx.textBaseline = 'middle';
+        const chLine = tl.chapters.find((c) => t >= c.startMs && t < c.endMs) ?? tl.chapters[chapterIdx];
+        drawSpaced(ctx, (chLine?.title ?? 'THE ESTATE LEDGER').toUpperCase(), W / 2, H * 0.5, 6, 'center'); // (TEXT-03) drawSpaced
+        ctx.restore();
+      }
+    }
+  }
 
   // ── the overlays ────────────────────────────────────────────────────────
   // the chapter card (the silk wipe's passenger)
@@ -821,9 +862,7 @@ export function drawFrame(
       ctx.textBaseline = 'middle';
       setFont(ctx, FONT_UI, 24, 800, 'promise-kicker', { raw: true });
       ctx.fillStyle = rgba(PALETTE.gold, 0.72 * promiseK);
-      ctx.letterSpacing = '5px';
-      ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.035, H * 0.315);
-      ctx.letterSpacing = '0px';
+      drawSpaced(ctx, 'THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.035, H * 0.315, 5, 'left'); // (TEXT-03) drawSpaced
       GHOST_QS.forEach((q, qi) => {
         // (FRAME-AUDIT FLAW-03) the promise block moves into the CLEAR left
         // column — the old seat (x 0.062W, width 0.185W) ran its right edge

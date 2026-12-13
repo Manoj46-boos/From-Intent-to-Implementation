@@ -70,7 +70,7 @@ for (const [f, family, weight] of [
 globalThis.document = { createElement: () => createCanvas(192, 192) };
 globalThis.OffscreenCanvas = class { constructor(w, h) { return createCanvas(w, h); } };
 
-const { SCRIPT } = require(path.join(BUILD, 'script-data.js'));
+const { SCRIPT, FILM_TITLE } = require(path.join(BUILD, 'script-data.js'));
 const { splitSentences } = require(path.join(BUILD, 'easing.js'));
 const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
 const { drawFrame } = require(path.join(BUILD, 'director.js'));
@@ -188,6 +188,16 @@ if (!process.env.EDGE_TTS && !flag('allow-silent')) {
   process.exit(1);
 }
 const manifest = await buildManifest();
+// (PACE-03) the MEASURED manifest can be dumped for the offline QA
+// harness: `node tools/frame-dump.mjs --manifest <this file>` renders the
+// probe on the production cut's own word clock — the QA evidence and the
+// shipped MP4 finally share onsets frame-exactly.
+if (arg('dump-manifest')) {
+  fs.writeFileSync(arg('dump-manifest'), JSON.stringify(manifest, null, 1));
+  console.log(`measured manifest → ${arg('dump-manifest')}`);
+}
+// (UPG-10c) the packaging title (number-led per the title-discipline law)
+console.log(`packaging title: ${FILM_TITLE}`);
 // (FIX-T) the cut's manifest and the cut's chapter list must build the
 // timeline TOGETHER — the old call let buildTimeline hard-wire SCRIPT,
 // so the default 10-minute cut rendered a mismatched timeline (chapters

@@ -107,7 +107,12 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     // head → torso → legs now read as ONE lit banker at conversation
     // distance, the gold arms become the accent instead of the body — the
     // "name the silhouette at 120 px" test the winning channels pass.
-    coat: ['#1E2F55', '#37517F', '#24365E'],
+    // (FIG-02 / TAILORED BREAK) the coat's bottom stop lifts one value
+    // step off the walnut front: #1E2F55 sat within one step of the desk
+    // ink (#150F1B), so the figure's lower third read as one dark mass —
+    // the "floor-length cassock" tell. #263A63 keeps the navy family and
+    // separates the coat's foot from the desk at thumbnail size.
+    coat: ['#263A63', '#3D5787', '#2A3E6C'],
     coatRim: rgba(PALETTE.gold, 0.9),
     lapel: rgba(PALETTE.gold, 0.6),
     // (FRAME-AUDIT U3 / FLAW-02) ONE MATERIAL ON THE NEAR ARM. The gild's
@@ -144,35 +149,48 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     // sat one shade off navy and the duo read as one man talking to his
     // mirror. Charcoal-slate, bulk build, square cut, steel tie.
     // (B30) the skeptic's cut drops below the wall too, rim to 0.8.
+    // (UPG-2 / CASTING AT PLAYBACK SIZE) the duo must read at 320px:
+    // the build steps to 1.22 (a visibly WIDER box next to the
+    // Principal's 1.0), the shoulder bar squares (slope 0.34), and the
+    // shirt ivory forearm is two steps brighter — rolled sleeves are
+    // the Skeptic's thumbnail signature next to the Principal's cuffs.
     coat: ['#0A1220', '#131D33', '#0C1424'],
     coatRim: rgba(PALETTE.steel, 0.8),
     lapel: rgba(PALETTE.steel, 0.62),
-    gild: { top: '#9CAECF', mid: '#7187AE', bot: '#48597D', rim: '#C6D4EA' },
+    gild: { top: '#C3D2EC', mid: '#8BA1C6', bot: '#55688F', rim: '#DCE7F7' },
     limbRim: PALETTE.steel, limbRimAlpha: 0.55,
     headRim: rgba(PALETTE.steel, 0.72),
     face: { hair: 'flat', hairTone: '#0F1828', glasses: false, browHeavy: true },
     farHand: '#22304C',
     sleeve: 'rolled',
     pocket: rgba(PALETTE.steel, 0.85),
-    build: 1.14,
-    shoulderSlope: 0.45,
-    tie: '#9DAFD0',
-    trousers: '#1A2438', // (UX-1) lifted off the desk front
+    build: 1.22,
+    shoulderSlope: 0.34,
+    tie: '#B7C6E2',
+    trousers: '#222E48', // (UX-1) lifted off the desk front
   },
   heir: {
-    coat: ['#2C3C5C', '#40567C', '#354868'],
-    coatRim: rgba('#EBD9AE', 0.75),
-    lapel: rgba('#D9C08A', 0.55),
-    gild: { top: '#D9C08A', mid: '#BFA468', bot: '#8B7440', rim: '#EBD9AE' },
+    // (UPG-2 / CASTING AT PLAYBACK SIZE) the Heir is no longer a soft
+    // clone of the Principal: the coat reads as a WAISTCOAT over a warm
+    // shirt — brighter mid-stop, ivory-gold shirt sleeves (sleeve stays
+    // 'gold' but the forearm tone warms two steps above the Principal's
+    // metal), a visible brass tie, and the young full fringe. Three
+    // reads at 320px: glasses+cane (Principal), beard+rolled sleeves
+    // (Skeptic), fringe+waistcoat (Heir).
+    coat: ['#3A4C70', '#586C93', '#45577E'],
+    coatRim: rgba('#F2D99A', 0.8),
+    lapel: rgba('#EBD9AE', 0.7),
+    gild: { top: '#F2E3BC', mid: '#D9C08A', bot: '#A98F55', rim: '#F8EDCF' },
     limbRim: '#D9C08A', limbRimAlpha: 0.5,
-    headRim: rgba('#D9C08A', 0.72),
+    headRim: rgba('#F2D99A', 0.72),
     face: { hair: 'full', hairTone: '#2A2334', glasses: false, browHeavy: false },
     farHand: '#3A4C6E',
     sleeve: 'gold',
-    pocket: rgba('#D9C08A', 0.85),
-    build: 1.05,
+    pocket: rgba('#EBD9AE', 0.85),
+    build: 1.04,
     shoulderSlope: 0.9,
-    trousers: '#2A3852', // (UX-1) lifted off the desk front
+    tie: '#C8AE74',
+    trousers: '#31415F', // (UX-1) lifted off the desk front
   },
 };
 
@@ -1341,7 +1359,14 @@ export function drawStickmanV3(
   // BOTH sides) pushed every left-column presenter ~280px right of his
   // stage — ONTO the content he was meant to stand beside (the hidden
   // mechanism behind the left-presenter half of the occlusion table).
-  if (!walk) {
+  // ── (C6) the crop guard — ALWAYS ON, inside the rig, WALKS INCLUDED.
+  // (FIG-08) the guard used to gate on `if (!walk)`: walk-ins entered with
+  // the coat or hand clipped by the frame edge for ~0.5–1s — half-cropped
+  // bodies at a cut read as compositing errors. The FRAME-EDGE clamp now
+  // runs for walking figures too (the stride is clamped to the designed
+  // lane); the CONTENT nudge below still waits for the settle (a routed
+  // walk crossing content is the film's own staging law, UPG-9).
+  {
     const leanRad0 = (pose.lean) * D2R;
     const torsoHalf = 34 * scale
       + Math.abs(Math.sin(leanRad0)) * RIG.spineLen * scale
@@ -1352,8 +1377,18 @@ export function drawStickmanV3(
     const frameW = 1920; // (R-B) the guard's math is authored in design space - canvas.width leaked screen px into it and shifted figures at any non-1920 canvas (288 guard violations at 720p)
     // screen_x = camS * x + camDx  (the director's transform about center)
     // flip=true faces LEFT: the gesture arm swings left of the center-line
-    const cxMax = (frameW - 22 - camDx) / camS - (o.flip ? torsoHalf : gestureHalf);
-    const cxMin = (22 - camDx) / camS + (o.flip ? gestureHalf : torsoHalf);
+    // (FIG-08) a WALK keeps its own envelope — the coat's mass plus the
+    // stride swing — NOT the settled gesture arm's reach: the leave beat's
+    // 0.88W stop (UX-22) must keep landing where it lands. The clamp holds
+    // the FULL drawn walking body inside the frame at every phase, so an
+    // entrance opens mid-stride INSIDE the designed lane instead of
+    // sliding in half-cropped.
+    const strideHalf = walk ? 11 * scale : 0;
+    const walkBodyHalf = walk ? torsoHalf * 0.62 + strideHalf : 0;
+    const cxMax = (frameW - 22 - camDx) / camS
+      - (walk ? walkBodyHalf : (o.flip ? torsoHalf : gestureHalf));
+    const cxMin = (22 - camDx) / camS
+      + (walk ? walkBodyHalf : (o.flip ? gestureHalf : torsoHalf));
     if (cxMax > cxMin) cx0 = clamp(cx0, cxMin, cxMax);
 
     // ── (U3) THE LAYOUT ENGINE — the collision guard resolves at draw
@@ -1363,7 +1398,7 @@ export function drawStickmanV3(
     // clamp machinery as the frame edge, now against the content
     // registry). The hand may still land ON an edge — the nudge moves the
     // BODY, not the gesture.
-    if (o.subject && !o.noNudge) {
+    if (o.subject && !o.noNudge && !walk) {
       const camS3 = camState.scale || 1;
       const camDx3 = camState.dx || 0;
       const torsoHalf3 = torsoHalf;
@@ -1580,9 +1615,14 @@ export function drawStickmanV3(
   // REPLACING the face-floor inflation. Below 2.4 the old damped floor
   // still protects the identity at the walk-in distances.
   const skullScale = scale < 2.4 ? Math.min(1.02, 1 + (faceTotal - 1) * 0.22) : 0.92;
+  // (UPG-6b / FIG-05 FEATURE FLOOR AT DATA RIGS) the 0.92-skull arithmetic
+  // erased the expression exactly where he spends most screen time: at rig
+  // 2.6–2.8 the whole face was ~55px tall at 1080p and the face-pop read as
+  // a blur. The feature frame gains a 1.12 boost at every rig below 2.9 —
+  // glasses, eyes and brows survive the data rigs; the skull stays adult.
   const featureScale = scale < 2.4
     ? Math.max(1, faceTotal / skullScale)
-    : Math.max(1, o.faceScale ?? 1);
+    : Math.max(1, (o.faceScale ?? 1) * (scale < 2.9 ? 1.12 : 1));
   // (B9 FIX + P0.4) the head hangs on a VISIBLE NECK: the jaw underside is
   // pinned above the collar line at every rig and face scale — the
   // throat, its cast shadow and the shirt collar live in that band.
@@ -1782,8 +1822,15 @@ export function drawStickmanV3(
   // forearm). The far ink is now the figure's OWN metal two value steps
   // down (bronze shadow of spec.gild.bot) — the crossing reads as the
   // same limb in shade, never as a second material.
-  const FAR_INK = hexMix(spec.gild.bot, '#0A1220', 0.62);
-  const farRim = { rim: true, rimTone: spec.gild.rim, rimAlpha: 0.5 };
+  // (FIG-04 / FAR-LIMB FLOOR) the far arm inked two steps toward the wall
+  // (#0A1220 at 0.62 mix) — a ~3px dark stroke on the navy wall; many holds
+  // read one-armed and the duo listener showed a nub hand. The ink lifts
+  // to a 0.46 mix (the same metal in shade, still darker than the near
+  // limb) and the rim rises 0.5 → 0.7: the far limb survives the
+  // silhouette at every data rig without breaking FIX-F13's one-material
+  // law.
+  const FAR_INK = hexMix(spec.gild.bot, '#0A1220', 0.46);
+  const farRim = { rim: true, rimTone: spec.gild.rim, rimAlpha: 0.7 };
   taperStroke(ctx, o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY, farArm.ex, farArm.ey, 4.0 * scale, 3.4 * scale, { ink: true, tone: FAR_INK, ...farRim });
   taperStroke(ctx, farArm.ex, farArm.ey, farArm.hx, farArm.hy, 3.4 * scale, 2.9 * scale, { ink: true, tone: FAR_INK, ...farRim });
   // (B4) the far elbow cap + (U11d) the normal bridge
@@ -1849,7 +1896,13 @@ export function drawStickmanV3(
   // (U16) + the ±1.2° angular sway on the hem control points.
   const hemLagFull = hemLag + hemSwayX;
   const hemY = pelvisY - 2 * scale + Math.abs(hemLagFull) * 0.1;
-  const hemW = 10.2 * scale * (0.9 + 0.1 * bulk) + Math.abs(hemLagFull) * 0.28;
+  // (FIG-02 / THE TAILORED FALL) the hem control sat at ±17·scale·bulk —
+  // the coat flared out from the hip like a cassock skirt, wider than the
+  // waist above it. The fall now runs straight from the chest to the hip
+  // (control ±13.6·scale·bulk) with the hem a hair NARROWER than the mid
+  // torso: the tailored break at the hip, trousers below — the banker's
+  // line, not a robe.
+  const hemW = 9.4 * scale * (0.9 + 0.1 * bulk) + Math.abs(hemLagFull) * 0.28;
   // (UPGRADE-R8 / FIX-F14) THE SILHOUETTE LAW — at thumbnail rigs (≤ 2.0)
   // the coat widens 6% about the figure's centerline: the tailored mass
   // must survive 120px, where a slim coat collapses back into a stick.
@@ -1863,7 +1916,7 @@ export function drawStickmanV3(
   ctx.beginPath();
   ctx.moveTo(pelvisX - hemW + hemLagFull * 0.7, hemY);
   ctx.quadraticCurveTo(
-    pelvisX - (17 + pose.shoulderDrop * 0.25) * scale * bulk,
+    pelvisX - (13.6 + pose.shoulderDrop * 0.22) * scale * bulk,
     torsoMidY,
     shoulderLX - 3.4 * scale,
     shoulderLY + 2 * scale
@@ -1884,7 +1937,7 @@ export function drawStickmanV3(
     shoulderRX - 2.2 * scale, shoulderRY - 3.8 * scale * slope,
     shoulderRX + 3.4 * scale, shoulderRY + 2 * scale
   );
-  ctx.quadraticCurveTo(pelvisX + 15 * scale * bulk + hemSwayX * 0.5, torsoMidY, pelvisX + hemW + hemLagFull * 0.7, hemY);
+  ctx.quadraticCurveTo(pelvisX + 13.6 * scale * bulk + hemSwayX * 0.5, torsoMidY, pelvisX + hemW + hemLagFull * 0.7, hemY);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -2515,11 +2568,14 @@ export function drawStickmanV3(
   // the near arm — the variant's gild; the Skeptic's rolled sleeve puts
   // the forearm in shirt ivory instead of metal (B4)
   const sleeveTone = spec.sleeve === 'rolled' ? '#EFE3C8' : undefined;
-  // (UPG-F19 / R10a) ONE MATERIAL ON THE ARM: the upper arm takes the
-  // coat ink (the legs' own treatment — ink core, gold lamp rim) so the
-  // limb reads as a SLEEVE. Gold survives at the cuff, the hand glyph
-  // and the rim sliver — the signature accent, not the limb.
-  taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 4.4 * scale, 3.6 * scale, { ink: true, tone: spec.coat[1], rim: true, rimAlpha: 0.5 });
+  // (FIG-03 / THE GILDED-LIMB SIGNATURE RETURNS) the UPG-F19 sleeve recast
+  // demoted the near arm to coat ink with a gold hairline — at 480p the
+  // arms read as dark sticks with gold mitts and the one material signature
+  // separating this figure from every other suited stickman died. The near
+  // arm draws in the variant's own metal again (one continuous gild from
+  // shoulder to cuff, rim included); the Skeptic's rolled sleeve keeps its
+  // shirt-ivory read as casting.
+  taperStroke(ctx, nsx, nsy, nearArm.ex, nearArm.ey, 4.4 * scale, 3.6 * scale, sleeveTone ? { ink: false, tone: sleeveTone, rim: true } : { ink: false, gild: spec.gild, rim: true });
   // (U1c) THE SHOULDER ANCHOR — the deltoid cap RESEATS over the arm
   // root before the forearm draws: on X-fold reaches the root can never
   // detach from the torso (the 1568s comment-debate pose's floating
@@ -2541,14 +2597,14 @@ export function drawStickmanV3(
     ctx.arc(nearShoulder, nearShoulderY - 0.4 * scale, nsCapR * 0.66, Math.PI * 1.05, Math.PI * 1.55);
     ctx.stroke();
   }
-  // (UPG-F19 / R10a) the forearm joins the sleeve material; the Skeptic's
-  // rolled sleeve keeps its shirt-ivory read, now shaded like cloth.
-  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), { ink: true, tone: sleeveTone ?? spec.coat[1], rim: true, rimAlpha: 0.46 });
+  // (FIG-03) the forearm joins the gilded limb; the Skeptic's rolled
+  // sleeve keeps its shirt-ivory read, now shaded like cloth.
+  taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), sleeveTone ? { ink: false, tone: sleeveTone, rim: true } : { ink: false, gild: spec.gild, rim: true });
   // (B4) the near elbow cap — gilded, with the rim sliver
   // (U11d) + the normal bridge across the two segment normals
   // (UPG-F19 / R10a) the elbow cap and bridge join the sleeve material —
   // no more brass ball joint at the sleeve's seam.
-  const sleeveMat = sleeveTone ?? spec.coat[1];
+  const sleeveMat = sleeveTone ?? spec.gild.mid; // (FIG-03) the elbow cap rejoins the limb's own metal
   jointCap(ctx, nearArm.ex, nearArm.ey, 3.5 * scale, sleeveMat, rgba(spec.gild.rim, 0.4));
   jointBridge(ctx, nearArm.ex, nearArm.ey, nsx, nsy, strikeEndX, strikeEndY, 3.9 * scale, 3.3 * scale, sleeveMat);
 
@@ -2740,10 +2796,24 @@ export function drawStickmanV3(
   // collision guard as a side effect of drawing — head, torso and every
   // limb sampled as segments, so the sweep holds the presenter to the
   // figure-versus-content law: the hand may land ON an edge, the body
-  // may never cover the data. A diagonal arm is charged only for the
-  // pixels it actually crosses. The WALK phase is exempt: a routed
-  // walk-in crosses content BEHIND it by design (the statCards row
-  // paints over him), which is staging, not occlusion.
+  // may never cover the data. The WALK phase is exempt from the SEGMENT
+  // law (a routed walk-in crosses content BEHIND it by design — the
+  // statCards row paints over him — staging, not occlusion), but
+  // (UPG-9c / OCCLUSION LAW FOR WALKS) a walking figure still registers
+  // its HEAD zone: no walk can ever cover a hero object's center with
+  // the one part of the body a viewer tracks.
+  if (o.subject && o.walkPhase && bb.x1 > bb.x0) {
+    // (UPG-9c / THE VISIBLE-COVER LAW) the walk head registers ONLY when
+    // the figure paints ON TOP of the scene (the late/interaction draw) —
+    // that is the cover the law exists to prevent. A walk leg drawn BEHIND
+    // the document (UPG-9a's statCards depth law: the plate paints over
+    // him) is depth-correct staging, not occlusion — the scene sets
+    // __ESTATE_FIG_ON_TOP__ around its draw call.
+    const onTop = (globalThis as Record<string, unknown>).__ESTATE_FIG_ON_TOP__ !== false;
+    if (onTop) {
+      registerFigureZone(`${sceneKey}:walk-head`, headX - RIG.headRX * scale * skullScale * 1.3, headY - RIG.headRY * scale * skullScale * 1.3, RIG.headRX * scale * skullScale * 2.6, RIG.headRY * scale * skullScale * 2.6);
+    }
+  }
   if (o.subject && !o.walkPhase && bb.x1 > bb.x0) {
     const seg = (id: string, ax: number, ay: number, bx2: number, by2: number, w: number): void =>
       registerFigureSegment(`${sceneKey}:${id}`, ax, ay, bx2, by2, w);

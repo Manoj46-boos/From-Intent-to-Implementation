@@ -124,7 +124,10 @@ export function sourceDock(
   // ink rises a step (0.62 → 0.72): legible at playback size, still
   // quieter than content. (UPGRADE-R10) the chrome budget law's "dim or
   // lift" resolves to LIFT for the film's footnotes promise.
-  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 600);
+  // (TEXT-02) the floor steps to 28px raw: 24px was the exact class the
+  // 480p transcode smeared on high-motion moments — the film's "check my
+  // footnotes" promise must survive the phone.
+  setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 2), 600);
   // (H11/U5) THE DOCK'S INK FOLLOWS ITS SURFACE — INCLUDING NAVY. The old
   // non-desk seat painted inkSoft (dark navy) directly on the navy room:
   // the film's "check my footnotes" promise rendered at ~1.5–2.2:1 —
@@ -169,7 +172,7 @@ export function sourceDock(
     dockW = Math.min(ctx.measureText(text).width + 24, W - dockX - 20);
   }
   ctx.restore();
-  registerText('source-dock', dockX, dockY - 56, dockW, 62);
+  registerText('source-dock', dockX, dockY - 56, dockW, 62, 0, 26); // (TEXT-02) the taller dock keeps its sanctioned presentation air
   registerTextPair(
     'source-dock',
     onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.62),
@@ -185,12 +188,15 @@ export function barRow(
   opts: {
     tone?: string; entry?: number; idx?: number; valueText?: string;
     track?: boolean; labelW?: number; big?: boolean; suffix?: string;
+    /** (SC-08) a 0..1 progress clock — when provided the bar's own growth
+     *  rides it (the scene's narratedReveal) instead of the stagger. */
+    progress?: number;
   } = {}
 ): void {
   const tone = opts.tone ?? PALETTE.steel;
   const entry = opts.entry ?? 9999;
   const idx = opts.idx ?? 0;
-  const grow = staggerFn(entry, idx, 170, 760);
+  const grow = opts.progress !== undefined ? clamp01(opts.progress) : staggerFn(entry, idx, 170, 760);
   ctx.save();
   // ── the label (B11) — measured, wrapped to two lines inside its own
   // reserved column. The old cut drew the label at a fixed 250px column
