@@ -12,7 +12,7 @@ import { clamp01, easeOutCubic, easeOutExpo, easeInOutSine, springTo, hash01, ha
 import {
   PALETTE, rgba, setChapterFamily, chapterFamilyFor, setWashChapter,
   getChapterFamily, drawRoomRail, sealWatermark,
-  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, fitText, type RoomTone,
+  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, fitText, type RoomTone, type ChapterFamily,
 } from './theme';
 import {
   camState, drawGrain, silkWipe, letterbox, lampBloom, lightSweep,
@@ -39,18 +39,39 @@ export interface RenderOptions {
 
 export const sceneRenderErrors: { scene: string; message: string }[] = [];
 
-// the chapter tone journey — the color of each chapter's room
-const CHAPTER_TONES: RoomTone[] = [
-  'gold',    // ch0 the reunion
-  'steel',   // ch1 the broken statistic
-  'steel',   // ch2 the 2026 data
-  'fail',    // ch3 case files
-  'gold',    // ch4 the exception
-  'endure',  // ch5 the operating system
-  'gold',    // ch6 preparing heirs
-  'steel',   // ch7 the case against
-  'gold',    // ch8 the audit + close
-];
+// the chapter tone journey — the color of each chapter's room.
+// (FRAME-AUDIT U1 / BUG-2) TONE KEYED TO THE CHAPTER ID, NOT THE CUT INDEX.
+// The positional CHAPTER_TONES[] was indexed for the nine-chapter script;
+// any cut that re-indexes chapters dresses the wrong act — the debut cut's
+// audit close landed on index 3 and wore the burgundy courtroom wash for
+// its last two minutes. The id table below is the same journey, keyed to
+// the script's own chapter ids, so EVERY cut renders the right room.
+const TONE_BY_ID: Record<string, RoomTone> = {
+  ch0: 'gold',    // the reunion
+  ch1: 'steel',   // the broken statistic
+  ch2: 'steel',   // the 2026 data
+  ch3: 'fail',    // case files
+  ch4: 'gold',    // the exception
+  ch5: 'endure',  // the operating system
+  ch6: 'gold',    // preparing heirs
+  ch7: 'steel',   // the case against
+  ch8: 'gold',    // the audit + close
+};
+
+// (FRAME-AUDIT U1 / BUG-2) the chapter FAMILY table, same id-keying — the
+// audit close gets the gold estate study (the engraved founder plate, the
+// salon wall), never the chained-scales courtroom.
+const FAM_BY_ID: Record<string, ChapterFamily> = {
+  ch0: 'estate',
+  ch1: 'ledger',
+  ch2: 'ledger',
+  ch3: 'case',
+  ch4: 'case',
+  ch5: 'system',
+  ch6: 'heirs',
+  ch7: 'court',
+  ch8: 'estate',
+};
 
 // ── the camera ──────────────────────────────────────────────────────────────
 interface Group {
@@ -251,11 +272,17 @@ function cameraFor(
     ctx.translate(drift(gt, 3) * 6, drift(gt, 9) * 6);
   } else if (sceneType === 'bigText' || sceneType === 'stampCard' || sceneType === 'quoteCard' || sceneType === 'auditCard') {
     // the statement lock — a hold that PUSHES on each spoken line
+    // (FRAME-AUDIT U4 / FLAW-D1a) the statement register gains the parity
+    // pan the data branch already owns: even groups ease left, odd groups
+    // ease right, ±30px over the segment's life. The static lock was the
+    // pacing contract's own blind spot — statement recompositions re-framed
+    // the SAME composition. 30px < the 96px bg bleed, no edge is exposed.
     const s = 1.015 + push * 0.026;
-    ctx.translate(960, 540);
+    const panDir2 = groupIdx % 2 === 0 ? -1 : 1;
+    const pan2 = panDir2 * 30 * easeInOutSine(clamp01(p * 1.25));
+    ctx.translate(960 + drift(gt, groupIdx) * 5 + pan2, 540 + drift(gt, groupIdx + 40) * 5);
     ctx.scale(s, s);
     ctx.translate(-960, -540);
-    ctx.translate(drift(gt, groupIdx) * 5, drift(gt, groupIdx + 40) * 5);
   } else if (familyOf(sceneType) === 'host') {
     // the host breathe — the slow lamplight drift + the 1.4% breath
     // + (D5) a 1.6% cut-in on the sentence onsets
@@ -324,7 +351,17 @@ export function drawFrame(
     resetGuard(`t=${Math.round(t)}ms`);
     // (B22) the guard now knows whether captions are live — the caption-zone
     // sweep only fires when the pill's band is actually reserved
-    setGuardCaptions(opts.captions !== 'off');
+    // (FRAME-AUDIT BUG-3) "live" is FRAME-ACCURATE: a caption line must
+    // actually cover this ms (with a short settle window). The old global
+    // flag reserved the band over the end screen, where no caption ever
+    // draws — the watch-next/subscribe plates filed 24 false violations a
+    // cut and the guard's honest count was buried under them.
+    const captionsLive = opts.captions !== 'off'
+      && tl.captionLines.some((l) => t >= l.start - 60 && t <= l.end + 200)
+      // (BUG-3) the end screen never carries captions — its conversion
+      // furniture owns the lower band by design.
+      && String(beatAt(tl, t)?.beat.scene.type) !== 'endScreen';
+    setGuardCaptions(captionsLive);
   }
   resetOccupancy();
   // (audit B15) the drawn-head anchors are per-frame — cleared before the
@@ -348,7 +385,11 @@ export function drawFrame(
   const sceneType = String(beat.beat.scene.type);
   const sceneKey = String(beat.beat.scene.sceneKey ?? sceneType);
   const chapterIdx = beat.chapter;
-  const chapterTone = CHAPTER_TONES[Math.min(chapterIdx, CHAPTER_TONES.length - 1)];
+  // (FRAME-AUDIT U1 / BUG-2) the room keys to the chapter's script id with
+  // the positional journey as the fallback for manifests built before the
+  // id was carried on the beat.
+  const chapterId = (beat as TimelineBeat).chapterId;
+  const chapterTone = (chapterId && TONE_BY_ID[chapterId]) || TONE_BY_ID[`ch${chapterIdx}`] || 'steel';
 
   setFrameContext({
     W, H, sceneKey, sceneType,
@@ -356,7 +397,7 @@ export function drawFrame(
     t,
   });
   setWashChapter(chapterIdx);
-  setChapterFamily(chapterFamilyFor(chapterIdx));
+  setChapterFamily((chapterId && FAM_BY_ID[chapterId]) || chapterFamilyFor(chapterIdx));
 
   // the speaking state + word onsets (beat-local)
   const wordTimes: number[] = [];
@@ -488,8 +529,17 @@ export function drawFrame(
       // 0.28-alpha GHOST and a 0.5 navy veil glasses the frame before the
       // plate lands: one slide reads through the card, not two.
       const nextBeat = tl.beats.find((b) => b.chapter === cardNow.chapter) ?? null;
+      // (FRAME-AUDIT FLAW-D1b) THE PREVIEW IS THE SEATED FIRST FRAME — the
+      // reveal choreography NEVER plays under the card. The old preview
+      // clock ran the incoming scene's first ~1.3s of reveals at ghost
+      // alpha, then the beat's own clock replayed the identical reveals at
+      // full alpha a moment later — a ~2.4s soft double exposure at every
+      // chapter turn. Freezing the preview at the scene's t=0 state keeps
+      // the M-4 law (the card rides the incoming scene's room, not a quiet
+      // void) while the cut plays each reveal exactly once. Wipe progress
+      // still drives the veil below.
       const wipeP = clamp01((t - cardNow.startMs) / Math.max(1, cardNow.endMs - cardNow.startMs));
-      const previewClock = Math.min(1300, wipeP * 1600);
+      const previewClock = 0;
       let drew = false;
       if (nextBeat) {
         const nextType = String(nextBeat.beat.scene.type);
@@ -660,20 +710,24 @@ export function drawFrame(
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       setFont(ctx, FONT_UI, 20, 800, 'promise-kicker', { raw: true });
-      ctx.fillStyle = rgba(PALETTE.gold, 0.5 * promiseK);
+      ctx.fillStyle = rgba(PALETTE.gold, 0.72 * promiseK);
       ctx.letterSpacing = '5px';
-      ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.062, H * 0.315);
+      ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.035, H * 0.315);
       ctx.letterSpacing = '0px';
       GHOST_QS.forEach((q, qi) => {
-        // (UX-11) each question is WIDTH-FITTED to the clear left column
-        // so the line ends can never run behind the walking figure's
-        // torso (the panel measured line ends under the body at 24s).
-        const qSize = fitText(ctx, q, W * 0.185, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700, 20);
+        // (FRAME-AUDIT FLAW-03) the promise block moves into the CLEAR left
+        // column — the old seat (x 0.062W, width 0.185W) ran its right edge
+        // under the gathered figure's dark torso and over the salon's
+        // leftmost frame, and at 0.34 alpha the 480p compression ate it
+        // (the open promise's one job is to be legible). The block now fits
+        // 0.165W of wall left of the figure's lane and the ink rises a full
+        // read class: the five questions survive the phone.
+        const qSize = fitText(ctx, q, W * 0.165, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700, 20);
         setFont(ctx, FONT_UI, qSize, 700);
-        ctx.fillStyle = rgba(PALETTE.ivory, 0.34 * promiseK * (1 - qi * 0.12));
-        ctx.fillText(q, W * 0.062, H * 0.375 + qi * 54);
+        ctx.fillStyle = rgba(PALETTE.ivory, 0.62 * promiseK * (1 - qi * 0.1));
+        ctx.fillText(q, W * 0.035, H * 0.375 + qi * 54);
       });
-      drawRule(ctx, W * 0.062 + 130, H * 0.345, W * 0.12, 0.6 * promiseK);
+      drawRule(ctx, W * 0.035 + 130, H * 0.345, W * 0.12, 0.6 * promiseK);
       ctx.restore();
       }
     }

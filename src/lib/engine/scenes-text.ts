@@ -9,7 +9,7 @@ import { clamp, clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP,
-  chip, chipWidth, drawOnReveal, estateCard,
+  chip, chipWidth, drawOnReveal, estateCard, glowPool, scenePlate,
 } from './theme';
 import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing, microShake } from './effects';
 import { SceneCtx } from './scene-context';
@@ -45,10 +45,16 @@ export function bigTextScene(g: SceneCtx): void {
   const kicker = (s.kicker as string) ?? null;
   const textCx = W * 0.42;
   ctx.save();
-  const inP = 0.35 + 0.65 * clamp01(t / 700); // (C2) the pivot cuts in WITH its line
+  // (FRAME-AUDIT U4 / FLAW-10) THE FADE-IN DEAD FRAME IS GONE. The old
+  // block cut in at 0.35 alpha — for ~0.8-1s after every hard cut the
+  // statement was a near-blank frame (verified at 7:00). stampCard's ghost
+  // law applies: the plate owns 0.75 alpha from t=0 (readable from the
+  // cut's first frame), the kicker and the gold rule draw from t=0, and
+  // only the last quarter of the settle rides the ease.
+  const inP = 0.75 + 0.25 * clamp01(t / 700);
   ctx.globalAlpha = inP;
   const cy = H * 0.47 + (1 - easeOutExpo(inP)) * 30;
-  // the kicker
+  // the kicker — (U4) seated from t=0, its gold rule with it
   if (kicker) {
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.95);
@@ -57,6 +63,7 @@ export function bigTextScene(g: SceneCtx): void {
     ctx.letterSpacing = '6px';
     ctx.fillText(kicker.toUpperCase(), textCx, H * 0.28);
     ctx.letterSpacing = '0px';
+    drawRule(ctx, textCx, H * 0.315, W * 0.12, 0.7);
   }
   // the display lines — engraved serif, one gold
   // (P3.1 / audit B10) the lines draw CENTERED on the block's axis: the
@@ -171,12 +178,19 @@ export function quoteCardScene(g: SceneCtx): void {
   ctx.save();
   ctx.globalAlpha = inP;
   ctx.translate(0, (1 - easeOutExpo(clamp01(t / 600))) * 24);
-  // the plate — dark glass with gold frame
-  ctx.fillStyle = rgba('#0A1322', 0.9);
+  // the plate — (FRAME-AUDIT U4 / FLAW-23) THE QUOTATION GETS THE FILM'S
+  // OWN MATERIAL LAW. The #0A1322 glass at 0.9 alpha measured 1.23:1 on
+  // the #13273F wall — a navy void with floating text, and a violation of
+  // the film's own rule two beats before the save artifact (documents are
+  // ivory, hardware is gold). The key lamp pools on the plate and the
+  // glass lifts to #17244A at 0.94 — the plate clears ~2:1 on the wall
+  // while the gold frame stays the value mass.
+  glowPool(ctx, px + plateW * 0.5, py + plateH * 0.5, plateW * 0.9, PALETTE.key, 0.26);
+  ctx.fillStyle = rgba('#17244A', 0.94);
   roundRect(ctx, px, py, plateW, plateH, 18);
   ctx.fill();
   // (gate 7) the gold frame is the plate's value mass — full hardware weight
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.9);
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.95);
   ctx.lineWidth = 2.6;
   roundRect(ctx, px + 1, py + 1, plateW - 2, plateH - 2, 18);
   ctx.stroke();
@@ -310,12 +324,19 @@ export function stampCardScene(g: SceneCtx): void {
   // plate seats under the stamp from the cut, the stamp slams onto the
   // paper, and the sub-line moves INTO the plate as ink. The frame
   // carries the film's document grammar even in its emptiest register.
+  // (FRAME-AUDIT U7 / FLAW-15) THE STAGE GIVES THE WITNESS THE RIGHT
+  // THIRD. The plate moved off center (0.5W → 0.44W): the presenter's
+  // witness lane owns the right third, and the figure-vs-content depth
+  // on the plate drops from the measured 18-29px (3× the touch pad — the
+  // guard flagged 89 of 95 seconds) to inside the document pad. All
+  // centered elements key to the plate's own center.
   const plateW6 = W * 0.46;
   const plateH6 = H * 0.36;
-  const plateX6 = W * 0.5 - plateW6 / 2;
+  const plateCx = W * 0.44;
+  const plateX6 = plateCx - plateW6 / 2;
   const plateY6 = H * 0.28;
   estateCard(ctx, plateX6, plateY6, plateW6, plateH6, { tone: 'gold', shadow: 0.55 });
-  registerText('stamp-plate', plateX6, plateY6, plateW6, plateH6);
+  registerText('stamp-plate', plateX6, plateY6, plateW6, plateH6, 0, 12); // (U7) doc plate: the palm's edge seat passes at the contact point, the body never does
   const stampAt = 350;
   const age = t - stampAt;
   const inP = clamp01(t / 400);
@@ -325,7 +346,7 @@ export function stampCardScene(g: SceneCtx): void {
   ctx.fillRect(0, 0, W, H);
   // (gate 7) the gold kicker rule — the frame's value accent survives the
   // dark beat (the composition law: one gold mass in every frame)
-  drawRule(ctx, W / 2, H * 0.175, W * 0.16, 0.75);
+  drawRule(ctx, plateCx, H * 0.175, W * 0.16, 0.75);
   // (C2) the verdict's OWN sub-line is on the frame from t=0 — the
   // opening of the beat is never an empty navy plate with a caption
   // (UX-6) the sub now reads as INK ON THE DOCUMENT
@@ -334,7 +355,7 @@ export function stampCardScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.ink, 0.9);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(sub, W / 2, H * 0.60);
+    ctx.fillText(sub, plateCx, H * 0.60);
     registerTextPair('stamp-sub', rgba(PALETTE.ink, 0.9), PALETTE.panel);
   }
   // (FIX-F10) THE LEAD IS NEVER EMPTY. The stamp fired at 350ms but the
@@ -350,7 +371,7 @@ export function stampCardScene(g: SceneCtx): void {
     if (ghostA > 0.01) {
       ctx.save();
       ctx.globalAlpha = ghostA;
-      ctx.translate(W / 2, H * 0.46);
+      ctx.translate(plateCx, H * 0.46);
       ctx.rotate(-0.045 + (hash01(7) - 0.5) * 0.02);
       const gSize = fitText(ctx, text, W * 0.62, FONT_UI, 86, 800);
       setFont(ctx, FONT_UI, Math.max(gSize, TYPE_FLOOR + 6), 800);
@@ -377,13 +398,13 @@ export function stampCardScene(g: SceneCtx): void {
     // ring: microShake and impactRing were imported by this file since
     // the first cut and never invoked. The 220ms camera jolt + the gold
     // expansion ring fire exactly at stampAt.
-    impactRing(ctx, W / 2, H * 0.46, age, 60, 340);
+    impactRing(ctx, plateCx, H * 0.46, age, 60, 340);
     const shake = microShake(t, stampAt, 7);
-    sealRing(ctx, W / 2, H * 0.46, W * 0.13, age);
+    sealRing(ctx, plateCx, H * 0.46, W * 0.13, age);
     const pop = easeOutExpo(clamp01(age / 340));
     const sh = Math.max(0, 1 - age / 240);
     ctx.save();
-    ctx.translate(W / 2 + shake.dx, H * 0.46 + shake.dy);
+    ctx.translate(plateCx + shake.dx, H * 0.46 + shake.dy);
     ctx.rotate(-0.045 + (hash01(7) - 0.5) * 0.02);
     const punch = 1 + sh * 0.015;
     ctx.scale(punch, punch);
@@ -409,7 +430,7 @@ export function stampCardScene(g: SceneCtx): void {
       ctx.fillStyle = rgba(PALETTE.ink, 0.9 * pop); // (UX-6) ink on the document
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(sub, W / 2, H * 0.60);
+      ctx.fillText(sub, plateCx, H * 0.60);
     }
   }
   // ── (B34) THE VERDICT HAS A WITNESS: stampCard ran its 15-45s verdict
@@ -430,15 +451,21 @@ export function stampCardScene(g: SceneCtx): void {
     const stSize = Math.max(fitText(ctx, text, W * 0.62, FONT_UI, 86, 800), TYPE_FLOOR + 6);
     setFont(ctx, FONT_UI, stSize, 800);
     const stampW = ctx.measureText(text).width;
-    const stampEdge = W / 2 + stampW / 2 + 44;
-    let standX = clamp(stampEdge + 250, W * 0.66, W * 0.885);
+    const plateRight = plateX6 + plateW6;
+    // (FRAME-AUDIT U7 / FLAW-15) THE WITNESS TAKES THE RIGHT THIRD — the
+    // report's exact lanes: standX clamps to [0.72W, 0.90W], 250px off
+    // the PLATE's right edge (the plate moved off center with the
+    // witness lane), so the body clears the plate's shadow band.
+    let standX = clamp(plateRight + 250, W * 0.72, W * 0.90);
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
+    let walkMs = 0;
     {
       // (B24) the landing gates on the walk's OWN clock (walkMs)
       // (U5 MOTION PASS) the witness walk at the boardroom cap
       const w = walkIn(W * 1.05, standX, t, Math.max(900, Math.ceil((W * 1.05 - standX) / 0.29)));
+      walkMs = w.walkMs;
       if (t < w.walkMs) {
         fx = w.x;
         walkPhase = w.phase;
@@ -455,9 +482,25 @@ export function stampCardScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
       pointBias: 'left',
     });
+    // (FRAME-AUDIT U5) THE FIGURE ANSWERS THE SLAM. The same three-line
+    // reactK the claim cards fire at the hero landing: brow up, head
+    // tilts off the impact, body lifts 2.5px — over 700ms, one breath.
+    // The verdict was a mannequin beat; now the witness flinches with it.
+    // (U5 TIMING) the reaction keys to the PLANT moment (max(slam, walk)):
+    // the boardroom walk lands ~1.6s after the cut — a reaction keyed to
+    // the 350ms slam fired on a mid-stride figure and read as nothing. The
+    // witness arrives, plants, and ANSWERS the verdict he finds stamped.
+    const reactAt = Math.max(stampAt, walkMs);
+    const reactK = Math.sin(clamp01((t - reactAt) / 700) * Math.PI);
+    if (reactK > 0) {
+      pose.browRaise = Math.max(pose.browRaise, 0.7 * reactK);
+      pose.headTilt += -3 * reactK;
+      pose.rootY -= 2.5 * reactK;
+    }
     subjectHalo(ctx, standX, H * 0.43, W * 0.15, 0.9);
     drawStickmanV3(ctx, fx, ground, rig, t, {
       pose,
+      faceScale: 1 + 0.14 * reactK, // (U5) the face-pop law rides the reaction
       talk: g.speaking ? 1 : 0,
       wordTimes: g.gWordTimes,
       wordTexts: g.wordTexts,
@@ -469,7 +512,7 @@ export function stampCardScene(g: SceneCtx): void {
       walkPhase,
       landAt,
       pointAt: t > 1050 && age > 0
-        ? { x: stampEdge - 40, y: H * 0.46 - 58, w: 46, h: 116, hand: 'palm' as const }
+        ? { x: plateRight, y: H * 0.46 - 58, w: 10, h: 116, hand: 'palm' as const } // (U7) the palm seats ON the plate's right edge
         : undefined,
     });
   }
@@ -489,10 +532,14 @@ export function auditCardScene(g: SceneCtx): void {
   const questions = (s.questions as { kicker: string; q: string }[]) ?? [];
 
   paintBg(ctx, W, H, t, g.chapterTone);
-  // (P3.2 / audit B10) the save artifact lives INSIDE the 0.72W content
-  // band: the card was centered under the figure's column and the
-  // presenter's body covered question three's text (frame 38). The card
-  // caps at 0.56W centered at 0.44W; the presenter owns 0.85W→1.0W.
+  // (FRAME-AUDIT BUG-2) THE AUDIT CLOSE RENDERS IN THE GOLD ESTATE STUDY.
+  // The old cut dressed the audit chapter in the burgundy courtroom wash
+  // with the chained-scales wall furniture (the cut re-indexed the
+  // nine-chapter tables). The room now keys to the chapter id — and the
+  // estate family's wall furniture hangs BEHIND the save artifact, the
+  // study the film closes in (the report: "the gold estate study …
+  // visible behind the audit card from 7:39 on").
+  scenePlate(ctx, W, H, g.chapterTone, 0.9, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'c8-audit') });
   // (C4/U3) THE COMPLETION BAND IS RESERVED GEOMETRY: the card grows one
   // step and the last row's zone ends ABOVE a dedicated completion strip
   // — the foot rule and the AUDIT COMPLETE chip sit in their own band
@@ -505,7 +552,15 @@ export function auditCardScene(g: SceneCtx): void {
   const cy = H * 0.39;
   const px = cx - cardW / 2;
   const py = cy - cardH / 2;
-  const inP = clamp01(t / 500);
+  // (FRAME-AUDIT U8 / FLAW-24) THE ARTIFACT NEVER RE-SETTLES. The card's
+  // seat keyed to the BEAT clock — every beat boundary (intro → walk →
+  // verdict share one scene) reset t to 0, dissolved the card to alpha 0
+  // and re-dropped it 30px: the film's most-saved beat visibly reset
+  // itself 300ms after each cut. The seat now keys to the SCENE clock
+  // (g.sceneT runs continuously across beats of the same group), so the
+  // card holds its position and alpha through the whole artifact.
+  const scT = g.sceneT ?? t;
+  const inP = clamp01(scT / 500);
   const verdict = mode === 'verdict';
   // (UX-14 / F20 THE VERDICT LIVES INSIDE THE CARD) the red banner was a
   // free strip at 0.71H — wider than the card (measured ~0.66W vs 0.56W)
@@ -822,7 +877,14 @@ export function auditCardScene(g: SceneCtx): void {
       // (P3.2 / audit B10) the count rides a strip just OUTSIDE the
       // card's right edge — the fingertips touch the margin beside the
       // active rows; the question text is never covered (frame 38)
-      pointAt = { x: px + cardW + 28, y: py + 130, w: 14, h: rowH * Math.max(1, popped), hand: 'palm' };
+      // (FRAME-AUDIT FLAW-25) THE TOUCH RIDES THE ACTIVE ROW. The strip
+      // was ONE static coordinate per row band for ~50s — the palm parked
+      // while the VO walked the questions. The strip now seats beside the
+      // ACTIVE question's row (the same narration clock that inks the
+      // rows), so the hand walks the artifact with the read; U6's orbit
+      // adds the micro-life between moves.
+      const actY = py + 136 + actQ * rowH;
+      pointAt = { x: px + cardW + 28, y: actY - rowH * 0.55, w: 14, h: rowH * 1.1, hand: 'palm' };
     }
     const gesture = walkPhase !== undefined
       ? 'walkPose'

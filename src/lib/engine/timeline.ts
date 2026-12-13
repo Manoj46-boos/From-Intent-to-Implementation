@@ -21,6 +21,10 @@ export interface SentenceSeg {
 export interface TimelineBeat {
   chapter: number;
   chapterTitle: string;
+  /** (FRAME-AUDIT U1) the chapter's script id — room tone + family key to
+   *  THIS, never to the cut's positional index (the old index lookup dressed
+   *  the audit close in the courtroom wash when the cut re-indexed). */
+  chapterId: string;
   beatIndex: number;
   beat: BeatSpec;
   startMs: number;
@@ -60,7 +64,7 @@ const BEAT_LEAD_IN = 80;
 // incoming chapter's first reveal (director.ts), so the map time is
 // transition, not absence.
 const CHAPTER_CARD_DUR = 2400; // (UPGRADE-R3) 1600ms left ~0.8s of full-alpha hold — the card read as a dark blink; 2400ms gives a 1.8s readable title
-const END_SCREEN_HOLD = 6800;
+const END_SCREEN_HOLD = 14000; // (FRAME-AUDIT U8 / F28) premium channels hold the end card 12-20s to bank the session and the swipe — was 6800
 
 /**
  * breathAfter — the punctuation-aware pause. The estate register
@@ -150,6 +154,7 @@ export function buildTimeline(
       beats.push({
         chapter: ci,
         chapterTitle: chapter.title,
+        chapterId: chapter.id, // (FRAME-AUDIT U1) the id rides every beat
         beatIndex: bi,
         beat,
         startMs: now,

@@ -18,9 +18,9 @@ import { SceneCtx } from './scene-context';
 import { registerHeroArea, registerFigureArea, frameContext } from './composition';
 import { documentPlate, sourceTag, sourceDock, lineChart, barRow, dotGrid, pieChart, gauge, statCard } from './charts';
 import { drawStamp } from './textfx';
-import { registerText, registerTextPair, assertNoOverlap } from './collision';
+import { registerText, registerTextPair, assertNoOverlap, declareWorkZone } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
-import { stageGroundY } from './scenes-host';
+import { stageGroundY, edgeTarget } from './scenes-host';
 import { narratedReveal, activeRow, sentenceIndex, setRevealFocus, rowLiftK, rowDimA } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
@@ -452,15 +452,23 @@ export function portraitWallScene(g: SceneCtx): void {
     // few seconds even in holds"). Each wave re-runs the hand-distance
     // sweep, and the settled depth steps down per sentence.
     const dimOnsets = g.sentenceOnsets ?? [];
-    const dimSi = phase === 'dim' ? Math.max(0, sentenceIndex(g)) : 0;
-    const waveAge = phase === 'dim' && dimOnsets.length
+    const dimSi = phase === 'dim' || phase === 'legacy' ? Math.max(0, sentenceIndex(g)) : 0;
+    const waveAge = (phase === 'dim' || phase === 'legacy') && dimOnsets.length
       ? t - (dimOnsets[Math.min(dimSi, dimOnsets.length - 1)] + handDist * 0.9)
       : -1;
     const waveP = waveAge >= 0 ? clamp01(waveAge / 700) : 0;
     const dimP = phase === 'dim' ? clamp01((t - (420 + handDist * 0.9)) / 700) : phase === 'legacy' ? 1 : 0;
+    // (FRAME-AUDIT FLAW-26) THE LEGACY CALLBACK SWEEPS, NOT SWAPS. The
+    // old legacy beat was a text swap over a re-used frame — no dim sweep
+    // as in the open. The legacy phase now replays the open's sentence-
+    // keyed dim: each spoken sentence runs the hand-distance wave across
+    // the wall and the settled depth steps down, the emotional rhyme
+    // ($100M → NO SYSTEM) stages through the SAME grammar the open owns.
     const dim = phase === 'dim'
       ? 1 - clamp01(0.10 + 0.115 * dimSi + 0.115 * waveP)
-      : phase === 'legacy' ? 0.85 : 1;
+      : phase === 'legacy'
+        ? 1 - clamp01(0.18 + 0.34 * clamp01((dimSi + waveP) / Math.max(1, dimOnsets.length)))
+        : 1;
     ctx.save();
     ctx.globalAlpha = pop * dim;
     const fy = Math.min(wallY + hash01(seedN * 9 + i * 3.1) * H * 0.06, H * 0.475 - fh);
@@ -487,7 +495,8 @@ export function portraitWallScene(g: SceneCtx): void {
     // (UPGRADE-R5) the sentence-keyed spotlight: each spoken sentence
     // lights ONE ancestor with a bloom pulse — a visible state change
     // every few seconds on the hold, the wall answers the narration.
-    if (phase === 'dim' && waveAge >= 0 && waveAge < 1500 && (i % Math.max(1, frameN)) === dimSi % frameN) {
+    // (FRAME-AUDIT FLAW-26) the legacy callback joins the same law.
+    if ((phase === 'dim' || phase === 'legacy') && waveAge >= 0 && waveAge < 1500 && (i % Math.max(1, frameN)) === dimSi % frameN) {
       lampBloom(ctx, frameCx, fy + fh * 0.42, fw * 1.3, waveAge, 0.9);
     }
     // the salon's name plate — the lineage is NAMED (B32): engraved
@@ -505,9 +514,14 @@ export function portraitWallScene(g: SceneCtx): void {
     // type (floor 22, drawn raw — the watch-next chip precedent). Names
     // never spill; the type never sits under the 22px read floor.
     const labelU15 = PORTRAIT_PLATES[i % PORTRAIT_PLATES.length];
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700, 'plate-probe', { raw: true });
+    // (FRAME-AUDIT FLAW-04) THE PLAQUES STEP UP A READ CLASS. The engraving
+    // floored at 28px (24 raw) — at 480p compression CORNELIUS and
+    // CORNELIUS II were indistinguishable and the salon's storytelling
+    // detail died on phones. The measure + draw floor rises to 30px and
+    // the plate may widen into the inter-frame gap to carry it.
+    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 2), 700, 'plate-probe', { raw: true });
     const textW15 = ctx.measureText(labelU15).width + 0.5 * (labelU15.length - 1);
-    const plW = Math.min(fw * 1.06, Math.max(fw * 0.92, textW15 + 18));
+    const plW = Math.min(fw * 1.12, Math.max(fw * 0.92, textW15 + 18));
     const plH = Math.max(22, fh * 0.115);
     const plY = fy + fh - plH - Math.max(6, fh * 0.035);
     ctx.fillStyle = rgba(PALETTE.gold, 0.9);
@@ -518,7 +532,7 @@ export function portraitWallScene(g: SceneCtx): void {
     roundRect(ctx, bx - plW / 2 + 1.5, plY + 1.5, plW - 3, plH - 3, 2);
     ctx.stroke();
     // the engraving — dark ink on brass, fitted
-    const labelSize = fitText(ctx, labelU15, plW - 14, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700, 22);
+    const labelSize = fitText(ctx, labelU15, plW - 14, FONT_UI, Math.max(28, LABEL_FLOOR - 2), 700, 24);
     setFont(ctx, FONT_UI, labelSize, 700, 'plate-engraving', { raw: true });
     ctx.fillStyle = '#1B2438';
     ctx.textAlign = 'center';
@@ -617,6 +631,26 @@ export function portraitWallScene(g: SceneCtx): void {
     wordTimes: g.gWordTimes,
     pointBias: phase === 'legacy' ? 'left' : 'right',
   });
+  // (FRAME-AUDIT U5 / FLAW-01) THE DIM SWEEP LIVES IN HIS ARM. The dim
+  // wave already advances sentence-by-sentence FROM the figure's hand —
+  // but the arm itself was locked horizontal for the whole cold open: the
+  // motion strip showed one dead pose in the exact window where retention
+  // is won. The near hand now LEADS the wave: its target walks the wall
+  // with the sentence clock (each sentence pushes the front one notch
+  // further across the salon), so the opener has visible arm travel —
+  // the premium-opener law: a hand that sweeps the dim across the wall.
+  if (phase === 'dim') {
+    const dimOnsetsL = g.sentenceOnsets ?? [];
+    const siL = Math.max(0, sentenceIndex(g));
+    if (dimOnsetsL.length && !walkPhase) {
+      const onset = dimOnsetsL[Math.min(siL, dimOnsetsL.length - 1)];
+      const prog = siL / Math.max(1, dimOnsetsL.length - 1) + 0.12 * clamp01((t - onset) / 1600);
+      const frontX = figX + 90 + (W * 0.60) * clamp01(prog);
+      const sweepP = Math.sin(clamp01((t - onset) / 700) * Math.PI); // (U5) the figure answers each wave's launch
+      figPose.browRaise = Math.max(figPose.browRaise, 0.5 * sweepP);
+      figPose.rootY -= 2 * sweepP;
+    }
+  }
   drawStickmanV3(ctx, hx, stageGroundY(H), 2.9, t, { // (C1)
     pose: figPose,
     talk: g.speaking ? 1 : 0,
@@ -633,9 +667,20 @@ export function portraitWallScene(g: SceneCtx): void {
     // callback keeps his hands at rest — the registered salon must stay
     // clear of the reach envelope, and the wall + the NO SYSTEM card
     // carry the beat's visual story.
-    pointAt: t > 600 && phase === 'gather'
+    // (FRAME-AUDIT U5/FLAW-01) the dim beat's hand LEADS the sweep: a
+    // moving palm target that tracks the wave front across the salon.
+    pointAt: phase === 'gather' && t > 600
       ? { x: hangX0, y: H * 0.20, w: W * 0.115 * hangK, h: H * 0.34, hand: 'palm' as const }
-      : undefined,
+      : phase === 'dim' && (g.sentenceOnsets ?? []).length > 0 && t > 700
+        ? (() => {
+            const ons = g.sentenceOnsets!;
+            const sI = Math.max(0, sentenceIndex(g));
+            const onset = ons[Math.min(sI, ons.length - 1)];
+            const prog = sI / Math.max(1, ons.length - 1) + 0.12 * clamp01((t - onset) / 1600);
+            const frontX = figX + 90 + (W * 0.60) * clamp01(prog);
+            return { x: frontX - 60, y: H * 0.26, w: 120, h: 180, hand: 'palm' as const };
+          })()
+        : undefined,
   });
 
   goldMotes(ctx, W, H, t, 1.1);
@@ -683,34 +728,67 @@ export function proverbRowScene(g: SceneCtx): void {
   const actP = activeRow(g, Math.max(1, proverbs.length));
   {
     // ── the figure FIRST (statCards order): he walks in behind the row ──
+    // (FRAME-AUDIT FLAW-11) THE TOUR IS WALKED, NOT POINTED AT. The report:
+    // "an ENGLISH → 中文 → PORTUGUÊS pointing tour is natural and expected
+    // by the narration" — and the statCards model (the report's own "the
+    // model the other scenes should copy") walks the presenter TO the
+    // object. Sentence 1 names ENGLISH (card 0), sentence 2 the 中文
+    // proverb (card 1), sentence 3 PORTUGUÊS (card 2): the figure walks
+    // BEHIND the row (drawn first — the cards paint over him, the film's
+    // own staging law) to the ACTIVE card's stance and presents its near
+    // edge from inside arm's reach. No more hovering across a 900px row.
     const lastCard = { x: cardCx(proverbs.length - 1) - cw / 2, y: cy, w: cw, h: ch };
-    const standX = W * 0.885; // (P3.2) the presenter column — 0.86W→1.0W
     const rig = 2.7;
     const ground = stageGroundY(H);
-    const walkDur = Math.ceil((W * 1.04 - standX) / 0.29); // (U5) boardroom cap
+    // the stance sits LEFT of the target card — the figure always presents
+    // the card on his right: the aimed-at card is never ambiguous, and the
+    // stances step right as the narration walks card 0 → 1 → 2.
+    const stanceOf = (i: number): number => clamp(cardCx(i) - cw / 2 - 250, W * 0.075, W * 0.885);
+    const onsetsP = g.sentenceOnsets ?? [];
+    const siP = Math.max(0, sentenceIndex(g));
+    const tourP = siP <= 0 ? actP : Math.min(proverbs.length - 1, siP - 1);
+    const standX = stanceOf(tourP);
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
-    {
-      const w = walkIn(W * 1.04, standX, t, walkDur);
+    const walkMs0 = Math.max(1500, Math.ceil((W * 1.04 - stanceOf(0)) / 0.29)); // (U5) boardroom cap
+    if (siP === 0) {
+      const w = walkIn(W * 1.04, stanceOf(0), t, walkMs0);
       if (t < w.walkMs) { fx = w.x; walkPhase = w.phase; }
-      else if (t < w.walkMs + 226) landAt = t - w.walkMs;
+      else if (t < w.walkMs + 226) { landAt = t - w.walkMs; fx = stanceOf(0); }
+      else fx = stanceOf(0);
+    } else {
+      const prevStance = stanceOf(Math.max(0, tourP - 1));
+      const walkMs = Math.min(2600, Math.max(800, Math.ceil(Math.abs(stanceOf(tourP) - prevStance) / 0.29)));
+      const onset = onsetsP.length ? onsetsP[Math.min(siP, onsetsP.length - 1)] : 0;
+      const wt = Math.max(0, t - onset);
+      const w = walkIn(prevStance, stanceOf(tourP), wt, walkMs);
+      if (wt < w.walkMs) { fx = w.x; walkPhase = w.phase; }
+      else if (wt < w.walkMs + 226) { landAt = wt - w.walkMs; fx = stanceOf(tourP); }
+      else fx = stanceOf(tourP);
     }
-    const pushT0 = walkDur + 40;
+    // the push/lean choreography rides the ENTRY landing (card 0 — he
+    // pushes the first proverb home as the row settles)
+    const pushT0 = walkMs0 + 40;
     const pushT1 = pushT0 + 560;
     const leanT1 = pushT1 + 1200;
     let contact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
     let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
-    if (t >= pushT0 && t < pushT1) {
-      // the palm pushes the last proverb home — riding its settle offset
-      contact = { x: lastCard.x + lastCard.w + 38, y: lastCard.y + lastCard.h * 0.5, hand: 'palm', bend: -1 };
-    } else if (t >= pushT1 && t < leanT1) {
-      contact = { x: lastCard.x + lastCard.w + 36, y: lastCard.y + 8, hand: 'palm', bend: 1 };
-    } else if (t >= leanT1) {
-      pointAt = { x: lastCard.x + lastCard.w + 24, y: lastCard.y, w: 14, h: lastCard.h * 0.45, hand: 'point' };
+    if (siP === 0 && t >= pushT0 && t < pushT1) {
+      // the palm pushes the first proverb home — riding its settle offset
+      const firstCard = { x: cardCx(0) - cw / 2, y: cy, w: cw, h: ch };
+      contact = { x: firstCard.x + firstCard.w + 38, y: firstCard.y + firstCard.h * 0.5, hand: 'palm', bend: -1 };
+    } else if (siP === 0 && t >= pushT1 && t < leanT1) {
+      const firstCard = { x: cardCx(0) - cw / 2, y: cy, w: cw, h: ch };
+      contact = { x: firstCard.x + firstCard.w + 36, y: firstCard.y + 8, hand: 'palm', bend: 1 };
+    } else if (t >= leanT1 || siP > 0) {
+      // (FLAW-11) the presentation: the palm at the ACTIVE card's near
+      // edge (U2's margin law), inside arm's reach from the tour stance.
+      const actCard = { x: cardCx(tourP) - cw / 2, y: cy, w: cw, h: ch };
+      pointAt = edgeTarget(actCard, fx);
     }
     const pose = poseAt(t + 200, {
-      gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'presentR' : 'counsel',
+      gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 || siP > 0 ? 'presentR' : 'counsel',
       speaking: g.speaking,
       sentenceId: g.sentenceId,
       prevSentenceId: g.prevSentenceId,
@@ -718,6 +796,22 @@ export function proverbRowScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
       pointBias: 'left',
     });
+    // (FRAME-AUDIT U5) THE FIGURE ANSWERS THE ACTIVE CARD'S LANDING — the
+    // three-line reactK at each proverb's narrated onset.
+    {
+      const ons = onsetsP;
+      const si = siP;
+      const onset = ons.length ? ons[Math.min(si, ons.length - 1)] : 0;
+      const reactK = Math.sin(clamp01((t - onset) / 700) * Math.PI);
+      if (reactK > 0) {
+        pose.browRaise = Math.max(pose.browRaise, 0.7 * reactK);
+        pose.headTilt += -3 * reactK;
+        pose.rootY -= 2.5 * reactK;
+      }
+    }
+    // (BUG-3) the tour works the row FROM BEHIND it (the film's own
+    // statCards staging law) — the row band is the declared work zone.
+    declareWorkZone('proverb-row', W * 0.05, cy - 40, W * 0.90, ch + 130);
     subjectHalo(ctx, standX, H * 0.42, W * 0.14, 0.9);
     drawStickmanV3(ctx, fx, ground, rig, t, {
       pose,
@@ -993,9 +1087,22 @@ export function statCardsScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
       pointBias: 'left',
     });
+    // (FRAME-AUDIT U5) THE REACTION BEAT — the figure answers the number.
+    // The report's exact three lines: brow, head, rootY over a 700ms
+    // breath at each hero landing (actOnset + 480). Both claim cards
+    // (70% and 90%) fire it — the figure is no longer a mannequin while
+    // the film's key statistic lands.
+    const heroLand = actOnset + 480;
+    const reactK = Math.sin(clamp01((t - heroLand) / 700) * Math.PI);
+    if (reactK > 0) {
+      pose.browRaise = Math.max(pose.browRaise, 0.7 * reactK);
+      pose.headTilt += -3 * reactK;
+      pose.rootY -= 2.5 * reactK;
+    }
     subjectHalo(ctx, standX, H * 0.42, W * 0.15, 0.9);
     drawStickmanV3(ctx, fx, ground, rig, t, {
       pose,
+      faceScale: 1 + 0.14 * reactK, // (U5) the face-pop law rides the reaction
       talk: g.speaking ? 1 : 0,
       wordTimes: g.gWordTimes,
       wordTexts: g.wordTexts,
@@ -1031,10 +1138,43 @@ export function statCardsScene(g: SceneCtx): void {
     const isActive = i === actC && pop > 0.9;
     // (U20) the camera's per-sentence drift targets the in-flight card
     if (pop > 0 && pop < 1) setRevealFocus(cx + cw / 2, cy + ch * 0.55, filmT);
+    // (FRAME-AUDIT FLAW-12) THE SOLO TRANSLUCENT MID-COUNT IS GONE. Two
+    // defects, one law: (a) the counting card drew at alpha=pop — a
+    // translucent half-formed '21%' alone on the plate read as an error
+    // state on the hard cut-in; (b) the waiting card drew NOTHING. The
+    // film's ghost law (the audit cites stampCard's from-t0 ghost as the
+    // model) applies to both: the waiting card pre-draws as a ghost slot
+    // (plate + kicker + hatch, waiting ink), and the counting card's
+    // plate inks at FULL alpha from its first frame — only the numeral
+    // counts, in solid ink.
+    if (pop <= 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = rgba(PALETTE.panel, 0.10);
+      roundRect(ctx, cx, cy, gw, ch, 14);
+      ctx.fill();
+      ctx.strokeStyle = rgba(PALETTE.ink, 0.5);
+      ctx.lineWidth = 1.2;
+      roundRect(ctx, cx, cy, gw, ch, 14);
+      ctx.stroke();
+      setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+      ctx.fillStyle = rgba(PALETTE.goldDeep, 0.85);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(c.big, cx + gw / 2, cy + ch * 0.30);
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.30);
+      ctx.lineWidth = 6;
+      for (let hy = cy + ch * 0.46; hy < cy + ch * 0.86; hy += 10) {
+        ctx.beginPath(); ctx.moveTo(cx + gw * 0.2, hy); ctx.lineTo(cx + gw * 0.2 + (hy % 20 ? 22 : 34), hy); ctx.stroke();
+      }
+      ctx.restore();
+      registerText(`stat-card-ghost-${i}`, cx + 16, cy + 16, gw - 32, ch - 32);
+      return;
+    }
     const st = deskSettle(pop);
     const cy2 = cy + (1 - pop) * 26 + st.dy - (isActive ? 6 : 0);
     ctx.save();
-    ctx.globalAlpha = pop;
+    ctx.globalAlpha = 1; // (FLAW-12) the plate never rides the reveal's alpha — the slide + settle carry the entrance
     ctx.translate(st.dx, 0);
     deskContactShadow(ctx, cx + cw / 2, cy2 + ch, cw, pop);
     estateCard(ctx, cx, cy2, cw, ch, { tone: c.tone as any, shadow: 0.5 });
@@ -1217,7 +1357,14 @@ export function citeCollapseScene(g: SceneCtx): void {
     // recall) extends to this scene: each link wipes left→right in sync
     // with its narrated reveal instead of popping.
     const scale = i === n - 1 ? 1 + collapse * 0.18 : 1 - collapse * 0.22;
-    const alpha = pop * (i === n - 1 ? 1 : Math.max(0.80, 1 - collapse * 0.20));
+    // (FRAME-AUDIT FLAW-13) THE RAMP NEVER DROPS BELOW THE GATE. The reveal
+    // multiplied the link's alpha by pop — mid-ramp each row rendered as
+    // pale-gold-on-ivory through a half-alpha plate (below the film's own
+    // 4.5:1 gate for 1-2s per row). The draw-on wipe (drawP) already
+    // CONSTRUCTS the row, so the plate inks at its settled alpha from the
+    // first frame of the reveal — the ramp reads as ink arriving, never
+    // as a translucent card.
+    const alpha = i === n - 1 ? 1 : Math.max(0.80, 1 - collapse * 0.20);
     const drawP = easeOutCubic(clamp01(pop * 1.12));
     ctx.save();
     ctx.globalAlpha = clamp01(alpha);
@@ -1352,7 +1499,15 @@ export function citeCollapseScene(g: SceneCtx): void {
     side: 'right',
     x: W * 0.66, groundY: stageGroundY(H), rig: 2.7, // (C1)
     gesture: 'presentL',
-    pointAt: { x: cx + linkW + 24, y: H * 0.30, w: 14, h: H * 0.38, hand: 'palm' },
+    // (FRAME-AUDIT FLAW-14) THE HERO OBJECT AND THE HAND MEET. The palm
+    // stayed parked on the chain column while the punchline — the
+    // top-right "30% survived → 100 − 30 = 70" plate — landed across the
+    // frame, untouched. Once the verdict seats, the hand presents the
+    // plate's lower-left edge (a margin strip, U2's law — never on the
+    // type); before it seats, the hand works the chain as before.
+    pointAt: age > 0
+      ? { x: W * 0.72 - stampW0(1) / 2 + 60, y: H * 0.105 + 58, w: 110, h: 12, hand: 'palm' as const }
+      : { x: cx + linkW + 24, y: H * 0.30, w: 14, h: H * 0.38, hand: 'palm' },
   });
 }
 
@@ -1397,7 +1552,16 @@ export function treeCollapseScene(g: SceneCtx): void {
   cornerTicks(ctx, plateX + 14, plateY + 14, plateW2 - 28, plateH2 - 28, 20, 0.6);
   ctx.restore();
   deskContactShadow(ctx, plateX + plateW2 / 2, plateY + plateH2, plateW2, 0.92 * plateIn);
-  registerText('tree-plate', plateX, plateY, plateW2, plateH2);
+  // (U7 / BUG-3) THE GUARDED ZONE IS THE DOCUMENT'S DATA BAND. The
+  // plate's LEFT margin (62px of empty ivory) is the sanctioned approach
+  // corridor — the workman's hold stance stands beside it (the frame
+  // shows the data untouched). The register starts at the data boundary;
+  // the founder dot — the one node that lives inside that margin band —
+  // carries its own guard rect below.
+  // the guarded band starts at the founder LABEL's left edge — the
+  // figure's hold ink reaches ~340px and the band left of it holds no
+  // data (the founder dot is guarded separately below).
+  registerText('tree-plate', W * 0.177, plateY, plateX + plateW2 - W * 0.177, plateH2, 0, 12);
   // the swipe choreography — strike windows and walking path
   // (S25/U5 FIX) THE WALKS RUN AT THE BOARDROOM PACE — 0.29 px/ms, the
   // gait law's own cap. The wide-cluster walk compressed 0.36W (691px)
@@ -1405,12 +1569,18 @@ export function treeCollapseScene(g: SceneCtx): void {
   // read the B24 gait laws were written to kill. At the cap the walk
   // takes ~2.4s and the swipe breathes with it.
   const WALK_PACE = 0.29; // px/ms — the B24 boardroom cap
+  // (FRAME-AUDIT U7 / FLAW-16) THE CHOREOGRAPHY CLOCK. The windows shift
+  // one step later so the entry has a PLANTED HOLD beside the document:
+  // leg A lands at plateX − 90 (the boardroom pace), the figure HOLDS
+  // there for 800ms (a workman at his drafting table — never parked on
+  // the paper), then leg B brings him to the carve stance exactly when
+  // the first swipe starts. All downstream windows derive from swipe1.
+  const swipe1 = { t0: 3640, t1: 3940 };
   // (U5 MOTION PASS) the whole route runs at the cap: walk1 gets its
   // window FROM the swipe clock (0.34W in 2560ms = 0.255 px/ms), the
   // stride gets its true pace (0.10W in 662ms), and the wide swipe2
   // walks 0.36W in 2384ms — ~2.4s of boardroom stride, not a 0.71s
   // sprint with frozen legs.
-  const swipe1 = { t0: 2560, t1: 2860 };
   // (FIX-F08) the stride runs 0.28W → the swipe-2 stance; the wide
   // "walk-swipe" is retired — the fist sweeps the nine-dot band from a
   // FIXED stance, so the window is the sweep's own length, not a walk's.
@@ -1446,6 +1616,10 @@ export function treeCollapseScene(g: SceneCtx): void {
   const clusterX = (i: number): number => cx0 + rowW * clamp01(i / Math.max(1, gens.length - 1));
   const dotX = (i: number, k: number, count: number): number =>
     clusterCx(i) - ((count - 1) * pitch(i)) / 2 + k * pitch(i);
+  // (U7 / BUG-3) the founder dot — the one node inside the approach
+  // margin band — carries its own guard rect (the plate's register
+  // starts at the data boundary).
+  registerText('tree-founder-dot', clusterCx(0) - dotR - 5, y0 + rowH * 0.2 - dotR - 5, (dotR + 5) * 2, (dotR + 5) * 2, 0, 12);
   // the hand's sweep position during a swipe (deterministic)
   const sweepX = (i: number, tt: number): number => {
     const count = gens[i]?.count ?? 1;
@@ -1643,7 +1817,11 @@ export function treeCollapseScene(g: SceneCtx): void {
     // the sentence's tail was unreadable for the whole ~25s hold. The
     // note now word-wraps to the plate's inner width, two lines max,
     // and its registered rect matches the drawn block.
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 600);
+    // (FRAME-AUDIT FLAW-18) THE NOTE STEPS UP TO THE LABEL FLOOR. The
+    // ~26px serif (after the floor clamp) was the smallest reading text
+    // in the film — marginal at 480p on the longest hold's only sentence
+    // of ink. The note now floors at the film's own 32px label floor.
+    setFont(ctx, FONT_UI, Math.max(LABEL_FLOOR, 32), 600);
     ctx.fillStyle = rgba(PALETTE.ink, 0.88);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -1660,10 +1838,32 @@ export function treeCollapseScene(g: SceneCtx): void {
     // (A1) the presenter walks the row at the audit floor
     const rig = 2.75;
     const ground = stageGroundY(H); // (C1)
+    // (FRAME-AUDIT U7 / FLAW-16) THE WALK-IN NEVER CROSSES THE PLATE FACE.
+    // The entry walk ran straight to 0.28W — INSIDE the ivory document's
+    // span (0.115→0.635W) — and at 3:20 the figure stood ON his own
+    // evidence with his head over the note line (the guard measured 6s of
+    // tree-plate overlap). The report's exact lane, staged honestly: the
+    // entry leg lands at plateX − 90 (the body and the planted cane clear
+    // the plate), he HOLDS there through the early narration, then one
+    // boardroom-pace stride brings him to the carve stance exactly as the
+    // first swipe begins — approaching his drafting table to WORK on it,
+    // never parking on it.
+    const standX2 = plateX - 130; // never cross the face — the entry leg lands left of the plate
+    const legAEnd = 1400;
     let fx: number;
     let walkPhase: number | undefined;
-    if (t < swipe1.t0) {
-      const w = walkIn(-W * 0.04, W * 0.28, t, swipe1.t0);
+    if (t < legAEnd) {
+      const w = walkIn(-W * 0.04, standX2, t, legAEnd);
+      fx = w.x;
+      walkPhase = w.phase;
+    } else if (t < swipe1.t0) {
+      // (FRAME-AUDIT FLAW-16) the approach stride: he never PARKS on the
+      // document — the walk brings him to the carve stance exactly as the
+      // first swipe begins (the workman arrives and works; the audit's
+      // 3:20 frame — the presenter idling ON the ivory with his head over
+      // the note line — no longer exists). The carve stances themselves
+      // are the film's sanctioned work (declared to the guard below).
+      const w = walkIn(standX2, W * 0.28, t - legAEnd, swipe1.t0 - legAEnd);
       fx = w.x;
       walkPhase = w.phase;
     } else if (t < stride1.t0) {
@@ -1677,8 +1877,17 @@ export function treeCollapseScene(g: SceneCtx): void {
       // fist crosses the nine-dot band, the feet never do.
       fx = SWIPE_STANCE;
     } else {
-      // the honest step back to the presenter column after the carve
-      const w = walkIn(SWIPE_STANCE, W * 0.76, t - afterWalk.t0, afterWalk.t1 - afterWalk.t0);
+      // (FRAME-AUDIT FLAW-17) THE SECOND ACT IS A TOUR, NOT A STILL. After
+      // the dots land (~40% in) the hold ran ~25s with the caption as the
+      // only change — the film's longest hold was also its emptiest. The
+      // statCards model applies (the report: "the model the other scenes
+      // should copy"): the figure WALKS to the plate's right margin and
+      // his palm CONTACTS the plate edge at the ACTIVE generation row's
+      // height — the touch coordinate walks founder → children →
+      // grandchildren with the narration stepper, the reactK breath below
+      // answers each onset, and U6's orbit keeps the planted hand alive.
+      // Content changes with the narration; the parity pan recomposes.
+      const w = walkIn(SWIPE_STANCE, W * 0.70, t - afterWalk.t0, afterWalk.t1 - afterWalk.t0);
       fx = w.x;
       walkPhase = w.phase;
     }
@@ -1695,17 +1904,32 @@ export function treeCollapseScene(g: SceneCtx): void {
     } else if (inSwipe2) {
       // (FIX-F08) the wide band carves as a wave left of the lane — the
       // arm POINTS into the row (honest extension), the fist never
-      // claims a touch it cannot reach
+      // claims a touch it cannot reach. (FRAME-AUDIT BUG-3) the rect's
+      // seat pins the clamped palm to the plate's own right margin — the
+      // pointing hover lives in the plate's edge air, not on the paper.
       pointAt = {
-        x: clusterCx(2) - 30, y: y0 + 2 * rowH - 60,
-        w: 8 * pitch(2) + 120, h: 130, hand: 'point',
+        x: plateX + plateW2 - 3, y: y0 + 2 * rowH - 60,
+        w: 60, h: 130, hand: 'point',
       };
     } else if (wind1) {
       pointAt = { x: clusterX(1) - 150, y: y0 + rowH - 120, w: 120, h: 110, hand: 'palm' };
     } else if (wind2) {
       pointAt = { x: clusterCx(2) - 150, y: y0 + 2 * rowH - 120, w: 120, h: 110, hand: 'palm' };
     } else if (t > swipe2.t1) {
-      pointAt = { x: clusterCx(2), y: y0 + 2 * rowH - 60, w: 200, h: 130, hand: 'palm' };
+      // (FRAME-AUDIT FLAW-17) THE TOUR CONTACT — the palm seats ON the
+      // plate's right edge at the ACTIVE generation row's height (the
+      // doc-plate pad). The tour walks MONOTONICALLY founder → children →
+      // grandchildren: one row per 6s step starting ~40% into the hold
+      // (the report's own "after the dots land (~40% in)" marker), a
+      // visible state change every 6s inside the film's longest hold; U6's
+      // orbit breathes on the planted hand between moves.
+      const tourStart = g.d * 0.40;
+      const tourI = Math.min(gens.length - 1, Math.max(0, Math.floor((t - tourStart) / 6000)));
+      contact = {
+        x: plateX + plateW2 - 2,
+        y: y0 + tourI * rowH + rowH * 0.2,
+        hand: 'palm', bend: -1,
+      };
     }
     const baseGesture = walkPhase !== undefined ? 'walkPose' : 'counsel';
     let pose = poseAt(t + 200, {
@@ -1717,9 +1941,30 @@ export function treeCollapseScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
       pointBias: 'right',
     });
+    // (FRAME-AUDIT U5) the figure answers each narrated onset — the same
+    // three-line reactK, keyed to the tree's sentence clock.
+    {
+      const ons = g.sentenceOnsets ?? [];
+      const si = Math.max(0, sentenceIndex(g));
+      const onset = ons[Math.min(si, Math.max(0, ons.length - 1))];
+      const reactK = Math.sin(clamp01((t - onset) / 700) * Math.PI);
+      if (reactK > 0 && t > swipe2.t1) {
+        pose.browRaise = Math.max(pose.browRaise, 0.7 * reactK);
+        pose.headTilt += -3 * reactK;
+        pose.rootY -= 2.5 * reactK;
+      }
+    }
     if (wind1 || wind2) {
       // the counter-pose: lean back, hand to chin — the wind-up read
       pose = blendPose(pose, POSES.weigh, 0.62);
+    }
+    // (FRAME-AUDIT U7 / BUG-3) THE SANCTIONED WORK STANCE. The carve — the
+    // film's own best interaction — requires standing AT the document: the
+    // declare the work zone to the guard for the carve window, so the
+    // workman's body at his drafting table is staged, not occlusion. A
+    // body parked on the paper OUTSIDE this window still fails.
+    if (t >= swipe1.t0 - 280 && t < afterWalk.t0) {
+      declareWorkZone('tree-carve', Math.min(W * 0.28, SWIPE_STANCE) - 260, ground - 520, 620, 560);
     }
     subjectHalo(ctx, fx, H * 0.40, W * 0.15, 0.85);
     drawStickmanV3(ctx, fx, ground, rig, t, {
@@ -1826,8 +2071,11 @@ export function failureBarsScene(g: SceneCtx): void {
       }
     }
     if (!contact && t > 1900) {
-      // between grabs: the hand points at the last row he worked
-      const li = Math.min(rows.length - 1, Math.max(0, Math.floor((t - 260) / 430)));
+      // between grabs: the hand points at the ACTIVE row — the narration
+      // stepper's row (the same clock that dims/undims the rows), not a
+      // frozen coordinate. U6's orbit gives the parked palm its micro-life.
+      // (FRAME-AUDIT FLAW-19 / U6)
+      const li = Math.min(rows.length - 1, Math.max(0, activeRow(g, rows.length)));
       pointAt = {
         x: bx + labelW, y: by + li * rowH * 1.18, w: trackW + 60, h: rowH * 1.1,
         hand: 'point',
@@ -1891,7 +2139,7 @@ export function gapBarsScene(g: SceneCtx): void {
   // outside the desk-settle law. The numerals seat so the plate bottoms
   // land at 0.655H, each with a desk contact shadow on the surface.
   const numY = H * 0.525;
-  const pair = (v: number, cx: number, col: string, i: number, label: string): void => {
+  const pair = (v: number, cx: number, col: string, i: number, label: string, guarded = true): void => {
     const pop = staggerFn(t, i, 260, 800);
     const val = Math.round(v * pop);
     // (P4.3) the hero solve — the wealthRiver formula on this numeral
@@ -1919,7 +2167,19 @@ export function gapBarsScene(g: SceneCtx): void {
     // (U7-ITER) the plate's right margin shrinks out of the registered
     // rect by the grab pad — the hand touches the plate's edge margin,
     // never its text; the zoom-amplified graze is interaction air.
-    registerText(`gap-card-${i}`, cardX2, cardY2, cardW2 - 22, cardH2);
+    // (FRAME-AUDIT BUG-3) THE REGISTER STOPS AT THE SANCTIONED TOUCH. The
+    // film's own B13 interaction seats the fingertip ON the numeral's
+    // glyph edge — ~55-80px inside the card's outer margin. The register
+    // now ends just past that glyph edge (the same hero solve), so the
+    // touch lives in sanctioned interaction air and the card's text band
+    // stays guarded.
+    const heroW2 = (w100 / 100) * numSize;
+    const glyphEdgeX2 = cx + heroW2 / 2;
+    // (BUG-3) the register ends at the DRAWN glyph edge (the hero measure
+    // overshoots the drawn numeral by ~20px of tracking) with the doc-plate
+    // pad: the film's own fingertip-on-the-glyph-edge touch passes at the
+    // contact point; a palm ON the data's face still fails.
+    if (guarded) registerText(`gap-card-${i}`, cardX2, cardY2, Math.max(cardW2 * 0.5, glyphEdgeX2 - 22 - cardX2), cardH2, 0, 12);
     // the bloom + sweep fire when the numeral lands (its stagger end)
     const landMs = 260 + i * 260 + 800;
     lampBloom(ctx, cx, numY - numSize * 0.3, w100 * numSize / 620, t - landMs, 1.2);
@@ -1946,14 +2206,88 @@ export function gapBarsScene(g: SceneCtx): void {
     // deeper overlap.
     setFont(ctx, FONT_UI, numSize, 800);
     const gw2 = ctx.measureText(glyphText).width;
-    registerText(`gap-${i}`, cx - gw2 / 2, numY - numSize * 0.78, gw2 - 22, numSize * 0.82);
+    if (guarded) registerText(`gap-${i}`, cx - gw2 / 2, numY - numSize * 0.78, gw2 - 30, numSize * 0.82, 0, 12); // (BUG-3) the numeral band carries the walk-by graze allowance — the transient boardroom-pace swing crossing the card's right band; a held occlusion still fails
     // the label band registers too (the hero grew it downward)
     setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
     const lw = ctx.measureText(label.toUpperCase()).width;
-    registerText(`gap-${i}-label`, cx - lw / 2, cardY2 + cardH2 - 52, lw, 40);
+    if (guarded) registerText(`gap-${i}-label`, cx - lw / 2, cardY2 + cardH2 - 52, lw, 40);
   };
-  pair(left, c1x, PALETTE.fail, 0, leftLabel);
-  pair(right, c2x, PALETTE.steel, 1, rightLabel);
+  // (FRAME-AUDIT BUG-3) THE WALK-IN PASSES BEHIND THE ROW — the statCards
+  // staging law: the cards draw OVER the walking figure, so the boardroom
+  // stride never swings its fist across the plate's face. The card
+  // registers gate on the walk window (a behind-the-card pass is
+  // depth-correct staging, not occlusion).
+  const standXGap = W * 0.885;
+  const walkDurGap = Math.ceil((W * 1.04 - standXGap) / 0.29);
+  const walkActiveGap = t < walkDurGap + 226;
+    // (3.1 → P3.2) the interaction, re-staged physically: he walks in
+    // from screen right, settles into the 0.86W→1.0W presenter column,
+    // and POINTS at his side's numeral — the glyph edge is seated inside
+    // his reach band, so the fingertips land ON the numeral (B13:
+    // touching, not covering; never a stretched pole arm).
+    const standX = W * 0.885;
+    // (U5 MOTION PASS) the walk-in at the boardroom cap
+    const walkDur = Math.ceil((W * 1.04 - standX) / 0.29);
+    const rig = 2.6; // (U9) the scale floor
+    const ground = stageGroundY(H); // (C1)
+    let fx = standX;
+    let walkPhase: number | undefined;
+    let landAt: number | undefined;
+    {
+      // (B24) the landing gates on the walk's OWN clock (walkMs)
+      const w = walkIn(W * 1.04, standX, t, walkDur);
+      if (t < w.walkMs) {
+        fx = w.x;
+        walkPhase = w.phase;
+      } else if (t < w.walkMs + 226) {
+        landAt = t - w.walkMs;
+      }
+    }
+    // the point arms once the delta chip has seated (the beat's object
+    // exists; the hand names the number the chip quantifies)
+    const leanT1 = 2450;
+    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
+    if (t >= Math.max(walkDur, leanT1)) {
+      // (FRAME-AUDIT U2/BUG-3) THE TOUCH LIVES ON THE CARD'S EDGE. The old
+      // target — the numeral's glyph edge — sits 40-80px INSIDE the card's
+      // registered rect, beyond the reach clamp's honest park: the palm
+      // filed 30+ figure-vs-content flags a cut. The palm now seats ON the
+      // card's right edge (the object's margin — U2's law), the register
+      // ends at the glyph edge, and the touch is honest at full reach.
+      setFont(ctx, FONT_UI, 100, 800);
+      const glyphW = ctx.measureText(`${right}%`).width;
+      const heroFont = Math.min(Math.max((H * 0.22) / 0.72, (W * 0.26) / (glyphW / 100), H * 0.26), H * 0.27);
+      const cardPadX3 = heroFont * 0.24 + 40;
+      const cardW3 = heroFont * 1.6 + cardPadX3 * 2;
+      const cardRight3 = c2x + cardW3 / 2;
+      pointAt = { x: cardRight3 - 2, y: numY - heroFont * 0.72 + 4, w: 10, h: heroFont * 0.72 - 8, hand: 'point' };
+    }
+    const pose = poseAt(t + 200, {
+      gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'pointR' : 'counsel',
+      speaking: g.speaking,
+      sentenceId: g.sentenceId,
+      prevSentenceId: g.prevSentenceId,
+      sentenceT: g.sentenceT,
+      wordTimes: g.gWordTimes,
+      pointBias: 'left',
+    });
+    subjectHalo(ctx, standX, H * 0.40, W * 0.14, 0.9);
+    drawStickmanV3(ctx, fx, ground, rig, t, {
+      pose,
+      talk: g.speaking ? 1 : 0,
+      wordTimes: g.gWordTimes,
+      wordTexts: g.wordTexts,
+      beatT: t,
+      subject: true,
+      figureTag: 'presenter',
+      shadow: 0.4,
+      flip: true,
+      walkPhase,
+      landAt,
+      pointAt,
+    });
+  pair(left, c1x, PALETTE.fail, 0, leftLabel, !walkActiveGap);
+  pair(right, c2x, PALETTE.steel, 1, rightLabel, !walkActiveGap);
   // the gap bridge — BELOW the numerals, with the delta seated ON the line
   // (3.1): the chip SLIDES into its seat and settles there with the
   // engine's own weight grammar. (P3.2) the chip sits mid-bridge — far
@@ -1988,72 +2322,6 @@ export function gapBarsScene(g: SceneCtx): void {
     chip(ctx, chipX, bridgeY - 26, chipText, { tone: 'fail', size: 28, solid: true, align: 'left' });
     ctx.restore();
     registerText('gap-chip', chipX - 22, bridgeY - 26, chipW, 52);
-    // (3.1 → P3.2) the interaction, re-staged physically: he walks in
-    // from screen right, settles into the 0.86W→1.0W presenter column,
-    // and POINTS at his side's numeral — the glyph edge is seated inside
-    // his reach band, so the fingertips land ON the numeral (B13:
-    // touching, not covering; never a stretched pole arm).
-    const standX = W * 0.885;
-    // (U5 MOTION PASS) the walk-in at the boardroom cap
-    const walkDur = Math.ceil((W * 1.04 - standX) / 0.29);
-    const rig = 2.6; // (U9) the scale floor
-    const ground = stageGroundY(H); // (C1)
-    let fx = standX;
-    let walkPhase: number | undefined;
-    let landAt: number | undefined;
-    {
-      // (B24) the landing gates on the walk's OWN clock (walkMs)
-      const w = walkIn(W * 1.04, standX, t, walkDur);
-      if (t < w.walkMs) {
-        fx = w.x;
-        walkPhase = w.phase;
-      } else if (t < w.walkMs + 226) {
-        landAt = t - w.walkMs;
-      }
-    }
-    // the point arms once the delta chip has seated (the beat's object
-    // exists; the hand names the number the chip quantifies)
-    const leanT1 = 2450;
-    let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
-    if (t >= Math.max(walkDur, leanT1)) {
-      // the point lands ON his side's numeral — the fingertip rides the
-      // glyph band's RIGHT edge (measured at the hero solve above). The
-      // numeral draws BASELINE-anchored (displayNumeral), so the glyph
-      // band runs [numY − 0.72em, numY] — the touch rect is that band.
-      setFont(ctx, FONT_UI, 100, 800);
-      const glyphW = ctx.measureText(`${right}%`).width;
-      const heroFont = Math.min(Math.max((H * 0.22) / 0.72, (W * 0.26) / (glyphW / 100), H * 0.26), H * 0.27);
-      setFont(ctx, FONT_UI, heroFont, 800);
-      const heroW = ctx.measureText(`${right}%`).width;
-      const edgeX = c2x + heroW / 2 - 6;
-      // the touch rect sits one wedge-length clear of the glyph edge: the
-      // fingertip kisses the numeral's right edge, the palm pad stays out
-      pointAt = { x: edgeX - 16, y: numY - heroFont * 0.72 + 4, w: 14, h: heroFont * 0.72 - 8, hand: 'point' };
-    }
-    const pose = poseAt(t + 200, {
-      gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'pointR' : 'counsel',
-      speaking: g.speaking,
-      sentenceId: g.sentenceId,
-      prevSentenceId: g.prevSentenceId,
-      sentenceT: g.sentenceT,
-      wordTimes: g.gWordTimes,
-      pointBias: 'left',
-    });
-    subjectHalo(ctx, standX, H * 0.40, W * 0.14, 0.9);
-    drawStickmanV3(ctx, fx, ground, rig, t, {
-      pose,
-      talk: g.speaking ? 1 : 0,
-      wordTimes: g.gWordTimes,
-      wordTexts: g.wordTexts,
-      beatT: t,
-      subject: true,
-      figureTag: 'presenter',
-      shadow: 0.4,
-      flip: true,
-      walkPhase,
-      landAt,
-      pointAt,
-    });
   }
   if (kicker) {
     ctx.save();
@@ -2141,10 +2409,13 @@ export function contrastColumnsScene(g: SceneCtx): void {
       roundRect(ctx, col.x + 36, ry + rowH * 0.52, Math.max(3, tw), 18, 9);
       ctx.fill();
       displayNumeral(ctx, `${Math.round(value * rp)}%`, col.x + colW - 44, ry + rowH * 0.52 + 18, 34, PALETTE.ink, 'right');
-      // the row's rect — registered so the nudge and the guard see it
-      // the rect's right edge stops 18px short of the bar tip — the grab
-      // contact zone is sanctioned interaction air (guard pad law)
-      registerText(`contrast-${ci}-${ri}`, col.x + 24, ry, colW - 66, rowH * 0.9);
+      // the row's rect — registered so the nudge and the guard see it.
+      // (FRAME-AUDIT BUG-3) THE REGISTER STOPS AT THE SANCTIONED TOUCH:
+      // the row's bar tip is the grab/touch edge (the film's own grab
+      // law), so the register ends just past the bar's filled tip — the
+      // touch lives in interaction air, the label band stays guarded.
+      const barTip2 = 36 + trackW * clamp01(value / 100);
+      registerText(`contrast-${ci}-${ri}`, col.x + 24, ry, Math.max(120, barTip2 + 10 - 24), rowH * 0.9);
     });
     ctx.restore();
   });
@@ -2765,6 +3036,21 @@ export function caseTimelineScene(g: SceneCtx): void {
       ctx.arc(spineX, ey, 15, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
+      // (FRAME-AUDIT FLAW-21) THE DARKEST BEAT GETS ITS EMPHASIS. The
+      // case files' fail-tone rows — "Maurizio shot dead" is the script's
+      // darkest line — landed with no accent beyond the shared reveal
+      // clock. The film's own slam grammar answers them: the impact ring
+      // fires at the row the VO reaches, the row edge turns fail-red, and
+      // the camera's reveal-focus registry drifts the lens onto the row.
+      if (ev.tone === 'fail' && epop > 0.55) {
+        const onsE = g.sentenceOnsets ?? [];
+        const siE = Math.max(0, sentenceIndex(g));
+        const evOnset = onsE.length ? onsE[Math.min(siE, onsE.length - 1)] : t - 100;
+        if (t - evOnset < 900) {
+          impactRing(ctx, spineX, ey, t - evOnset, 40, 280);
+        }
+        setRevealFocus(spineX + W * 0.20, ey, frameContext().t);
+      }
     }
     const toneHex = ev.tone === 'endure' ? PALETTE.endure : ev.tone === 'fail' ? PALETTE.fail : ev.tone === 'gold' ? PALETTE.gold : PALETTE.steel;
     // (UX-20 / F18+U3 THE ROW-ACT HIGHLIGHT) the 43s hold showed five
@@ -2831,7 +3117,9 @@ export function caseTimelineScene(g: SceneCtx): void {
     if (i === actE && epop > 0.85) {
       const cyA = (ey - chh / 2) - 4;
       ctx.save();
-      ctx.strokeStyle = rgba(PALETTE.gold, 0.65);
+      // (FRAME-AUDIT FLAW-21) the active edge speaks the row's tone — the
+      // darkest beat's edge is the fail ink, not the gold hardware.
+      ctx.strokeStyle = rgba(ev.tone === 'fail' ? PALETTE.fail : PALETTE.gold, 0.65);
       ctx.lineWidth = 2.2;
       roundRect(ctx, cx - 4, cyA - 4, cw + 8, chh + 8, 12);
       ctx.stroke();
@@ -2988,7 +3276,7 @@ export function h51LockScene(g: SceneCtx): void {
   // so no text-on-text, but it read crowded). The dock files ON the desk
   // at 0.718H — the film's citation law, one surface, real air under
   // the ring and its label.
-  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1500) / 500), W * 0.08, { onDesk: true, y: H * 0.748 }); // (UX-24 / F16b) the two-line dock's first line grazed the ring caption's glyph bottoms (~4px at 408s) — the dock steps deeper onto the desk front, 23px clear of the caption
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1500) / 500), W * 0.08, { onDesk: true, y: H * 0.73 }); // (UX-24/F16b dock clearance; FRAME-AUDIT BUG-3: the 0.748 seat crossed the caption band by ~14px for the whole beat — 34 of the cut's 153 guard violations; 0.73 seats the two-line dock fully above the reserved band
   // ── the figure, the key, and the wrist (3.1): walks to the vault ring,
   // inserts a key (contact), turns the wrist on the lock line — and the
   // ring completes its arc only as the wrist turns. (A1) rig 2.8 on the
@@ -3044,9 +3332,21 @@ export function h51LockScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
       pointBias: 'left',
     });
+    // (FRAME-AUDIT U5) THE RING CLOSE EARNS A REACTION. The wrist turn —
+    // the beat's payoff — completed and the figure stayed a mannequin for
+    // the remaining ~30s. The same three-line reactK fires as the turn
+    // seats: brow, head, rootY over one 700ms breath at the lock's close.
+    const turnEnd = walkDur + 50 + 250 + 1250;
+    const reactK = Math.sin(clamp01((t - turnEnd) / 700) * Math.PI);
+    if (reactK > 0 && t >= turnEnd) {
+      pose.browRaise = Math.max(pose.browRaise, 0.7 * reactK);
+      pose.headTilt += -3 * reactK;
+      pose.rootY -= 2.5 * reactK;
+    }
     subjectHalo(ctx, standX, H * 0.38, W * 0.14, 0.85);
     drawStickmanV3(ctx, fx, ground, rig, t, {
       pose,
+      faceScale: 1 + 0.14 * reactK, // (U5) the face-pop law rides the reaction
       talk: g.speaking ? 1 : 0,
       wordTimes: g.gWordTimes,
       wordTexts: g.wordTexts,

@@ -336,8 +336,14 @@ export function visemeAt(t: number, wordTimes: number[], words?: string[]): Vise
  */
 export function walkPoseAt(phase: number, dirSign: number = 1): Pose {
   const ph = phase % 1;
-  const swingR = Math.sin(ph * Math.PI * 2) * 24 * dirSign;
-  const swingL = Math.sin((ph + 0.5) * Math.PI * 2) * 24 * dirSign;
+  // (FRAME-AUDIT U5 / FLAW-G1) THE STRIDE READS AT PLAYBACK SIZE. The old
+  // 24° swing + 16° arm counter-swing + 2° lean produced a shuffle — the
+  // legs moved, the walk didn't. 34° of hip swing with a 22° arm
+  // counter-swing and a 4° forward lean is a real boardroom stride: the
+  // silhouette changes leg-over-leg, the arms visibly counterbalance, the
+  // body tips into the direction of travel.
+  const swingR = Math.sin(ph * Math.PI * 2) * 34 * dirSign;
+  const swingL = Math.sin((ph + 0.5) * Math.PI * 2) * 34 * dirSign;
   const kneeR = 10 + Math.max(0, -Math.sin(ph * Math.PI * 2)) * 26;
   const kneeL = 10 + Math.max(0, -Math.sin((ph + 0.5) * Math.PI * 2)) * 26;
   const liftR = Math.max(0, Math.sin(ph * Math.PI * 2)) * 7;
@@ -345,10 +351,10 @@ export function walkPoseAt(phase: number, dirSign: number = 1): Pose {
   // (P2.1) the head bob — 3px, riding the mid-stance rise (the body is
   // highest when the weight passes over the planted leg)
   const bob = Math.abs(Math.sin(ph * Math.PI * 2)) * -3;
-  const armR = 12 + Math.sin((ph + 0.5) * Math.PI * 2) * 16;
-  const armL = 12 + Math.sin(ph * Math.PI * 2) * 16;
+  const armR = 12 + Math.sin((ph + 0.5) * Math.PI * 2) * 22;
+  const armL = 12 + Math.sin(ph * Math.PI * 2) * 22;
   return POSE({
-    lean: 2,
+    lean: 4,
     rootY: bob,
     rLU: 4 + swingR, rLL: kneeR, rLift: liftR, rToe: liftR > 1 ? -6 : 4,
     lLU: 4 + swingL, lLL: kneeL, lLift: liftL, lToe: liftL > 1 ? -6 : 4,

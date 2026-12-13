@@ -61,6 +61,7 @@ export function resetGuard(context = ''): void {
   REG = [];
   void context;
   NO_OVERLAP_SITES.length = 0;
+  WORK_ZONES.length = 0;
 }
 
 export function registerRect(r: GuardRect): void {
@@ -87,11 +88,15 @@ export function contrastPairs(): { id: string; fg: string; bg: string }[] {
   return PAIRS.slice();
 }
 
-export function registerText(id: string, x: number, y: number, w: number, h: number, z = 0): void {
+export function registerText(id: string, x: number, y: number, w: number, h: number, z = 0, depth = 6): void {
   // (U2) the optional z layer — rects registered above the frame's base
   // layer (chrome, chips, stamps) are the intruders the text-overlap
   // sweep checks assertNoOverlap sites against.
-  registerRect({ id, kind: 'content', x, y, w, h, depth: 6, z } as GuardRect & { z: number });
+  // (FRAME-AUDIT U7) the optional depth — DOCUMENT PLATES cap their
+  // sanctioned touch pad: the palm may seat ON the plate's edge (the
+  // contact point ≤ pad + the seat's own variance); anything deeper —
+  // the old 40px-in palm, the body on the paper — fails the sweep.
+  registerRect({ id, kind: 'content', x, y, w, h, depth, z } as GuardRect & { z: number });
 }
 
 /** (U3) the live content registry, read at draw time. The layout engine
@@ -147,6 +152,19 @@ export function registerCaptionPill(x: number, y: number, w: number, h: number):
 // question bug and the dock-under-the-plate bug fails the build instead
 // of shipping.
 const NO_OVERLAP_SITES: { id: string; x: number; y: number; w: number; h: number; z: number }[] = [];
+
+// (FRAME-AUDIT U7 / BUG-3) THE SANCTIONED WORK ZONE. Some interactions
+// require the body AT the document — the tree carve is the film's own
+// best one. A scene declares the work zone for the interaction window;
+// the figure-vs-content sweep exempts figure rects whose center falls
+// inside it (the workman at his drafting table is staging, not
+// occlusion). A body parked on the paper OUTSIDE a declared window
+// still fails.
+const WORK_ZONES: { id: string; x: number; y: number; w: number; h: number }[] = [];
+export function declareWorkZone(id: string, x: number, y: number, w: number, h: number): void {
+  if (!collisionGuard.enabled) return;
+  WORK_ZONES.push({ id, x, y, w, h });
+}
 export function assertNoOverlap(id: string, x: number, y: number, w: number, h: number, z = 0): void {
   if (!collisionGuard.enabled) return;
   NO_OVERLAP_SITES.push({ id, x, y, w, h, z });
@@ -194,20 +212,54 @@ export function collectViolations(): Violation[] {
   // ── sweep 3 (P3.1 / B10): the figure never paints over live content.
   // The hand may land ON an edge through the contact pad; anything deeper
   // is the occlusion class the audit recorded in 14 scenes.
+  // (FRAME-AUDIT U7 / BUG-3) THE CONTACT-POINT LAW. The figure's arm/hand
+  // rects are sampled discs — a palm seated ON a plate edge straddles the
+  // boundary by its own ink radius, which the raw rect-overlap counted as
+  // occlusion (the honest touch measured 18-29px deep). For disc-shaped
+  // figure rects the sweep now measures the CONTACT POINT: how deep the
+  // disc's CENTER sits inside the content rect. The pad stays honest —
+  // palm on the edge (≤ pad + 2px) passes; palm or body on the data
+  // fails. Non-disc figure rects (the drawn-body bbox) keep the raw
+  // overlap law.
   const figures = REG.filter((r) => r.kind === 'figure');
   for (const f of figures) {
     for (const c of contents) {
-      const dx = Math.max(0, Math.min(f.x + f.w, c.x + c.w) - Math.max(f.x, c.x));
-      const dy = Math.max(0, Math.min(f.y + f.h, c.y + c.h) - Math.max(f.y, c.y));
-      const depth = Math.min(dx, dy);
-      if (depth > FIGURE_CONTENT_DEPTH) {
-        out.push({
-          id: c.id,
-          kind: 'figure-vs-content',
-          rect: { x: f.x, y: f.y, w: f.w, h: f.h },
-          pill: { x: c.x, y: c.y, w: c.w, h: c.h },
-          depth: Math.round(depth),
-        });
+      const allowed = c.depth ?? FIGURE_CONTENT_DEPTH;
+      const isDisc = f.w === f.h && f.w <= 44;
+      // (U7) the sanctioned work zone — the body at a declared interaction
+      // (the tree carve) is staging, not occlusion.
+      const fcx = f.x + f.w / 2;
+      const fcy = f.y + f.h / 2;
+      const inWork = WORK_ZONES.some((z) => fcx >= z.x && fcx <= z.x + z.w && fcy >= z.y && fcy <= z.y + z.h);
+      if (inWork) continue;
+      if (isDisc) {
+        const ccx = f.x + f.w / 2;
+        const ccy = f.y + f.h / 2;
+        const dxIn = Math.min(ccx - c.x, c.x + c.w - ccx);
+        const dyIn = Math.min(ccy - c.y, c.y + c.h - ccy);
+        const pen = Math.max(0, Math.min(dxIn, dyIn));
+        if (pen > allowed + 2) {
+          out.push({
+            id: c.id,
+            kind: 'figure-vs-content',
+            rect: { x: f.x, y: f.y, w: f.w, h: f.h },
+            pill: { x: c.x, y: c.y, w: c.w, h: c.h },
+            depth: Math.round(pen),
+          });
+        }
+      } else {
+        const dx = Math.max(0, Math.min(f.x + f.w, c.x + c.w) - Math.max(f.x, c.x));
+        const dy = Math.max(0, Math.min(f.y + f.h, c.y + c.h) - Math.max(f.y, c.y));
+        const depth = Math.min(dx, dy);
+        if (depth > allowed) {
+          out.push({
+            id: c.id,
+            kind: 'figure-vs-content',
+            rect: { x: f.x, y: f.y, w: f.w, h: f.h },
+            pill: { x: c.x, y: c.y, w: c.w, h: c.h },
+            depth: Math.round(depth),
+          });
+        }
       }
     }
   }

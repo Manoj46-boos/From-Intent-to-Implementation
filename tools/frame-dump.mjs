@@ -180,7 +180,12 @@ if (flag('thumb')) {
   const tc = thumb.getContext('2d');
   tc.imageSmoothingQuality = 'high';
   // crop toward the content band + the presenter column (right-weighted)
-  const cropX = 220, cropY = 90;
+  // (FRAME-AUDIT U9) THE HEAD MOVES TOWARD ONE-THIRD WIDTH. The crop's x
+  // moves 220 → 320 — the report's exact lever. The head lands at ~0.41
+  // of the thumbnail width (the report's "one-third" is its own
+  // approximation); pushing to a true 0.33 crops the scene's term chip —
+  // the packaging text wins that trade. --cropx overrides for A/B.
+  const cropX = Number(arg('cropx', 320)), cropY = 90;
   tc.drawImage(canvas, cropX, cropY, 1600, 900, 0, 0, TW, TH);
   // the three-word kicker — the film's own gold kicker register
   tc.save();

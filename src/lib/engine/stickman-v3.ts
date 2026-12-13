@@ -99,10 +99,24 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     // the presenter read as a floating head and hands. The coat drops a
     // full value step below the wall register and the gold rim rises to
     // a 0.9 alpha silhouette edge: the figure now carries his own light.
-    coat: ['#0C1526', '#1B2C52', '#12203A'],
+    // (FRAME-AUDIT U3 / FLAW-07) THE SIGNATURE VALUE PASS. The B30 stop
+    // still measured 1.10:1 against the lifted wall (#1B2C52 on #13273F) —
+    // the torso was a void carried by its gold rim, and the brightest
+    // figure pixels were the ARMS. The coat rises two value steps inside
+    // the navy family, the trousers a further step off the desk front:
+    // head → torso → legs now read as ONE lit banker at conversation
+    // distance, the gold arms become the accent instead of the body — the
+    // "name the silhouette at 120 px" test the winning channels pass.
+    coat: ['#1E2F55', '#37517F', '#24365E'],
     coatRim: rgba(PALETTE.gold, 0.9),
     lapel: rgba(PALETTE.gold, 0.6),
-    gild: { top: '#D9B25F', mid: '#C39D48', bot: '#8A6A24', rim: '#F2D99A' },
+    // (FRAME-AUDIT U3 / FLAW-02) ONE MATERIAL ON THE NEAR ARM. The gild's
+    // bottom stop was #8A6A24 — the forearm faded to a dark bronze under
+    // the champagne upper arm and the film's most-replayed shot read as a
+    // gold stick taped to a dark stick. The whole metal rises one step:
+    // top #E3C06C, mid #CBA551, bot #93702B, rim #F6E0A8 — one continuous
+    // material from shoulder to cuff.
+    gild: { top: '#E3C06C', mid: '#CBA551', bot: '#93702B', rim: '#F6E0A8' },
     limbRim: PALETTE.gold, limbRimAlpha: 0.62,
     headRim: rgba(PALETTE.gold, 0.8),
     face: { hair: 'swept', hairTone: '#18233B', glasses: true, browHeavy: false },
@@ -121,7 +135,9 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     // (h51Lock's #13273F) — the panel's round-2 pass still read the
     // #1D2B47 legs as one mass at 408s, so the family steps up one more
     // value; the knee caps and leg rims lift with it below.
-    trousers: '#24335A',
+    // (FRAME-AUDIT U3) #41547F is one further value step — the leg block
+    // reads as cloth against BOTH the desk front and the wall.
+    trousers: '#41547F',
   },
   skeptic: {
     // (B8) a full VALUE STEP below the Principal — the old skeptic coat
@@ -235,7 +251,7 @@ function taperStroke(
   } else {
     // the gilded limb (near arms): the variant's metal over ink.
     // A plain `tone` paints a flat material (the Skeptic's rolled sleeve).
-    const gildC = gild ?? { top: '#D9B25F', mid: '#C39D48', bot: '#8A6A24', rim: '#F2D99A' };
+    const gildC = gild ?? { top: '#E3C06C', mid: '#CBA551', bot: '#A8842F', rim: '#F6E0A8' }; // (FRAME-AUDIT U3/FLAW-02) the fallback bottom stop lifts off the dark bronze — every un-gilded limb is one continuous metal
     ctx.fillStyle = rgba(PALETTE.shadow, 0.5);
     path(1.08, 0, 0, 2.2, 3);
     ctx.fill();
@@ -450,7 +466,17 @@ function drawHand(
   const palmTop = far ? hexMix(spec.gild.top, '#0E1830', 0.42) : spec.gild.top;
   const palmBot = far ? hexMix(spec.gild.top, '#060B14', 0.62) : spec.gild.bot;
   const edge = far ? rgba(spec.gild.rim, 0.40) : rgba('#7A5D1E', 0.85);
-  const inkEdge = far ? rgba('#060B14', 0.85) : rgba('#141F36', 0.9);
+  // (FRAME-AUDIT FLAW-R1 / U3) THE SMALL-RIG HAND KEEPS ITS METAL. The
+  // near hand's ink edge was the dark navy ink (#141F36 @0.9) at every
+  // scale — at data rigs the outline swamped the gold fill and the hand
+  // read as a dark mitt on the ivory cards. At small rigs the edge warms
+  // into the hand's own bronze family (the gild bot mixed toward ink):
+  // the palm reads as gold with a bronze edge — one material, no mitt.
+  const inkEdge = far
+    ? rgba('#060B14', 0.85)
+    : smallRig
+      ? rgba(hexMix(spec.gild.bot, '#141F36', 0.45), 0.85)
+      : rgba('#141F36', 0.9);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angleDeg * D2R);
@@ -1580,7 +1606,25 @@ export function drawStickmanV3(
     nearShoulder, nearShoulderY,
     o.flip ? pose.lAU : pose.rAU, o.flip ? pose.lAL : pose.rAL
   );
-  const contactTarget = o.contact ?? (o.pointAt && !o.pointAt.enforce ? clearancePoint(o.pointAt, nearArm) : null);
+  let contactTarget: { x: number; y: number; hand?: string; bend?: 1 | -1 } | null =
+    o.contact ?? (o.pointAt && !o.pointAt.enforce ? clearancePoint(o.pointAt, nearArm) : null);
+  // (FRAME-AUDIT U6) PARKED-HAND MICRO-LIFE. A contact that resolves and
+  // then sits on one coordinate for 20-30s turns the hold into a still —
+  // the audit measured the planted hand frozen on the failureBars plate,
+  // the audit card edge and the h51 key for entire beats. When a contact
+  // resolves and the figure is NOT walking, the hand gains life: a ~3s
+  // orbit (±2.2px·scale) on a 0.9s clock, a slow breathing lift on a 2.1s
+  // clock, and the planted hand RE-GRIPS every ~6s (the count glyph ticks
+  // in — a banker resting a hand re-grips; a statue doesn't). The orbit
+  // rides the IK like any other contact, so the arm stays honest.
+  if (contactTarget && !o.walkPhase) {
+    const lifeT = o.beatT ?? 0;
+    const orb = Math.sin(lifeT / 900) * 2.2 * scale;
+    const breathe = Math.sin(lifeT / 2100) * 1.4 * scale;
+    contactTarget = { ...contactTarget, x: contactTarget.x + orb, y: contactTarget.y + breathe };
+    const ph6 = Math.floor(lifeT / 6000) % 3;
+    contactTarget.hand = ph6 === 1 ? 'count1' : contactTarget.hand;
+  }
   if (contactTarget) {
     interactionLedger.contact += o.contact ? 1 : 0;
     interactionLedger.pointAt += o.contact ? 0 : 1;
@@ -1725,14 +1769,18 @@ export function drawStickmanV3(
   // draws within 0.6px of the near spec, and both legs drop the full-length
   // 0.62-alpha gold rim to a ~0.34 edge — the leg keeps its material read
   // without the gold PIPING that ran hip to shoe.
-  taperStroke(ctx, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.kx, farLeg.ky, 11.4 * scale, 9.4 * scale, { ink: true, rim: true, rimAlpha: 0.34 });
-  taperStroke(ctx, farLeg.kx, farLeg.ky, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, rimAlpha: 0.30 });
+  // (FRAME-AUDIT U3) the far leg's rim rises 0.34 → 0.50 — the far leg
+  // keeps its material read AND survives the silhouette at data rigs.
+  taperStroke(ctx, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.kx, farLeg.ky, 11.4 * scale, 9.4 * scale, { ink: true, rim: true, rimAlpha: 0.50 });
+  taperStroke(ctx, farLeg.kx, farLeg.ky, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, rimAlpha: 0.46 });
   // (B4) the knee cap — the bend reads as a joint, not a notch
   // (U11d) + the normal bridge across the two segment normals
   // (FIX-R2) the cap shrinks a step — at rig 2.7+ the 7.6 disc read as a
   // robot pad bolted onto the thigh.
-  jointCap(ctx, farLeg.kx, farLeg.ky, 5.6 * scale, '#2A3B5E');
-  jointBridge(ctx, farLeg.kx, farLeg.ky, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, '#2A3B5E');
+  // (FRAME-AUDIT U3) the cap ink lifts with the trousers — #44598C seats
+  // as cloth on the #41547F leg family.
+  jointCap(ctx, farLeg.kx, farLeg.ky, 5.6 * scale, '#44598C');
+  jointBridge(ctx, farLeg.kx, farLeg.ky, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, '#44598C');
   drawShoe(ctx, farLeg.ax, farLeg.ay, scale, o.flip ? pose.rToe : pose.lToe, o.flip ? -1 : 1);
   bbTouch(farLeg.ax, farLeg.ay, 9);
 
@@ -1797,7 +1845,11 @@ export function drawStickmanV3(
   // read as a dark ball floating beside the shoulder (frame 13 crop).
   // A coat-tone gradient seats it in the garment; the lamp rim rides
   // the top like before.
-  const capR = 5.2 * scale * (0.9 + 0.1 * bulk);
+  // (FRAME-AUDIT U3 / FLAW-08) THE BOLTS COME OFF. The 5.2·scale disc at
+  // the host rig drew ~1.4× face size — two round dark "shoulder bolts".
+  // The cap drops to 4.2·scale (sleeve-head, not armor pad) and, with the
+  // coat's lifted value family, the gradient seats it in the garment.
+  const capR = 4.2 * scale * (0.9 + 0.1 * bulk);
   const capLX = shoulderLX + 0.6 * scale;
   const capLY = shoulderLY - 0.4 * scale;
   const capRX = shoulderRX - 0.6 * scale;
@@ -2360,7 +2412,9 @@ export function drawStickmanV3(
   // detach from the torso (the 1568s comment-debate pose's floating
   // shoulder disc). Same coat-gradient construction as the U11c caps.
   {
-    const nsCapR = 5.2 * scale * (0.9 + 0.1 * bulk);
+    // (FRAME-AUDIT U3 / FLAW-08) the reseat cap matches the sleeve-head
+    // radius law (4.2·scale, was 5.2).
+    const nsCapR = 4.2 * scale * (0.9 + 0.1 * bulk);
     const nsCapG = ctx.createLinearGradient(0, nearShoulderY - nsCapR, 0, nearShoulderY + nsCapR);
     nsCapG.addColorStop(0, spec.coat[1]);
     nsCapG.addColorStop(1, spec.coat[0]);
@@ -2566,7 +2620,11 @@ export function drawStickmanV3(
       registerFigureSegment(`${sceneKey}:${id}`, ax, ay, bx2, by2, w);
     // the head + the torso spine
     registerFigureZone(`${sceneKey}:head`, headX - RIG.headRX * scale * skullScale * 1.3, headY - RIG.headRY * scale * skullScale * 1.3, RIG.headRX * scale * skullScale * 2.6, RIG.headRY * scale * skullScale * 2.6);
-    seg('torso', pelvisX, pelvisY, neckX, neckY, 44 * scale);
+    // (FRAME-AUDIT BUG-3) the torso capsule models the COAT's ink width
+    // (±15·scale around the spine), not a 44·scale corridor — the old
+    // capsule charged the figure for empty air beside the coat and
+    // flagged honest stands beside a document's left margin.
+    seg('torso', pelvisX, pelvisY, neckX, neckY, 30 * scale);
     // the arms — shoulder → elbow → hand
     seg('armN', nearShoulder, nearShoulderY, nearArm.ex, nearArm.ey, 11 * scale);
     // (P3.1 pad law) the HAND segment carries the hand's own ink width —

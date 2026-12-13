@@ -72,14 +72,25 @@ export const SCRIPT: ChapterSpec[] = [
         scene: P('portraitWall', 'c0-reunion', { phase: 'gather', seed: 1 }),
       },
       {
-        vo: 'This video is about those conversations \u2014 the governance of families, the unglamorous paperwork that decides whether a fortune is an inheritance or an episode. And two warnings before we start. First: the most famous statistic in this entire field \u2014 the one your private banker has probably put in front of you \u2014 does not survive scrutiny. I\u2019ll show you why, and what replaces it. Second: later in this video, a family that did the exact opposite of what the industry recommends \u2014 and won anyway.',
+        vo: 'This video is about those conversations \u2014 the governance of families, the unglamorous paperwork that decides whether a fortune is an inheritance or an episode.',
         pauseAfter: 500,
         voStyle: 'calm',
-        scene: P('host', 'c0-host', {
+        scene: P('host', 'c0-host-a', {
           headline: 'The conversations\nthat never happened.',
           sub: 'The governance of families \u2014 and the paperwork that decides whether a fortune is an inheritance or an episode.',
           kicker: 'EPISODE 5 \u00b7 FAMILY GOVERNANCE & SUCCESSION',
           gesture: 'counsel',
+        }),
+      },
+      {
+        vo: 'And two warnings before we start. First: the most famous statistic in this entire field does not survive scrutiny. Second: later, a family that did the exact opposite \u2014 and won anyway.',
+        pauseAfter: 400,
+        voStyle: 'calm',
+        scene: P('host', 'c0-host-b', {
+          headline: 'Two warnings.',
+          sub: 'A broken statistic. A family that won by breaking the rules.',
+          kicker: 'EPISODE 5 \u00b7 FAMILY GOVERNANCE & SUCCESSION',
+          gesture: 'weigh',
         }),
       },
       {
@@ -758,14 +769,24 @@ export const SCRIPT: ChapterSpec[] = [
 export const CHANNEL_NAME = 'The Estate Ledger';
 export const NEXT_VIDEO_TITLE = 'The Trust Nobody Audits \u00b7 Episode 6';
 
-/** The 10-minute first-upload cut: cold open + the two strongest acts + audit. */
+/**
+ * (FRAME-AUDIT U1) THE BROKEN STORY LOOP IS REPAIRED. The old cut dropped
+ * SCRIPT[2] — the 2026-data act — while the narration announces it ("The
+ * surveys should worry you." pivots the film at its exact midpoint): an
+ * open loop announced and never paid off on screen. The act returns in
+ * trimmed form (its first 8 beats: Citi, the gap, UBS, the rigor host,
+ * the readiness split, the caveat, the Cerulli scale, Sun Life Asia) and
+ * the cut lands inside the 10–15-minute band the top-quartile AVD
+ * numbers pay for. All five chapters keep their `id`, and director.ts /
+ * theme.ts key room tone + family to that id (see TONE_BY_ID/FAM_BY_ID),
+ * so the audit close renders the gold estate study, never the courtroom.
+ */
+const ch2Trimmed: ChapterSpec = { ...SCRIPT[2], beats: SCRIPT[2].beats.slice(0, 8) };
+
 export const FIRST_UPLOAD_CUT: ChapterSpec[] = [
   SCRIPT[0],
   SCRIPT[1],
+  ch2Trimmed,
   SCRIPT[3],
-  // (U4-1) the FULL audit chapter closes the cut — cold open → broken
-  // statistic → 2026 data → one case file → the five-question audit, the
-  // verdict and the close. The whole chapter lands the cut inside the
-  // 10–14 minute envelope the retention benchmarks pay for.
   SCRIPT[8],
 ];

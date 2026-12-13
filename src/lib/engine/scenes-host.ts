@@ -38,6 +38,26 @@ const BLOCKS = [0.285, 0.345, 0.405];
  *  boardroom cap 0.29 px/ms in 794ms, so the stride never sprints */
 const BLOCK_MOVE_MS = 800;
 
+
+// (FRAME-AUDIT FLAW-09) THE DAMPED HEAD ANCHOR. The speech-tail arcs
+// anchored to the head's LIVE registry — every word-strike bob shook the
+// arc's seat. Per-tag low-pass state: the anchor chases the live head at
+// ~0.2/frame (≈180ms time constant at 30fps), so 100–200ms strike spikes
+// flatten while the slow breathing sway still reads. One entry per drawn
+// figure tag; the renderer is frame-stateless, this is the one exception
+// (the same pattern director.ts uses for its group cache).
+const headAnchorDamp = new Map<string, { x: number; y: number; r: number; init: boolean }>();
+function dampHeadAnchor(tag: string, live: { x: number; y: number; r: number } | undefined): { x: number; y: number; r: number } | undefined {
+  if (!live) return undefined;
+  let s = headAnchorDamp.get(tag);
+  if (!s || !s.init) { s = { ...live, init: true }; headAnchorDamp.set(tag, s); return { x: s.x, y: s.y, r: s.r }; }
+  const k = 0.2;
+  s.x += (live.x - s.x) * k;
+  s.y += (live.y - s.y) * k;
+  s.r += (live.r - s.r) * k;
+  return { x: s.x, y: s.y, r: s.r };
+}
+
 /** (C1/E5) THE BOTTOM-BAND LAW: the caption pill owns the band below
  *  0.85H; the stage ground sits at 0.80H so every figure's feet and
  *  shoes stay above the karaoke pill with real air. Every host-family
@@ -64,6 +84,23 @@ function hostGroundY(H: number): number {
  *  keeps ~0.15H of air under the room rail, and the figure + gestures
  *  still clear the 8.5% host area floor. */
 const HOST_RIG = 2.72;
+
+/**
+ * (FRAME-AUDIT U2 / FLAW-06) THE HAND LAW — the palm NEVER parks on type.
+ * edgeTarget resolves a presenter's engage target to the MARGIN STRIP
+ * beside the plate's near edge: the contact rect is the margin, not the
+ * text, so the clearance clamp can never seat the hand ON a glyph, and
+ * when the arm cannot reach, the hand hovers just off the edge —
+ * presenting, not covering. `pad` is the air between the palm's seat and
+ * the plate's edge (28px keeps the drawn palm clear of the type).
+ */
+export function edgeTarget(
+  p: { x: number; y: number; w: number; h: number },
+  fromX: number, pad = 28
+): { x: number; y: number; w: number; h: number; hand: 'palm' } {
+  const near = fromX < p.x + p.w / 2 ? p.x - pad : p.x + p.w + pad;
+  return { x: near, y: p.y + p.h * 0.30, w: pad, h: p.h * 0.42, hand: 'palm' as const };
+}
 
 function drawHost(
   g: SceneCtx,
@@ -207,19 +244,18 @@ export function hostScene(g: SceneCtx): void {
   // ── (B1) the host ENGAGES the headline: when the gesture is
   // presentational the near hand takes the block — point at the
   // headline, present the copy. The API existed; nothing called it.
-  // (FIX-F18) THE PALM PRESSES THE MARGIN, NOT THE TYPE. The old target
-  // was the whole hero rect — the reach law seated the palm ON the serif
-  // glyphs (the sampled frame printed the hand over 'never happened').
-  // The engage target is the block's own left margin column: the hand
-  // owns the clear air before the text, the type stays unobstructed.
-  const heroRect = { x: W * 0.475 - 34, y: H * 0.24, w: 16, h: H * 0.42 };
+  // (FIX-F18 → FRAME-AUDIT U2/FLAW-06) THE PALM PRESSES THE MARGIN, NOT
+  // THE TYPE. FIX-F18's 16px column still let the clearance clamp seat
+  // the drawn palm ON the serif glyphs (the palm is ~30px wide at the
+  // host rig — wider than the strip — and at 1:08 the mitt covered the
+  // first letters of "that never happened."). U2's edgeTarget is the
+  // full law: the contact rect is the 28px MARGIN BESIDE the headline
+  // plate, the clamp resolves inside THAT, and the glyphs are untouchable
+  // on every host beat (1:08 / 2:24 / 5:44 / 9:21 in the old cut).
   const presentational = pose.rHand === 'point' || pose.rHand === 'palm'
     || pose.lHand === 'point' || pose.lHand === 'palm';
   const pointAt = presentational && walkPhase === undefined
-    ? {
-        ...heroRect,
-        hand: (pose.rHand === 'point' || pose.lHand === 'point' ? 'point' : 'palm') as 'point' | 'palm',
-      }
+    ? edgeTarget({ x: W * 0.475, y: H * 0.24, w: W * 0.44, h: H * 0.42 }, hx)
     : undefined;
   drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking, walkPhase, landAt, pointAt });
 
@@ -616,13 +652,16 @@ export function duoCounselScene(g: SceneCtx): void {
     if (!secondMoving || !speaker2) {
       const tailP = easeOutCubic(clamp01((t - 500) / 500));
       const head = figureHeadRegistry.get(speaker2 ? 'second' : 'host');
+      // (FRAME-AUDIT FLAW-09) the duo tail's anchor is damped like the
+      // comment plate's — the arc holds its seat through the hold.
+      const dampHead = dampHeadAnchor(speaker2 ? 'duo-second' : 'duo-host', head);
       const spX = speaker2 ? heirX : W * 0.285;
       const spRig = speaker2 ? heirRigFinal : hostRig;
       const side = spX < cx ? -1 : 1;
       const x0 = cx + side * cw * 0.18;
       const y0 = cy + ch;
-      const tx = head ? head.x + side * (head.r + 18) : spX + side * 46;
-      const ty = head ? head.y + head.r * 0.25 : groundY - 234 * spRig * 0.795;
+      const tx = dampHead ? dampHead.x + side * (dampHead.r + 18) : spX + side * 46;
+      const ty = dampHead ? dampHead.y + dampHead.r * 0.25 : groundY - 234 * spRig * 0.795;
       const x1 = lerp(cx, tx, tailP);
       const y1 = lerp(y0 + 30, ty, tailP);
       ctx.save();
@@ -797,7 +836,14 @@ export function commentPromptScene(g: SceneCtx): void {
   const ph = H * 0.36;
   const px = W * 0.29 - pw / 2;
   const py = H * 0.185 + (1 - easeOutExpo(inP)) * 26;
-  ctx.fillStyle = rgba('#0A1322', 0.9);
+  // (FRAME-AUDIT FLAW-27) THE DEBATE PLATE LEAVES THE VOID CLASS. The
+  // #0A1322 glass at 0.9 alpha measured ~1.2:1 on the wall — a navy void
+  // with floating text held for 26s. The film's own statement material
+  // law (U4) applies: the key lamp pools on the plate, the glass lifts
+  // to #17244A (~2:1 on the wall — the frame's value mass stays the gold
+  // frame below), and the plate keeps its gold hardware.
+  glowPool(ctx, px + pw * 0.5, py + ph * 0.5, pw * 0.9, PALETTE.key, 0.24);
+  ctx.fillStyle = rgba('#17244A', 0.94);
   roundRect(ctx, px, py, pw, ph, 20);
   ctx.fill();
   // (gate 7) the gold frame carries the plate's value mass
@@ -870,8 +916,14 @@ export function commentPromptScene(g: SceneCtx): void {
       landAt = t - w.walkMs;
     }
   }
+  // (FRAME-AUDIT FLAW-27) THE GOLD X IS GONE. The presentL pose folded
+  // the pointing arm across the torso while the cane planted on the far
+  // side — cane + forearm crossed as a large gold X and the prop read as
+  // held awkwardly. The ask pose is 'weigh' — both hands up, elbows IN,
+  // no fold across the body — and the palm still presents the plate via
+  // the pointAt path below (the cane stays planted at the far side).
   const pose = poseAt(t + 200, {
-    gesture: walkPhase !== undefined ? 'walkPose' : 'presentL',
+    gesture: walkPhase !== undefined ? 'walkPose' : 'weigh',
     speaking: g.speaking,
     sentenceId: g.sentenceId,
     prevSentenceId: g.prevSentenceId,
@@ -899,18 +951,18 @@ export function commentPromptScene(g: SceneCtx): void {
   // (E3) the speech tail from the plate to the Counselor — drawn AFTER
   // the figure so its anchor reads the TRUE drawn head (audit B15): the
   // chevron seats just off the cheek, never above the hair crest.
+  // (FRAME-AUDIT FLAW-09) THE ANCHOR IS DAMPED. The tail read the head's
+  // LIVE registry every frame — the head's word-strike bob and breathing
+  // sway shook the arc's seat through the whole hold. The anchor passes
+  // through a per-tag low-pass (≈180ms time constant): word-strike spikes
+  // (100–200ms) flatten out, the slow sway keeps its read, the signature
+  // arc stops jittering.
   {
     const tailP = easeOutCubic(clamp01((t - 420) / 480));
     const tailHead = figureHeadRegistry.get('host');
-    // (UX-12 / F21 THE ARC NEVER DETACHES) the chevron anchored 20px off
-    // the head circle'sBounding radius + a 0.25r vertical offset — at rig
-    // 2.8 with the head's look-turn the anchor read as floating beside
-    // the cheek (panel: "the line detaches and floats mid-air", gap
-    // growing across 543-545s). The anchor pulls INTO the silhouette:
-    // 10px off the radius at cheek height, re-read every frame from the
-    // drawn-head registry, so the tail touches at every head pose.
-    const tx2 = tailHead ? tailHead.x - (tailHead.r + 10) : figX - 74;
-    const ty2 = tailHead ? tailHead.y + tailHead.r * 0.05 : ground - 234 * rig * 0.795;
+    const tailAnchor = dampHeadAnchor('comment-host', tailHead);
+    const tx2 = tailAnchor ? tailAnchor.x - (tailAnchor.r + 10) : figX - 74;
+    const ty2 = tailAnchor ? tailAnchor.y + tailAnchor.r * 0.05 : ground - 234 * rig * 0.795;
     ctx.save();
     ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
     ctx.lineWidth = 2.6;
