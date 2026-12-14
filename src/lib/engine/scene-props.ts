@@ -25,6 +25,9 @@ const KNOWN_PROPS = new Set<string>([
   'claims', 'synthesis',
   // misc
   'nextTitle',
+  // (U-P4) the composition ladder: the statCards template rotation, the
+  // host statement register and the act-start ledger gag (P2.2d)
+  'template', 'register', 'ledger',
 ]);
 
 export interface PropIssue {

@@ -246,6 +246,18 @@ export function roundRect(
  * being silent, and the warn fires once per site, not per frame.
  */
 const floorWarned = new Set<string>();
+// (U-P5) THE READING-SURFACE REGISTER. raw:true meant "I measured my
+// layout at this size" — and it silently waived the floor exactly where
+// text matters most (the audit card's questions, the readiness split's
+// sub-labels, the org cards' descriptions). A registered reading
+// surface now CLAMPS to LABEL_FLOOR even when raw is set, and logs
+// once: the phone gate becomes behavior, not documentation. The copy
+// must FIT the floor by cutting words, not by shrinking type (the
+// script carries the cut copy).
+const READING_SURFACES = new Set([
+  'audit-question', 'readiness-sublabel', 'org-desc', 'org-sub',
+  'matrix-row', 'source-tag', 'magnifier-src',
+]);
 export function setFont(
   ctx: CanvasRenderingContext2D,
   font: string,
@@ -254,7 +266,7 @@ export function setFont(
   site = '',
   opts: { raw?: boolean } = {}
 ): void {
-  if (opts.raw) {
+  if (opts.raw && !READING_SURFACES.has(site)) {
     ctx.font = `${weight} ${size}px ${font}`;
     return;
   }

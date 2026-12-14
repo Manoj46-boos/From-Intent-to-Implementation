@@ -37,7 +37,7 @@ export interface Pose {
 }
 
 export type HandGlyph =
-  | 'rest' | 'palm' | 'point' | 'fist' | 'grip'
+  | 'rest' | 'palm' | 'point' | 'fist' | 'grip' | 'curl'
   | 'count1' | 'count2' | 'count3' | 'pinch';
 
 /**
@@ -378,8 +378,8 @@ export function walkPoseAt(phase: number, dirSign: number = 1): Pose {
     rootY: bob,
     rLU: 4 + swingR, rLL: kneeR, rLift: liftR, rToe: liftR > 1 ? -6 : 4,
     lLU: 4 + swingL, lLL: kneeL, lLift: liftL, lToe: liftL > 1 ? -6 : 4,
-    rAU: armR, rAL: 12, rHand: 'fist',
-    lAU: armL, lAL: 12, lHand: 'fist',
+    rAU: armR, rAL: 12, rHand: 'curl',
+    lAU: armL, lAL: 12, lHand: 'curl',
     // (P2.1) THE PELVIS DROP ON THE PASSING LEG — the swing-side hip
     // sinks 6px as that leg passes under the body (the pelvic list the
     // boardroom gait carries); the tilt rides the passing clock.

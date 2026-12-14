@@ -635,6 +635,20 @@ function drawHand(
     mittFill();
     fingerLines();
     knuckleRelief();
+  } else if (glyph === 'curl') {
+    // (P3.2) THE RELAXED HALF-CURL — the walk's hand glyph. The fist
+    // hung at the side like a hammer; a walker's hand is a relaxed
+    // curl: the palm with the finger creases pulled deeper and a curl
+    // arc at the knuckle edge, nothing clenched.
+    thumb();
+    mittFill();
+    fingerLines(1.15);
+    knuckleRelief();
+    ctx.strokeStyle = far ? rgba('#0A1220', 0.7) : rgba('#6E541B', 0.75);
+    ctx.lineWidth = mw * 0.14;
+    ctx.beginPath();
+    ctx.arc(0, -palmLen * 0.38, mw * 0.52, Math.PI * 0.35, Math.PI * 1.05);
+    ctx.stroke();
   } else if (glyph === 'pinch') {
     pointWedge();
     thumb();
@@ -663,9 +677,13 @@ function drawHand(
   // the far hand's faint rim — enough to read the form in the dark
   // (FIX-F) raised 0.22 → 0.36 with the new palm tone: the silhouette
   // survives 480p bitrate.
+  // (P2.2b) THE GRIP HAND READS. When the far hand owns the cane head,
+  // its rim rises a full step — the hand wrapped on the gold knob must
+  // survive the navy coat at 480p, or the cane reads free-planted again.
   if (far) {
-    ctx.strokeStyle = rgba(spec.gild.rim, 0.36);
-    ctx.lineWidth = Math.max(1, mw * 0.14);
+    const gripRim = glyph === 'grip' ? 0.78 : 0.36;
+    ctx.strokeStyle = rgba(spec.gild.rim, gripRim);
+    ctx.lineWidth = Math.max(glyph === 'grip' ? 1.6 : 1, mw * (glyph === 'grip' ? 0.2 : 0.14));
     ctx.beginPath();
     ctx.arc(0, -palmLen * 0.3, mw * 0.84, Math.PI * 1.05, Math.PI * 1.65);
     ctx.stroke();
@@ -994,7 +1012,12 @@ function drawHead(
   // staged rigs, so the thumbnail character and the film character
   // differed by their one brand mark. The gate now admits every rig: the
   // gold crest band reads in-film exactly as it does on the packaging.
-  if (scale <= 2.0 || scale >= 2.6 || (globalThis as any).__ESTATE_THUMB__ === true) {
+  // (P2.2c) THE GATE IS GONE — THE MARK IS ALWAYS ON. The old condition
+  // still skipped the 2.0–2.6 rig band ("a rig no scene stages" — except
+  // the film's own duo rigs sit exactly there), so the Principal carried
+  // no mark in part of the film. The band now draws at every rig: the
+  // silhouette hook reads at thumbnail size AND at every staged hold.
+  {
     ctx.strokeStyle = rgba(spec.gild.rim, 0.6);
     ctx.lineWidth = Math.max(1.6, ry * 0.1);
     ctx.beginPath();
@@ -1344,6 +1367,29 @@ export function drawStickmanV3(
     ? walkPoseAt(o.walkPhase, o.flip ? -1 : 1)
     : null;
   let pose = walk ? blendPose(o.pose, walk, 0.9) : o.pose;
+  if (walk) {
+    // (P3.1 THE GAIT LEAN CLAMP) the audit's 25° mid-stride pitch came
+    // from the SCENE's arrival pose leaking through the 0.9 walk blend
+    // and the arrival window — not from walkPoseAt's 4° lean. While the
+    // stride owns the body, the lean clamps to ±8°: the walker tips into
+    // his direction of travel, never lurches. The arrival pose's own
+    // lean returns the frame the stride ends (blendPose hands it back).
+    pose = { ...pose, lean: clamp(pose.lean, -8, 8) };
+    if (scale < 2.9) {
+      // (P3.2 ARMS THAT COUNTER-SWING VISIBLY) at the data rigs the 22°
+      // swing is ~15px of pixel travel — under the perceptual floor, so
+      // walkers read arms-pinned. The swing amplitude rises to 30° at
+      // every staged rig (walkPoseAt's rest angle 12° is the pivot): the
+      // silhouette changes arm-over-arm at 480p, half of what makes a
+      // walk read.
+      const swingK = 30 / 22;
+      pose = {
+        ...pose,
+        rAU: 12 + ((pose.rAU as number) - 12) * swingK,
+        lAU: 12 + ((pose.lAU as number) - 12) * swingK,
+      };
+    }
+  }
 
   // ── (C6) the crop guard — ALWAYS ON, inside the rig. The audit caught
   // presenters half-cropped at the frame edge (the decision matrix beat
@@ -1401,7 +1447,21 @@ export function drawStickmanV3(
     if (o.subject && !o.noNudge && !walk) {
       const camS3 = camState.scale || 1;
       const camDx3 = camState.dx || 0;
-      const torsoHalf3 = torsoHalf;
+      // (P1.1 THE HONEST BODY BOX) the old test measured the TORSO only
+      // (0.72 × torsoHalf) — feet, coat hem and the planted cane all
+      // escaped it, which is exactly how contrastColumns put legs on the
+      // card rows and constitutionDoc put a coat over the parchment
+
+      // (guard-logged 92px). The envelope now measures the FULL standing
+      // figure: the coat hem sways ±hipX·1.6 at the hem line, the
+      // Principal's cane claims its 30·scale lane on its own side, and
+      // the body box clears the plate by the touch pad on both edges.
+      const hemHalf3 = RIG.hipX * 1.6 * scale + 10;
+      const bodyHalf3 = Math.max(torsoHalf, hemHalf3);
+      // the cane's lane: caneSide = -flipS (flip=false → cane LEFT)
+      const caneLane = variant === 'principal' ? 30 * scale + 10 : 0;
+      const caneLeft3 = caneLane > 0 && !o.flip;
+      const caneRight3 = caneLane > 0 && !!o.flip;
       for (const c of liveContentRects()) {
         // map the content rect into the rig's local (design) space — an
         // 8px pad (the touch pad's own allowance, A8); the old 26px pad
@@ -1419,11 +1479,13 @@ export function drawStickmanV3(
         // under the hero numeral) is not falsely charged with covering it.
         const headTop = groundY0 - 192 * scale;
         if (headTop > gy1 || groundY0 < gy0) continue;
-        if (cx0 + torsoHalf3 * 0.72 > gx0 && cx0 - torsoHalf3 * 0.72 < gx1) {
+        const clearL = bodyHalf3 + (caneLeft3 ? caneLane : 0);
+        const clearR = bodyHalf3 + (caneRight3 ? caneLane : 0);
+        if (cx0 + clearR > gx0 && cx0 - clearL < gx1) {
           // step out of the plate on the side the figure CAME FROM — the
           // shortest exit that keeps him inside the frame clamp above
-          const exitLeft = gx0 - torsoHalf3 * 0.72 - 8;
-          const exitRight = gx1 + torsoHalf3 * 0.72 + 8;
+          const exitLeft = gx0 - clearR - 8;
+          const exitRight = gx1 + clearL + 8;
           cx0 = Math.abs(cx0 - exitLeft) <= Math.abs(exitRight - cx0) ? exitLeft : exitRight;
           if (cxMax > cxMin) cx0 = clamp(cx0, cxMin, cxMax);
         }
@@ -1793,9 +1855,19 @@ export function drawStickmanV3(
 
   // the far arm (B6): rim-lit at 0.3 alpha like the far leg — the far
   // limbs must survive the silhouette, or both figures read one-armed.
+  // (P2.2b) THE WRIST-GRIP LAW. The far arm is never a contact/pointAt
+  // target, so it is the hand that owns the cane. When the far arm sits
+  // at rest (hanging or folded-low — not a raised gesture), the rig
+  // seats it ON the cane head: the arm angles relax to a hanging grip
+  // and the hand glyph switches to 'grip' — the banker's stance, one
+  // hand folded, one on the gold head. The free-planted cane branch is
+  // gone (see the casting block below).
+  const farAU0 = o.flip ? pose.rAU : pose.lAU;
+  const farAL0 = o.flip ? pose.rAL : pose.lAL;
+  const caneGrip = variant === 'principal' && !walk && (farAU0 + farAL0) < 100;
   const farArm = armSolve(
     o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY,
-    o.flip ? pose.rAU : pose.lAU, o.flip ? pose.rAL : pose.lAL
+    caneGrip ? 5 : farAU0, caneGrip ? 7 : farAL0
   );
   // (U15) THE GROUNDING — groundShadowV3 in EVERY scene (the old cut
   // skipped it entirely: figures floated with no floor relationship).
@@ -1840,7 +1912,11 @@ export function drawStickmanV3(
   // wrist 4.2·scale, forearm cap 4.8·scale — the mitt is built off them.
   // (P1.2) the far cuff hairlines ride in just before the hand.
   cuffHairlines(ctx, scale, farArm.ex, farArm.ey, farArm.hx, farArm.hy, 3.2 * scale, rgba('#060B14', 0.72), rgba(spec.gild.rim, 0.32));
-  drawHand(ctx, farArm.hx, farArm.hy, scale, o.flip ? pose.rHand : pose.lHand, farArm.handA, false, variant, 3.2 * scale, 3.6 * scale, (o.figureTag ?? 'fig') + ':far', t);
+  // (P2.2b) the far hand GRIPS the cane head whenever the Principal
+  // stands — the cane draws from this wrist (see the casting block), so
+  // the glyph must read the grip, never a loose rest
+  const farGlyph = caneGrip ? 'grip' : (o.flip ? pose.rHand : pose.lHand);
+  drawHand(ctx, farArm.hx, farArm.hy, scale, farGlyph, farArm.handA, false, variant, 3.2 * scale, 3.6 * scale, (o.figureTag ?? 'fig') + ':far', t);
   bbTouch(farArm.hx, farArm.hy, 10);
 
   // the far leg
@@ -2105,6 +2181,25 @@ export function drawStickmanV3(
   ctx.moveTo(pelvisX + stanceX, stanceY);
   ctx.quadraticCurveTo(pelvisX + 3.4 * scale, pelvisY - 12 * scale, pelvisX + 2.6 * scale, pelvisY + 1 * scale);
   ctx.stroke();
+  // (P2.2c) THE LAPEL PIN — the second signature mark that survives
+  // scale. The hat-band crest reads above rig 2.0, but a thumbnail pass
+  // needs hardware, not hairlines: a gold pin seats ON the near lapel's
+  // notch line at every rig ≥ 2.4 (the staged floor), one mass with a
+  // rim glint — the ownable detail the market channels give their
+  // recurring character.
+  if (scale >= 2.4) {
+    const pinX = lapelLX0 + 3.1 * scale;
+    const pinY = lapelLY0 + 7.2 * scale;
+    ctx.fillStyle = spec.gild.top;
+    ctx.beginPath();
+    ctx.arc(pinX, pinY, 2.3 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.85);
+    ctx.lineWidth = Math.max(0.9, 1.0 * scale);
+    ctx.beginPath();
+    ctx.arc(pinX, pinY, 2.3 * scale, Math.PI * 1.1, Math.PI * 1.8);
+    ctx.stroke();
+  }
   // (P0.5) THE POCKET SQUARE IS ANCHORED. The chest pocket hairline is
   // drawn FIRST (the welt slit plus its metal rim), then the folded
   // square seats ON it at 60% of the pocket's width, tilt clamped to
@@ -2226,124 +2321,51 @@ export function drawStickmanV3(
   // reads at thumbnail size — customize the figure, own the frame.
   const cadence = cadenceWeightShift(t);
   if (variant === 'principal') {
-    // THE CANE — planted at the ground on the far-hand side; the gold
-    // head seats under the far hand whenever the hand hangs near it, and
-    // the shaft leans into the weight on the cadence clock.
+    // (P2.2b) THE CANE HANGS FROM THE FAR WRIST — THE FREE-PLANTED
+    // BRANCH IS GONE. The audit's most visible prop lie: a gold-headed
+    // stick standing beside the man, touching nothing, on eleven scenes.
+    // The cane now draws FROM the far hand's actual seat (the far arm is
+    // never a contact/pointAt target, so the grip seat is always honest),
+    // the shaft runs wrist → ground with the rest tilt, the gold head
+    // seats under the palm's heel, and the far hand renders the GRIP
+    // glyph. The prop obeys gravity by construction at every pose the
+    // film stages — walk included: a carried cane's tip rides the stride.
     const caneSide = -flipS;
-    const plantX = pelvisX + caneSide * 30 * scale;
-    const handleY = pelvisY + 2 * scale;
-    const dxf = farArm.hx - plantX;
-    const dyf = farArm.hy - handleY;
-    const dist = Math.hypot(dxf, dyf);
-    const attachK = clamp01(1 - dist / (46 * scale));
-    // (FIX-R4) THE CANE ONLY EXISTS WHEN A HAND OWNS IT — AT GESTURES.
-    // The head used to lerp between the far hand and a fixed hip seat —
-    // with the far hand up at a point/present target the cane sat at the
-    // hip with NO hand on it: a floating gold ball beside the figure in
-    // most host holds. When the far hand is out of reach at a GESTURE,
-    // the cane does not draw.
-    // (UPGRADE-R8 / FIX-F14) AT REST THE CANE IS UNCONDITIONAL. The
-    // engine's rest state is "no active hand target and not walking" —
-    // by construction the far hand hangs within reach of the plant, so
-    // the gate exists only for gesture poses. Rest poses now ALWAYS
-    // carry the cane (head seated at the hip through the same lerp):
-    // the silhouette mark survives every quiet hold, which is where the
-    // thumbnail frames are taken.
-    const caneAtRest = !walk && !o.pointAt && !o.contact;
-    if (attachK > 0.5 || caneAtRest) {
-    // (S9) NO ORPHAN HEADS. The ambiguous band (0.5 < attachK < 0.85)
-    // lerped the gold head to a seat BETWEEN the hip and the far hand — a
-    // gold ball on a stick standing beside the figure, obviously unheld,
-    // exactly on the beats where both hands work (reckoning, audit). Below
-    // 0.85 the head now seats AT THE HIP, tight to the thigh line, with
-    // the shaft leaning INTO the body and the gold quieted to brass —
-    // a planted cane leaning on its owner, never a floating prop. Props
-    // with no owner are a classic unfinished-frame signal; the silhouette
-    // mark survives every hold (the casting law), owned or quiet.
-    const owned = attachK >= 0.85;
-    const seatX = plantX + caneSide * 6 * scale;
-    const seatY = handleY - 6 * scale;
-    const headX_c = owned
-      ? farArm.hx + (plantX - farArm.hx) * (1 - attachK)
-      : seatX;
-    const headY_c = owned
-      ? farArm.hy + (handleY - farArm.hy) * (1 - attachK) + cadence * 2.2
-      : seatY + cadence * 2.2;
-    const headA = owned ? 1 : 0.72;
+    const gripX = farArm.hx;
+    const gripY = farArm.hy;
     const plantY = groundY0;
-    // the weight passes into the shaft whenever the figure breathes —
-    // the cadence clock the room already runs (U19); the head seats
-    // under the far hand when the hand hangs near it. (S9) the unowned
-    // plant leans INTO the figure — a walking stick at rest, not a
-    // shoulder-high flag pole with nobody holding it.
-    const leanCane = cadence * 0.032 * caneSide + (owned ? 0 : 0.02 * caneSide);
-    // the shaft — the dark walnut stick with its ink shadow
+    const leanCane = cadence * 0.030 * caneSide;
+    const headX_c = gripX + leanCane * 40 * scale;
+    const headY_c = gripY + 5.5 * scale;   // the head under the palm's heel — a hand ON the knob
+    // near-vertical shaft — the hanging grip keeps the stick against the
+    // thigh line, a held cane, never a leaning pole
+    const tipX = gripX + caneSide * 6 * scale + leanCane * 16 * scale;
     ctx.save();
-    ctx.globalAlpha = headA;
-    taperStroke(ctx, headX_c + leanCane * 60 * scale, headY_c, plantX + (owned ? 0 : -caneSide * 8 * scale), plantY, 1.9 * scale, 2.4 * scale, { ink: true, rim: true, rimTone: spec.gild.rim, rimAlpha: 0.4 });
+    taperStroke(ctx, headX_c, headY_c, tipX, plantY, 1.9 * scale, 2.4 * scale, { ink: true, rim: true, rimTone: spec.gild.rim, rimAlpha: 0.4 });
     // the ferrule — the gold foot
-    ctx.strokeStyle = rgba(PALETTE.gold, 0.85 * headA);
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
     ctx.lineWidth = Math.max(1.2, 1.6 * scale);
     ctx.beginPath();
-    ctx.arc(plantX + (owned ? 0 : -caneSide * 8 * scale), plantY - 2.6 * scale, 2.6 * scale, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.arc(tipX, plantY - 2.6 * scale, 2.6 * scale, Math.PI * 0.95, Math.PI * 2.05);
     ctx.stroke();
-    // THE GOLD HEAD — the knob the hand actually owns
-    ctx.fillStyle = owned ? spec.gild.top : hexMix(spec.gild.top, '#3A3020', 0.35);
+    // THE GOLD HEAD — a hand wrapped around it (the knob pokes below the
+    // drawn fist, the palm overlaps its top half)
+    ctx.fillStyle = spec.gild.top;
     ctx.beginPath();
-    ctx.arc(headX_c, headY_c - 2.2 * scale, 3.1 * scale, 0, Math.PI * 2);
+    ctx.arc(headX_c, headY_c, 2.8 * scale, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = rgba(spec.gild.rim, 0.8 * headA);
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.8);
     ctx.lineWidth = Math.max(1, 1.1 * scale);
     ctx.beginPath();
-    ctx.arc(headX_c, headY_c - 2.2 * scale, 3.1 * scale, Math.PI * 1.05, Math.PI * 1.75);
+    ctx.arc(headX_c, headY_c, 2.8 * scale, Math.PI * 0.2, Math.PI * 0.95);
     ctx.stroke();
     // the cane's contact shadow — it stands on the floor too
     ctx.fillStyle = rgba('#01040A', 0.3);
     ctx.beginPath();
-    ctx.ellipse(plantX + 2 * scale, plantY + 1.5, 7 * scale, 2.2 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(tipX + 2 * scale, plantY + 1.5, 7 * scale, 2.2 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
-    bbTouch(plantX - 8 * scale, plantY - 4, 8);
+    bbTouch(tipX - 8 * scale, plantY - 4, 8);
     ctx.restore();
-    } else if (!walk && attachK <= 0.5) {
-      // (UX-2 THE SIGNATURE NEVER LEAVES) the old FIX-R4 gate DELETED the
-      // cane whenever the far hand was out on a gesture — exactly the
-      // beats where the figure is on screen most (every data-point pose).
-      // The signature silhouette vanished from most of the film. Now the
-      // banker SETS THE CANE DOWN at his far side and gestures with both
-      // hands free: a standing planted shaft, gold head at hip height,
-      // its own contact shadow — the mark persists through every hold.
-      // (S9) THE SET-DOWN CANE IS OWNED-LOOKING. The audit's orphan read
-      // came from THIS branch: a bright gold knob at pelvisY + 4*scale on
-      // a vertical stick standing beside a figure whose both hands are
-      // mid-gesture — a prop with no owner. The set-down cane now leans
-      // INTO the thigh line, its head quieted to brass at 0.72 — the
-      // silhouette mark survives, and nothing floats.
-      const plantY2 = groundY0;
-      const headY2 = pelvisY + 4 * scale;
-      ctx.save();
-      ctx.globalAlpha = 0.72;
-      taperStroke(ctx, plantX + 4 * scale + caneSide * 14 * scale, headY2, plantX + -caneSide * 4 * scale, plantY2, 1.9 * scale, 2.4 * scale, { ink: true, rim: true, rimTone: spec.gild.rim, rimAlpha: 0.4 });
-      ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
-      ctx.lineWidth = Math.max(1.2, 1.6 * scale);
-      ctx.beginPath();
-      ctx.arc(plantX + -caneSide * 4 * scale, plantY2 - 2.6 * scale, 2.6 * scale, Math.PI * 0.95, Math.PI * 2.05);
-      ctx.stroke();
-      ctx.fillStyle = hexMix(spec.gild.top, '#3A3020', 0.35);
-      ctx.beginPath();
-      ctx.arc(plantX + 4 * scale + caneSide * 14 * scale, headY2 - 2.2 * scale, 3.1 * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = rgba(spec.gild.rim, 0.8);
-      ctx.lineWidth = Math.max(1, 1.1 * scale);
-      ctx.beginPath();
-      ctx.arc(plantX + 4 * scale + caneSide * 14 * scale, headY2 - 2.2 * scale, 3.1 * scale, Math.PI * 1.05, Math.PI * 1.75);
-      ctx.stroke();
-      ctx.fillStyle = rgba('#01040A', 0.3);
-      ctx.beginPath();
-      ctx.ellipse(plantX + -caneSide * 4 * scale + 2 * scale, plantY2 + 1.5, 7 * scale, 2.2 * scale, 0, 0, Math.PI * 2);
-      ctx.fill();
-      bbTouch(plantX - 8 * scale, plantY2 - 4, 8);
-      ctx.restore();
-    } // (UX-2) end of the planted-cane fallback
   } else if (variant === 'skeptic') {
     // THE LEDGER SATCHEL — strap over the far shoulder, the box at the
     // near hip: the man who audits for a living carries the ledger.
@@ -2891,7 +2913,11 @@ function clearancePoint(
   p: { x: number; y: number; w: number; h: number },
   arm: { hx: number; hy: number }
 ): { x: number; y: number } {
-  const pad = 3 + hash01(p.x * 0.13 + p.y) * 5;
+  // (P2.2a) THE TOUCH GAP — the fingertip lands ~10px OFF the object's
+  // edge (screen-constant): the touch reads, the target's stroke stays
+  // clean. The old 3–8px pad let the drawn mitt kiss or overlap the
+  // very stroke it presented (the 50.2% ring, the tail curve endpoint).
+  const pad = 10 + hash01(p.x * 0.13 + p.y) * 4;
   const cx = clamp(arm.hx, p.x, p.x + p.w);
   const cy = clamp(arm.hy, p.y, p.y + p.h);
   // approach from the arm's side

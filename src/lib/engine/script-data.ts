@@ -36,11 +36,16 @@ const P = (type: string, sceneKey: string, props: Record<string, unknown> = {}) 
 });
 
 export const AUDIT_QUESTIONS: { q: string; kicker: string }[] = [
-  { kicker: 'DECISION RIGHTS', q: 'Can you name the single accountable person for each major decision?' },
-  { kicker: 'THE MONDAY TEST', q: 'If the patriarch\u2019s plane doesn\u2019t land tomorrow \u2014 does a written document say what happens Monday morning?' },
-  { kicker: 'REAL REPS', q: 'When did the next generation last control real money, with real consequences?' },
-  { kicker: 'THE SENTENCE', q: 'Can every owner finish \u201cthis capital exists to\u2026\u201d the same way?' },
-  { kicker: 'THE EXIT', q: 'Is departure written down \u2014 including the right to leave without punishment?' },
+  // (U-P5) THE COPY FITS THE FLOOR. The questions were 60-100 characters
+  // — the card could only render them at 24-30px, under the film's own
+  // type law, and the fit loop silently dropped third lines. The copy is
+  // cut to the one-line law (the report's example line kept): the type
+  // floor holds at 32px and the question still says what it said.
+  { kicker: 'DECISION RIGHTS', q: 'Can you name one accountable owner per decision?' },
+  { kicker: 'THE MONDAY TEST', q: 'Does a written document say what happens Monday?' },
+  { kicker: 'REAL REPS', q: 'When did the heirs last control real money?' },
+  { kicker: 'THE SENTENCE', q: 'Can every owner finish \u201cthis capital exists to\u2026\u201d?' },
+  { kicker: 'THE EXIT', q: 'Is the exit written down \u2014 with the right to leave?' },
 ];
 
 /**
@@ -136,6 +141,7 @@ export const SCRIPT: ChapterSpec[] = [
             { big: '70%', label: 'lose the wealth by the 2nd generation', tone: 'fail' },
             { big: '90%', label: 'by the 3rd', tone: 'fail' },
           ],
+          template: 'A', // (U-P4) ladder: hero + reach
           kicker: 'THE CLAIM',
           source: 'Williams Group \u00b7 Preparing Heirs (2003) \u00b7 ~3,250 families, 20 years',
         }),
@@ -146,6 +152,7 @@ export const SCRIPT: ChapterSpec[] = [
         dropOut: true,
         voStyle: 'reveal',
         scene: P('host', 'c1-host', {
+          ledger: true, // (P2.2d) the act-start gag: the Principal slams the ledger open
           headline: 'Someone checked\nthe footnote.',
           sub: 'Twenty years of quotation. One paper, 2022.',
           kicker: 'ACT I',
@@ -186,6 +193,7 @@ export const SCRIPT: ChapterSpec[] = [
         vo: 'So: retire the seventy. But keep the anatomy \u2014 because this is where it gets interesting.',
         pauseAfter: 400,
         scene: P('host', 'c1-host2', {
+          register: 'statement', // (U-P4) one lectern per act becomes a full-frame statement
           headline: 'Retire the seventy.\nKeep the anatomy.',
           sub: 'The number dies. The failure pattern does not.',
           kicker: 'ACT I',
@@ -228,6 +236,7 @@ export const SCRIPT: ChapterSpec[] = [
             { big: '1/3', label: 'expect a leadership transition within 5 years', tone: 'steel' },
             { big: '17%', label: 'call their family well prepared', tone: 'fail' },
           ],
+          template: 'B', // (U-P4) ladder: split-pair + gap tag (1/3 vs 17%)
           kicker: 'CITI \u00b7 2026 GLOBAL FAMILY OFFICE REPORT',
           source: 'Citi Wealth, 2026 Global Family Office Report (n=351)',
         }),
@@ -252,6 +261,7 @@ export const SCRIPT: ChapterSpec[] = [
         pauseAfter: 450,
         voStyle: 'reveal',
         scene: P('host', 'c2-host', {
+          ledger: true, // (P2.2d) the act-start gag
           headline: 'The rigor stops\nat the balance sheet.',
           sub: 'Institutional discipline. Family-grade improvisation.',
           kicker: 'ACT II',
@@ -277,6 +287,7 @@ export const SCRIPT: ChapterSpec[] = [
         pauseAfter: 400,
         voStyle: 'calm',
         scene: P('host', 'c2-host2', {
+          register: 'statement', // (U-P4) one lectern per act becomes a full-frame statement
           headline: 'One honest caveat.',
           sub: 'Surveys. Self-reported. Correlation, not causation.',
           kicker: 'THE WHOLE BOARD',
@@ -361,6 +372,7 @@ export const SCRIPT: ChapterSpec[] = [
         vo: 'Here\u2019s the point that matters for this channel: the brand survived. Under new owners it became more valuable than ever. What died was the family\u2019s claim on it. Governance failure rarely destroys the asset \u2014 it destroys your ownership of the asset. The market didn\u2019t take Gucci from the Guccis. They handed it over, one lawsuit at a time.',
         pauseAfter: 500,
         scene: P('host', 'c3-host', {
+          ledger: true, // (P2.2d) the act-start gag
           headline: 'Governance failure\ndoesn\u2019t kill the asset.',
           sub: 'It kills your ownership of the asset.',
           kicker: 'CASE FILE \u00b7 GUCCI',
@@ -479,6 +491,7 @@ export const SCRIPT: ChapterSpec[] = [
         pauseAfter: 350,
         voStyle: 'calm',
         scene: P('host', 'c5-host', {
+          ledger: true, // (P2.2d) the act-start gag
           headline: 'Three layers,\nat decision rights.',
           sub: 'Where the bodies are buried.',
           kicker: 'ACT V \u00b7 THE OPERATING SYSTEM',
@@ -521,6 +534,7 @@ export const SCRIPT: ChapterSpec[] = [
             { big: '2\u00d7', label: 'communication rated effective', tone: 'endure' },
             { big: '1.5\u00d7', label: 'effective joint decisions & oversight', tone: 'endure' },
           ],
+          template: 'C', // (U-P4) ladder: magnifier
           kicker: 'UBS \u00d7 AGREUS \u00b7 FEB 2026',
           source: 'self-selected, self-reported \u2014 selection effects apply',
         }),
@@ -530,9 +544,9 @@ export const SCRIPT: ChapterSpec[] = [
         pauseAfter: 400,
         scene: P('orgBodies', 'c5-bodies', {
           bodies: [
-            { title: 'FAMILY ASSEMBLY', sub: 'every adult \u00b7 1-2\u00d7 a year \u00b7 identity & information', tone: 'gold' },
+            { title: 'FAMILY ASSEMBLY', sub: 'every adult \u00b7 twice a year \u00b7 identity', tone: 'gold' }, // (U-P5) the copy fits the floor
             { title: 'FAMILY COUNCIL', sub: 'elected \u00b7 small \u00b7 family policy', tone: 'steel' },
-            { title: 'BOARD / IC', sub: 'the capital \u00b7 one genuinely independent seat', tone: 'endure' },
+            { title: 'BOARD / IC', sub: 'one genuinely independent seat', tone: 'endure' }, // (U-P5)
           ],
           test: 'Who can fire the CIO? Nobody \u2014 or everyone \u2014 is not governance. It\u2019s a mood.',
         }),
@@ -568,6 +582,7 @@ export const SCRIPT: ChapterSpec[] = [
         vo: 'Read those again. Every one of them removes a decision from the dinner table and puts it in the document \u2014 where it can\u2019t be confused with love.',
         pauseAfter: 400,
         scene: P('host', 'c5-host2', {
+          register: 'statement', // (U-P4) one lectern per act becomes a full-frame statement
           headline: 'Removed from the\ndinner table.',
           sub: 'Into the document \u2014 where it can\u2019t be confused with love.',
           kicker: 'THE HIGHEST-LEVERAGE PAGE',
@@ -601,6 +616,7 @@ export const SCRIPT: ChapterSpec[] = [
           cards: [
             { big: '27%', label: 'have any structured next-gen process at all', tone: 'fail' },
           ],
+          template: 'D', // (U-P4) ladder: annotated numeral
           kicker: 'THE LINE EVERYONE VIOLATES',
           source: 'UBS Global Family Office Report 2026',
         }),
@@ -612,6 +628,7 @@ export const SCRIPT: ChapterSpec[] = [
           cards: [
             { big: '68%', label: 'of next-gen members want a different career path', tone: 'gold' },
           ],
+          template: 'A', // (U-P4) ladder cycles back to the hero
           kicker: 'LOMBARD ODIER \u00d7 HEC PARIS \u00b7 2026',
           source: 'n=85, France \u2014 a signal, not a census',
         }),
@@ -663,6 +680,7 @@ export const SCRIPT: ChapterSpec[] = [
         pauseAfter: 500,
         voStyle: 'neutral',
         scene: P('host', 'c7-host', {
+          ledger: true, // (P2.2d) the act-start gag
           headline: 'Three honest\nobjections.',
           sub: 'This channel doesn\u2019t sell governance. It audits it.',
           kicker: 'ACT VII',
@@ -676,6 +694,7 @@ export const SCRIPT: ChapterSpec[] = [
           cards: [
             { big: '28%', label: 'rate their oversight of decision-makers effective', tone: 'fail' },
           ],
+          template: 'C', // (U-P4) ladder: the magnifier, 17min from its sibling
           kicker: 'OBJECTION ONE \u00b7 GOVERNANCE THEATER',
           source: 'UBS \u00d7 Agreus, Feb 2026 \u2014 the data cuts both ways',
         }),

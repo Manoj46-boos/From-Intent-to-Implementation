@@ -315,8 +315,14 @@ export function quoteCardScene(g: SceneCtx): void {
         landAt = t - w.walkMs;
       }
     }
+    // (FRAME-AUDIT S15) THE TWO QUOTES DON'T SHARE A POSE. The odysseus
+    // and museum quote cards both staged the same presentL reach — the
+    // quill pose twice in one film, 'I have seen this frame'. The pose
+    // keys to the beat: one presents from the column, the other leans in
+    // over the line (the reader's pose, the far hand on the cane head).
+    const quoteVariant = String(g.beat.scene.sceneKey ?? '').includes('museum') ? 'leanIn' : 'presentL';
     const pose = poseAt(t + 200, {
-      gesture: walkPhase !== undefined ? 'walkPose' : 'presentL',
+      gesture: walkPhase !== undefined ? 'walkPose' : quoteVariant,
       speaking: g.speaking,
       sentenceId: g.sentenceId,
       prevSentenceId: g.prevSentenceId,
@@ -432,11 +438,20 @@ export function stampCardScene(g: SceneCtx): void {
       ctx.globalAlpha = ghostA;
       ctx.translate(plateCx, H * 0.46);
       ctx.rotate(-0.045 + (hash01(7) - 0.5) * 0.02);
-      const gSize = fitText(ctx, text, W * 0.62, FONT_UI, 86, 800);
+      // (RET-FIX-B) THE STAMP FITS THE DOCUMENT. The old bound (W·0.62 =
+      // 1190px of plain text + 8px/char of drawSpaced) made the stamp
+      // ~1540px wide on an 883px plate — red bleeding 500px past the
+      // paper on both sides (pixel-audited x90–1632 vs plate x404–1287).
+      // The bound now subtracts the spacing allowance and the rule
+      // margins, so the stamp box lands INSIDE the plate at every length.
+      const gSize = fitText(ctx, text, plateW6 - 150 - 8 * text.length, FONT_UI, 86, 800);
       setFont(ctx, FONT_UI, Math.max(gSize, TYPE_FLOOR + 6), 800);
       const gtw = ctx.measureText(text).width + 8 * (text.length - 1); // (TEXT-03) the spaced width measured, not the raw one
+      // (RET-FIX-B) the ghost obeys the same containment law
+      const gContain = Math.min(1, (plateW6 - 44) / (gtw + 88));
+      ctx.scale(gContain, gContain);
       ctx.strokeStyle = rgba(PALETTE.fail, 0.9);
-      ctx.lineWidth = 8;
+      ctx.lineWidth = 8 / gContain;
       roundRect(ctx, -gtw / 2 - 44, -66, gtw + 88, 132, 14);
       ctx.stroke();
       ctx.lineWidth = 3;
@@ -464,14 +479,22 @@ export function stampCardScene(g: SceneCtx): void {
     ctx.rotate(-0.045 + (hash01(7) - 0.5) * 0.02);
     const punch = 1 + sh * 0.015;
     ctx.scale(punch, punch);
-    const size = fitText(ctx, text, W * 0.62, FONT_UI, 86, 800);
+    // (RET-FIX-B) same plate-bound law as the ghost: fit minus the
+    // spacing allowance so the drawn box stays on the paper. The 46px
+    // floor clamp can still push a long stamp past the paper, so the
+    // whole stamp box takes a final CONTAINMENT SCALE: the stamp never
+    // leaves the plate, at any verdict length.
+    const size = fitText(ctx, text, plateW6 - 150 - 8 * text.length, FONT_UI, 86, 800);
     setFont(ctx, FONT_UI, Math.max(size, TYPE_FLOOR + 6), 800);
     const tw = ctx.measureText(text).width + 8 * (text.length - 1); // (TEXT-03) the spaced width
+    const stampW = tw + 88;
+    const contain = Math.min(1, (plateW6 - 44) / stampW);
+    ctx.scale(contain, contain);
     ctx.strokeStyle = rgba(PALETTE.fail, 0.95 * pop);
-    ctx.lineWidth = 8;
-    roundRect(ctx, -tw / 2 - 44, -66, tw + 88, 132, 14);
+    ctx.lineWidth = 8 / contain;
+    roundRect(ctx, -tw / 2 - 44, -66, stampW, 132, 14);
     ctx.stroke();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3 / contain;
     roundRect(ctx, -tw / 2 - 30, -52, tw + 60, 104, 10);
     ctx.stroke();
     ctx.fillStyle = rgba(PALETTE.fail, 0.96 * pop);
@@ -501,7 +524,9 @@ export function stampCardScene(g: SceneCtx): void {
     // draws — the old fixed-86px measure mismatched the drawn frame),
     // clamped inside the frame, so the fingertip lands ON the double rule
     // like every honest touch in the film.
-    const stSize = Math.max(fitText(ctx, text, W * 0.62, FONT_UI, 86, 800), TYPE_FLOOR + 6);
+    // (RET-FIX-B) the witness standoff measures the SAME fitted size the
+    // stamp draws (now the plate bound), not the old frame-wide bound.
+    const stSize = Math.max(fitText(ctx, text, plateW6 - 150 - 8 * text.length, FONT_UI, 86, 800), TYPE_FLOOR + 6);
     setFont(ctx, FONT_UI, stSize, 800);
     const stampW = ctx.measureText(text).width + 8 * (text.length - 1); // (TEXT-03) the spaced width
     const plateRight = plateX6 + plateW6;
@@ -600,7 +625,13 @@ export function auditCardScene(g: SceneCtx): void {
   // old chip landed exactly on question five's first text line — two
   // layers of type interleaved on the film's most screenshot-able frame.
   const cardW = W * 0.56;
-  const cardH = H * 0.62;
+  // (RET-FIX-A) THE VERDICT DENSITY LAW: the five-row artifact needs real
+  // row headroom. 0.62H gave ~88px per row; kicker (bottom ry+14) and
+  // question line 1 (top ry+16) sat 2px apart and line 2 kissed the next
+  // row's kicker — at delivery bitrate the film's most-saved frame
+  // renders as interleaved garble. The card grows to 0.66H (top at
+  // 0.06H, bottom 0.66H — inside the caption band) for ~97px rows.
+  const cardH = H * 0.66;
   const cx = W * 0.44;
   const cy = H * 0.39;
   const px = cx - cardW / 2;
@@ -772,19 +803,41 @@ export function auditCardScene(g: SceneCtx): void {
       setFont(ctx, FONT_UI, qSize, 600);
       wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
     }
-    const qLead = Math.max(22, Math.min(30, rowH * 0.30));
+    // (RET-FIX-A) the lead caps at 26 and the block starts at ry+46:
+    // kicker bottom (ry+14) to question top (ry+46 - 0.78·qSize ≈ ry+23)
+    // clears ≥9px, and line 2's descenders clear the next row's kicker
+    // top by ≥8px at both the walk (rowH≈97) and verdict (rowH≈84)
+    // densities. The clearance loop now targets rowH−16.
+    const qLead = Math.max(20, Math.min(26, rowH * 0.28));
     // (UPG-F11 / R10c) THE HEIGHT FLOOR STEPS UP 20 -> 24. The 20px tail
     // class was the least legible surface on the film's save artifact; at
     // 24px the longest questions still fit their ~89.5px rows.
-    while (wrap.length > 1 && 38 + (wrap.length - 1) * qLead + qSize * 0.42 > rowH - 8 && qSize > 24) {
+    while (wrap.length > 1 && 46 + (wrap.length - 1) * qLead + qSize * 0.42 > rowH - 16 && qSize > 24) {
       qSize -= 2;
       setFont(ctx, FONT_UI, qSize, 600);
       wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
     }
     ctx.fillStyle = PALETTE.ink;
-    const qStart = ry + 38;
+    const qStart = ry + 46;
+    // (BUG-B3) THE THIRD LINE IS NO LONGER SILENT. The old law dropped
+    // any third wrapped line without a trace — a question could lose its
+    // tail on the film's most-screenshot artifact. The copy cut (U-P5)
+    // keeps questions to one line, the fit loop keeps two, and a third
+    // line now DRAWS whenever the row's own geometry clears it — the
+    // silent loss is gone.
+    if (wrap.length > 3) {
+      wrap = wrap.slice(0, 3);
+      wrap[2] = wrap[2].replace(/\u2026?$/, '') + '\u2026';
+    }
     wrap.forEach((ln, j) => {
-      if (j > 1) return;                        // the 2-line budget (the fit above makes this safe)
+      if (j > 1) {
+        const thirdTop = qStart + j * qLead;
+        if (thirdTop + qSize * 0.45 > ry + rowH - 6) return; // the fit law owns the row
+        if (qSize < 32) setFont(ctx, FONT_UI, qSize, 600, 'audit-question', { raw: true });
+        ctx.fillText(ln, px + 92, thirdTop);
+        if (qSize < 32) setFont(ctx, FONT_UI, 32, 600);
+        return;
+      }
       if (qSize < 32) setFont(ctx, FONT_UI, qSize, 600, 'audit-question', { raw: true });
       ctx.fillText(ln, px + 92, qStart + j * qLead);
       if (qSize < 32) setFont(ctx, FONT_UI, 32, 600);

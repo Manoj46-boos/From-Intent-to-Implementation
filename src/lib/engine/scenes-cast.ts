@@ -93,8 +93,9 @@ function reachRoute(
   facesLeft: boolean,
   target: { x: number; y: number; w: number; h: number },
   W: number
-): { x: number; walkPhase?: number; engaged: boolean; standX: number; dur: number } {
+): { x: number; walkPhase?: number; engaged: boolean; standX: number; dur: number; collapsed?: boolean } {
   const reachPx = (RIG.upperArm + RIG.lowerArm) * 1.15 * rig;
+  let collapsed = false;
   // the shoulder the near arm swings from
   const shX = cx + (facesLeft ? -RIG.shoulderX : RIG.shoulderX) * rig;
   const shY = groundY - (90 + RIG.spineLen) * rig;
@@ -117,15 +118,22 @@ function reachRoute(
   // registered content rect put the presenter's coat ON the document
   // (the constitution parchment shipped a presenter covering clauses for
   // a 45s hold). The stand point now searches outward for the nearest
-  // seat whose torso envelope clears every live content rect; if no
-  // seat exists, the route collapses to the staged column (the rig's
-  // own reach clamp does the honest stretch from there).
+  // seat whose envelope clears every live content rect; if no seat
+  // exists, the route collapses to the staged column (the rig's own
+  // reach clamp does the honest stretch from there).
+  // (P1.2 THE HONEST ENVELOPE) the old test measured the TORSO only
+  // (0.72 × halfEst) — a stance that cleared the torso could still put
+  // the coat hem, the grounded feet and the planted cane ON the plate
+  // (the measured contrast/constitution overlaps all passed through this
+  // hole). The envelope is the report's full standing box: coat hem +
+  // arm at rest on both edges, the cane claiming its own lane.
+  const bodyHalf = (RIG.shoulderX + 8) * rig + 26;      // coat hem + arm at rest
+  const caneHalf = 30 * rig;                            // the Principal's cane claims its lane
   const clearOfContent = (x: number): boolean => {
     const camS = 1;
     for (const c of liveContentRects()) {
-      const gx0 = (c.x - 8) / camS;
-      const gx1 = (c.x + c.w + 8) / camS;
-      if (x + halfEst * 0.72 > gx0 && x - halfEst * 0.72 < gx1) return false;
+      const gx0 = (c.x - 8) / camS, gx1 = (c.x + c.w + 8) / camS;
+      if (x + bodyHalf + caneHalf > gx0 && x - bodyHalf - caneHalf < gx1) return false;
     }
     return true;
   };
@@ -137,18 +145,25 @@ function reachRoute(
       );
       if (cands.length) { found = cands[0]; break; }
     }
-    standX = found ?? cx;
+    if (found === null) {
+      // (P1.2) no seat clears the content anywhere — the route collapses
+      // to the staged column AND flags the collapse so deskPresenter can
+      // drop the pointAt to an honest air-reach beside the plate.
+      collapsed = true;
+      found = cx;
+    }
+    standX = found;
   }
   // (B24) THE BOARDROOM PACE — the route allots time at the walk law's
   // cadence (~0.29px/ms: one 320px stride per 1.1s), not the old
   // 0.62px/ms march; the floor keeps short hops readable
   const dur = clamp(Math.abs(standX - cx) / 0.29, 600, 2400);
   if (t >= dur) {
-    return { x: standX, engaged: true, standX, dur };
+    return { x: standX, engaged: true, standX, dur, collapsed };
   }
   // the walk — the stride phase follows the eased displacement (walkIn)
   const w = walkIn(cx, standX, t, dur);
-  return { x: w.x, walkPhase: w.phase, engaged: false, standX, dur };
+  return { x: w.x, walkPhase: w.phase, engaged: false, standX, dur, collapsed };
 }
 
 /**
@@ -192,7 +207,19 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
     }
     cx = route.x;
     walkPhase = route.walkPhase;
-    if (!route.engaged) pointAt = undefined;
+    if (!route.engaged || !pointAt) {
+      pointAt = undefined;
+    } else if (route.x === cx0 && route.collapsed) {
+      // (P1.2 THE HONEST AIR-REACH) when the route had to COLLAPSE (no
+      // stance clears the content anywhere), the pointAt drops to an air
+      // target BESIDE the plate: the rect shrinks to a 56px column just
+      // outside the plate's near edge, so the hand presents the document
+      // from its margin air and never rides over the data. The body stays
+      // in its column; the gesture stays honest.
+      const near = facesLeft ? pointAt.x + pointAt.w : pointAt.x;
+      const ax = facesLeft ? near + 24 : near - 24 - 56;
+      pointAt = { x: ax, y: pointAt.y + pointAt.h * 0.18, w: 56, h: pointAt.h * 0.5, hand: pointAt.hand ?? 'point' };
+    }
   }
 
   // the presenter's stage light — rides the (possibly walked) stance

@@ -74,6 +74,13 @@ const { SCRIPT, FILM_TITLE } = require(path.join(BUILD, 'script-data.js'));
 const { splitSentences } = require(path.join(BUILD, 'easing.js'));
 const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
 const { drawFrame } = require(path.join(BUILD, 'director.js'));
+// (U-P1.3 / U-P6) THE GUARD IS THE RENDER'S CO-SIGNER. The collision
+// guard used to run only behind an opt-in flag — the production render
+// shipped figure-over-data frames unguarded. It now runs on EVERY frame
+// of every production render, and a violation FAILS the run (non-zero
+// exit) BEFORE --finalize / --hf-upload: a regression can never reach
+// Hugging Face silently again.
+const collision = require(path.join(BUILD, 'collision.js'));
 // (UPGRADE-R7 / FIX-F04) THE 10-MINUTE CUT IS THE DEBUT. The default
 // render is the FIRST_UPLOAD_CUT (~10 min: cold open → broken statistic
 // → 2026 data → one case file → the audit) — the shape a zero-subscriber
@@ -225,6 +232,14 @@ const ff = spawn('ffmpeg', [
 
 const OPTS = { captions: 'karaoke', channelName: 'The Estate Ledger', nextVideoTitle: 'The Trust Nobody Audits · Episode 6', watermark: true, progressBar: true };
 const frameBytes = W * H * 4; // node-canvas toBuffer('raw') is premultiplied BGRA
+// (U-P6) THE EVIDENCE SHEET EXPORT — the QA harness this audit used rides
+// in the production render: every 4s a frame is written to --evidence-dir
+// (default .estate-evidence/), so every future run ships with its own
+// visual proof.
+const evidenceDir = arg('evidence-dir');
+const evidenceEvery = Number(arg('evidence-every', 4000));
+if (evidenceDir !== undefined) fs.mkdirSync(evidenceDir, { recursive: true });
+const guardFails = [];
 let last = Date.now();
 for (let i = 0; i < total; i++) {
   const tMs = fromMs + (i / FPS) * 1000;
@@ -232,7 +247,15 @@ for (let i = 0; i < total; i++) {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
+  collision.resetGuard('frame');
+  collision.resetContrastPairs();
+  collision.collisionGuard.enabled = true; // (U-P1.3) every frame, not --guard only
   drawFrame(ctx, tl, tMs, OPTS);
+  const viols = collision.collectViolations();
+  if (viols.length) guardFails.push({ t: Math.round(tMs), v: viols });
+  if (evidenceDir !== undefined && i % Math.max(1, Math.round((evidenceEvery / 1000) * FPS)) === 0) {
+    fs.writeFileSync(path.join(evidenceDir, `ev-${String(Math.round(tMs)).padStart(7, '0')}ms.png`), canvas.toBuffer('image/png'));
+  }
   const buf = canvas.toBuffer('raw');
   if (buf.length !== frameBytes) { // node-canvas resize guard
     const scaled = createCanvas(W, H); scaled.getContext('2d').drawImage(canvas, 0, 0, W, H);
@@ -243,6 +266,18 @@ for (let i = 0; i < total; i++) {
 ff.stdin.end();
 await new Promise((res) => ff.on('close', res));
 console.log('saved', OUT, fs.statSync(OUT).size, 'bytes');
+// (U-P1.3) THE VERDICT — the render refuses to pass with guard failures:
+// the upload step (and any CI caller) sees a non-zero exit before
+// --finalize / --hf-upload can run.
+if (guardFails.length) {
+  console.error(`GUARD FAILURES: ${guardFails.length}`);
+  for (const f of guardFails.slice(0, 20)) {
+    console.error(` @${f.t}ms ${f.v.map((x) => x.kind + ':' + x.id).join(', ')}`);
+  }
+  process.exitCode = 1;
+} else {
+  console.log('GUARD: clean — 0 figure-over-content frames in this render');
+}
 
 /** (U1 FIX) pipe backpressure — the old loop wrote every frame into the
  *  ffmpeg stdin without waiting for drain, so a long run buffered the

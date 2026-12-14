@@ -12,31 +12,42 @@
  * commentPrompt / endScreen — the engagement plates.
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, hashStr, lerp, drift, wrapWords } from './easing';
+import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, easeOutBack, hashStr, lerp, drift, wrapWords } from './easing';
 import {
-  PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip,
+  PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip, cornerTicks,
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
   deskEdgeY, plateFootprint, CAPTION_ZONE_TOP, PANEL_INK, drawSpaced } from './theme';
-import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse, microShake } from './effects';
+import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse, microShake, cadenceWeightShift } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerFigureArea, scaleForFigureArea } from './composition';
-import { registerText } from './collision';
+import { registerText, declareWorkZone } from './collision';
 import { speakerIsSecond, activeRow } from './narration';
+import { AUDIT_QUESTIONS } from './script-data'; // (U-P7) the end screen carries the save artifact
 import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
 import { accentPulse } from './stickman';
 import { sentenceTake } from './stickman';
 import { drawStickmanV3, figureHeadRegistry } from './stickman-v3';
+import { deskPresenter, statementSeal } from './scenes-cast'; // (U-P4) the statement register's staging — function-level refs, cycle-safe
 
 // the blocking set — three stage blocks the host walks between. (A8)
 // The blocks sit close enough to the headline column that the host's
 // near hand REACHES the copy — the far block's shoulder sits ~300px from
 // the hero rect, inside the reach+lean envelope, so "engage the
 // headline" lands ON the type instead of hovering short of it.
-const BLOCKS = [0.285, 0.345, 0.405];
+// (P3.4 BLOCKS THAT ACTUALLY MOVE THE HOST) the audit: a 6% spread
+// nobody sees — the hash-block system almost never fired a visible walk,
+// so eleven host beats played as one static lectern. The spread triples:
+// 0.22W (the aisle seat), 0.40W (the working seat), 0.44W (the deep
+// seat). The deep block stops short of the report's 0.58W on purpose:
+// at 0.52W+ the face's right half runs behind the headline's first
+// glyphs, breaking the film's own staging law (the body never covers
+// the data). 0.44W keeps a 0.22W walk spread (≈2.3 strides at the
+// boardroom cap) with 30px of clear air to the type column.
+const BLOCKS = [0.22, 0.40, 0.44];
 /** the block-to-block move: walk (or tween) the gap in this window (B3)
- *  (U5 MOTION PASS) 800ms — the largest block gap (0.12W) walks at the
- *  boardroom cap 0.29 px/ms in 794ms, so the stride never sprints */
-const BLOCK_MOVE_MS = 800;
+ *  (P3.4) 1200ms — the new block spread (0.18W ≈ 345px) walks at the
+ *  boardroom cap 0.29 px/ms in ~1190ms: the stride never sprints */
+const BLOCK_MOVE_MS = 1200;
 
 
 // (FRAME-AUDIT FLAW-09) THE DAMPED HEAD ANCHOR. The speech-tail arcs
@@ -159,6 +170,17 @@ export function hostScene(g: SceneCtx): void {
   const sub = (s.sub as string) ?? '';
   const kicker = (s.kicker as string) ?? 'THE ESTATE LEDGER';
   const gesture = (s.gesture as string) ?? 'counsel';
+  // (P2.2d) THE ACT-START GAG — the Principal's ledger. One scripted
+  // 2-second bit per chapter (the ledger book he slams open at act
+  // starts), keyed by the beat's 'ledger' prop: the recurring bit the
+  // premium stick-man channels own.
+  const ledgerGag = !!(s as any).ledger;
+  // (U-P4) THE FULL-FRAME STATEMENT REGISTER — the beat's 'register'
+  // prop steps one host beat per act out of the lectern: the headline
+  // renders as a full-frame statement line on the statement grammar
+  // (the seal metaphor + the palm dim), the figure presents from his
+  // column. Same VO, four-times the visual variety.
+  const statement = (s as any).register === 'statement';
 
   // the room
   paintBg(ctx, W, H, t, g.chapterTone);
@@ -180,8 +202,6 @@ export function hostScene(g: SceneCtx): void {
   const HOST_PLATE_FAMILIES = ['estate', 'ledger', 'case', 'heirs', 'system', 'court', 'heirs', 'court', 'heirs'];
   const hostFamily = HOST_PLATE_FAMILIES[Math.min(g.chapterIdx, HOST_PLATE_FAMILIES.length - 1)] ?? 'estate';
   scenePlate(ctx, W, H, g.chapterTone, 1, hostFamily as any, { seed: String(`${g.chapterIdx}-${g.beat.scene.sceneKey ?? 'host'}`) });
-  // the host's stage light
-  subjectHalo(ctx, W * 0.30, H * 0.42, W * 0.20, 1);
   // the faint editorial column rules
   ctx.save();
   ctx.strokeStyle = rgba(PALETTE.ivory, 0.05);
@@ -194,6 +214,51 @@ export function hostScene(g: SceneCtx): void {
   });
   ctx.restore();
 
+  if (statement) {
+    // ── (U-P4) THE STATEMENT COMPOSITION ──
+    // The room is painted; the headline becomes a full-frame statement
+    // line (the purposeSentence layout law), the seal hangs beside the
+    // figure, the palm dims it — the reckoning-style statement the
+    // report prescribes, from the beat's own copy.
+    subjectHalo(ctx, W * 0.85, H * 0.44, W * 0.16, 1.1);
+    const sealSt = statementSeal(g, W * 0.735, H * 0.265, 72);
+    const flat = headline.replace(/\n/g, ' ');
+    const stLines = flat.split(' — ');
+    let stSize = 84;
+    for (const ln of stLines) stSize = Math.min(stSize, fitText(ctx, ln, W * 0.56, FONT_DISPLAY, 84, 600));
+    stSize = Math.max(stSize, TYPE_FLOOR + 14);
+    const stIn = 0.55 + 0.45 * clamp01((t - 150) / 700);
+    ctx.save();
+    ctx.globalAlpha = stIn;
+    ctx.translate(0, (1 - easeOutExpo(clamp01((t - 150) / 700))) * 22);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    setFont(ctx, FONT_DISPLAY, stSize, 600);
+    stLines.forEach((ln, i) => {
+      const pop2 = clamp01((t - 220 - i * 160) / 620);
+      ctx.save();
+      ctx.globalAlpha = stIn * pop2;
+      ctx.fillStyle = i === stLines.length - 1 ? PALETTE.goldDisplay : PALETTE.ivory;
+      ctx.fillText(ln, W * 0.115, H * 0.44 + i * stSize * 1.18);
+      ctx.restore();
+    });
+    if (sub) {
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 600);
+      ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
+      ctx.fillText(sub, W * 0.115, H * 0.44 + stLines.length * stSize * 1.18 + 34);
+    }
+    ctx.restore();
+    registerText('statement-block', W * 0.115 - 20, H * 0.44 - stSize * 0.85, W * 0.58, stLines.length * stSize * 1.18 + 90);
+    deskPresenter(g, {
+      side: 'right',
+      x: W * 0.85, groundY: stageGroundY(H), rig: 2.7,
+      gesture: 'counsel',
+      pointAt: t > 1150 ? { ...sealSt, hand: 'palm' as const } : undefined,
+    });
+    goldMotes(ctx, W, H, t, 1.1);
+    return; // the statement register owns the beat
+  }
+
   // ── the host — blocking between the sentence blocks (B3) ──
   // The old cut teleported: a new sentence hashed to a new block and
   // hx snapped 80-250px in one frame, mid-scene, on screen. Now the
@@ -201,12 +266,15 @@ export function hostScene(g: SceneCtx): void {
   // the rig, B2) or tweens a short step with easeInOutCubic, and lands
   // with the body's squash (B5).
   const entry = (s.entrance as string) ?? undefined;
-  const blockIdx = g.sentenceId
-    ? Math.floor(hashStr(g.sentenceId) * BLOCKS.length) % BLOCKS.length
-    : 1;
-  const prevIdx = g.prevSentenceId
-    ? Math.floor(hashStr(g.prevSentenceId) * BLOCKS.length) % BLOCKS.length
-    : blockIdx;
+  // (P3.4 THE BLOCKS ACTUALLY FIRE) the hash keyed two consecutive
+  // sentences to the same block more often than not — the audit's strips
+  // measured zero real walks across eleven host beats. The block now
+  // cycles with the SENTENCE ordinal (0→1→2→0): every host beat walks
+  // once or twice for real, at the boardroom cap, and lands with the
+  // body's squash. Deterministic in the sentence clock — scrub-safe.
+  const sentOrdinal = Math.max(0, (g.sentenceOnsets ?? []).filter((o) => o <= g.t).length - 1); // (keying) g.t is BEAT-local — sentenceT resets per sentence and would freeze the cycle
+  const blockIdx = BLOCKS.length ? sentOrdinal % BLOCKS.length : 1;
+  const prevIdx = Math.max(0, sentOrdinal - 1) % BLOCKS.length;
   const targetX = W * BLOCKS[blockIdx];
   const prevX = W * BLOCKS[prevIdx];
   let hx = targetX;
@@ -241,6 +309,10 @@ export function hostScene(g: SceneCtx): void {
       landAt = sT - BLOCK_MOVE_MS;
     }
   }
+  // the host's stage light — rides the WALKED seat (the old lamp pool
+  // sat at a fixed 0.30W; once the blocks spread, the host walked out of
+  // his own key light — the dim-first-seconds read the audit flagged)
+  subjectHalo(ctx, hx, H * 0.42, W * 0.20, 1.2); // (S03) the walked seat's lamp holds the figure one read above the room
   const pose = poseAt(t + 200, {
     gesture: walkPhase !== undefined ? 'walkPose' : gesture,
     speaking: g.speaking,
@@ -250,6 +322,17 @@ export function hostScene(g: SceneCtx): void {
     wordTimes: g.gWordTimes,
     pointBias: 'right',
   });
+  // (P3.4) THE CADENCE WEIGHT-SHIFT — the host's weight moves on the
+  // room's own clock (effects.cadenceWeightShift, −1..1): the near
+  // shoulder sinks 2.5px, the pelvis counter-tilts 3°. With the cane
+  // grip (P2.2b) the weight visibly passes onto the stick; the free
+  // hand's cuff rides the shift. Body lives, register stops being
+  // wallpaper.
+  {
+    const wShift = cadenceWeightShift(t);
+    pose.shoulderDrop += 2.5 * wShift;
+    pose.pelvisTilt += 3 * wShift;
+  }
   // (A6 FIX) THE FACE-REACTION SYSTEM IS ON. The old line multiplied the
   // whole envelope by 0 — the headline promise "the face enlarges on
   // reactions" never rendered. The face now leans in on CONTENT beats:
@@ -279,6 +362,41 @@ export function hostScene(g: SceneCtx): void {
     ? edgeTarget({ x: W * 0.475, y: H * 0.24, w: W * 0.44, h: H * 0.42 }, hx)
     : undefined;
   drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking, walkPhase, landAt, pointAt });
+
+  // (P2.2d) THE LEDGER GAG — the book slams open ON the desk edge in
+  // front of the host as the act starts: the pages settle, the ink rules
+  // show, the bit ends before the argument begins (one 2-second beat,
+  // then the room works).
+  if (ledgerGag) {
+    const gagP = clamp01(t / 380);
+    const gagOut = 1 - clamp01((t - 2000) / 420);
+    if (gagOut > 0.01) {
+      const shake = microShake(t, 430, 5);
+      ctx.save();
+      ctx.globalAlpha = 0.95 * gagOut;
+      ctx.translate(hx + 138 + shake.dx, deskEdgeY(H) + 10 + shake.dy);
+      const bw2 = Math.max(6, 106 * easeOutBack(gagP));
+      const bh2 = 62;
+      ctx.fillStyle = '#191309';
+      roundRect(ctx, -bw2 - 7, -bh2 / 2 - 6, bw2 * 2 + 14, bh2 + 12, 9);
+      ctx.fill();
+      ctx.fillStyle = rgba(PALETTE.ivory, 0.96);
+      roundRect(ctx, -bw2, -bh2 / 2, bw2 - 3, bh2, 5);
+      ctx.fill();
+      roundRect(ctx, 3, -bh2 / 2, bw2 - 3, bh2, 5);
+      ctx.fill();
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.75);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(0, -bh2 / 2 + 4); ctx.lineTo(0, bh2 / 2 - 4); ctx.stroke();
+      ctx.strokeStyle = rgba(PALETTE.ink, 0.4);
+      ctx.lineWidth = 1.4;
+      for (let ry2 = -bh2 / 2 + 15; ry2 < bh2 / 2 - 11; ry2 += 12) {
+        ctx.beginPath(); ctx.moveTo(-bw2 + 13, ry2); ctx.lineTo(-14, ry2);
+        ctx.moveTo(14, ry2); ctx.lineTo(bw2 - 13, ry2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
 
   // ── the type block — the right two-thirds ──
   const tx = W * 0.475;
@@ -380,6 +498,12 @@ export function duoCounselScene(g: SceneCtx): void {
     gesture: mode === 'defer' && t >= 3400 ? 'weigh' : 'counsel',
     speaking: talking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes,
   });
+  // (P3.3c) THE LISTENER LIVES — keyed to the SENTENCE clock. The
+  // speaker breathes/leans (the talk system); the LISTENER reacts: a
+  // 6° head tilt on accent words, a brow raise, and the cadence
+  // weight-shift riding the pose. The duo's long holds stop being two
+  // cutouts flanking a speech card.
+  const duoCadence = cadenceWeightShift(t);
   let poseB: Pose = POSES.neutral;
   let bWalk: { x: number; phase?: number } | null = null;
   // (A2) the second figure steps CLOSE to the table plane: at 0.62W the
@@ -413,12 +537,20 @@ export function duoCounselScene(g: SceneCtx): void {
     // two hands meeting in mid-air between the figures. The jab rect
     // seats at 0.43W: a jab INTO the gap between them, never a touch.
     secondPoint = { x: W * 0.43, y: H * 0.30, w: W * 0.055, h: H * 0.42, hand: 'point' };
-  } else if (mode === 'speed') {
-    poseB = POSES.weigh;
-    secondVariant = 'skeptic';
-  } else if (mode === 'definition') {
-    poseB = POSES.shrug;
-    secondVariant = 'heir';
+  } else if (mode === 'speed' || mode === 'definition') {
+    // (FRAME-AUDIT S29) THE SPEAKER LIVES ON THE SENTENCE CLOCK. The
+    // speed/definition duo froze the second figure in one pose for the
+    // whole 36s hold. When the second figure owns the line, his gesture
+    // cycles with the sentences (weigh → present → counsel → lean-in):
+    // the speaker visibly argues, the listener (the host) reacts.
+    const duoCycle = ['weigh', 'presentL', 'counsel', 'leanIn'];
+    const siD = Math.max(0, (g.sentenceOnsets ?? []).filter((o) => o <= g.t).length - 1);
+    secondVariant = mode === 'speed' ? 'skeptic' : 'heir';
+    if (speakerIsSecond(g, mode)) {
+      poseB = poseAt(t + 1000, { gesture: duoCycle[siD % duoCycle.length], speaking: talking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
+    } else {
+      poseB = mode === 'speed' ? POSES.weigh : POSES.shrug;
+    }
   } else if (mode === 'leave') {
     // (UX-22 / F25 THE EXIT LANDS THE POINT, v2 — panel round 3) the
     // walk-out still crossed the right frame edge mid-stride — the
@@ -499,6 +631,34 @@ export function duoCounselScene(g: SceneCtx): void {
   // viewer always knows WHO is talking — the duo's most human beats stop
   // being two cut-outs flanking a PowerPoint box.
   const speaker2 = speakerIsSecond(g, mode);
+  // (P3.3c) THE STAGED HANDSHAKE — mode 'roles': shake (1.2s) → release
+  // → the speaker steps half-pace forward on his first sentence. The
+  // film's longest scene (48.4s) no longer opens on a frozen clasp;
+  // three visible events land inside the first 4 seconds.
+  let shakeContact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
+  let rolesStep = 0;
+  if (mode === 'roles') {
+    const SH0 = 500, SH1 = 1700;
+    const shakeY = groundY - H * 0.315;
+    if (t >= SH0 && t < SH1) {
+      const bob = Math.sin((t - SH0) / 120) * 4;
+      shakeContact = { x: W * 0.452, y: shakeY + bob, hand: 'grip' };
+    }
+    const ons0 = g.sentenceOnsets ?? [];
+    const onset0 = ons0.length ? ons0[0] : 700;
+    rolesStep = 60 * easeOutCubic(clamp01((t - onset0) / 600));
+  }
+  // the LISTENER reacts (host listens when the second owns the line)
+  if (speaker2 && !bWalk) {
+    const reactK = accentPulse(g.t, g.gWordTimes);
+    if (reactK > 0) {
+      poseHost.headTilt += 6 * reactK;
+      poseHost.browRaise = Math.max(poseHost.browRaise, 0.2 * reactK);
+      poseHost.shoulderDrop += 2.5 * reactK;
+    }
+    poseHost.shoulderDrop += 2.5 * duoCadence;
+    poseHost.pelvisTilt += 3 * duoCadence;
+  }
   // (P0.6) the duo rigs sit a step under the solo host rig: the speaker
   // step-forward and the desk staging must clear the top-band caption
   // plate (the plate's foot sits at 0.18H — the speaker's hair crest
@@ -514,7 +674,7 @@ export function duoCounselScene(g: SceneCtx): void {
 
   // the host — near, key-lit
   subjectHalo(ctx, W * 0.30, H * 0.44, W * 0.2, speaker2 ? 0.8 : 1.25);
-  drawStickmanV3(ctx, W * 0.285, groundY, hostRig, t, {
+  drawStickmanV3(ctx, W * 0.285 + (mode === 'roles' && !speaker2 ? rolesStep : 0), groundY, hostRig, t, {
     pose: poseHost,
     talk: talking && !speaker2 ? 1 : 0,
     wordTimes: g.gWordTimes,
@@ -553,6 +713,22 @@ export function duoCounselScene(g: SceneCtx): void {
         : undefined,
   });
   // the second figure — the Heir / the Skeptic, in THEIR material.
+  // (P3.3c) the LISTENER reacts: when the host owns the line, the
+  // second figure's pose carries the accent-word tilt, the brow raise
+  // and the cadence weight-shift. The speaker steps half-pace forward
+  // on his first sentence (the staged handshake's release beat).
+  if (!speaker2) {
+    const reactK = accentPulse(g.t + 600, g.gWordTimes);
+    if (reactK > 0) {
+      poseB = {
+        ...poseB,
+        headTilt: poseB.headTilt + 6 * reactK,
+        browRaise: Math.max(poseB.browRaise, 0.2 * reactK),
+        shoulderDrop: poseB.shoulderDrop + 2.5 * reactK,
+      };
+    }
+    poseB = { ...poseB, shoulderDrop: poseB.shoulderDrop + 2.5 * duoCadence, pelvisTilt: poseB.pelvisTilt + 3 * duoCadence };
+  }
   // (3.1) the two figures FACE EACH OTHER: flip mirrors the second
   // figure's blocking toward the host (except the leave walk-out), and
   // the head's look-at chain turns the face toward its own target.
@@ -567,7 +743,7 @@ export function duoCounselScene(g: SceneCtx): void {
   const heirPoseFinal = payoffK > 0.01
     ? blendPose(bWalk ? POSES.walkPose : poseB, POSES.shock, payoffK)
     : (bWalk ? POSES.walkPose : poseB);
-  drawStickmanV3(ctx, bWalk ? bWalk.x : heirX, groundY, heirRigFinal, t + 600, {
+  drawStickmanV3(ctx, bWalk ? bWalk.x : (mode === 'roles' && speaker2 ? heirX - rolesStep : heirX), groundY, heirRigFinal, t + 600, {
     pose: heirPoseFinal,
     walkPhase: bWalk?.phase,
     variant: secondVariant,
@@ -582,12 +758,16 @@ export function duoCounselScene(g: SceneCtx): void {
     // through the 0.38–0.62 exchange window
     contact: mode === 'defer' && t >= 2400 && handoffP >= 0.38
       ? { x: handoffDocX + 26, y: handoffDocY, hand: 'palm', bend: -1 }
-      : undefined,
+      : mode === 'roles'
+        ? shakeContact as any
+        : undefined,
     pointAt: bWalk
       ? undefined
-      : mode === 'defer' && t >= 2400 && handoffP >= 0.38
-        ? { x: handoffDocX - 30, y: handoffDocY - 50, w: 60, h: 100, hand: 'point' } // (SC-12b) tracks the LIVE document, inside reach
-        : secondPoint,
+      : mode === 'roles' && shakeContact
+        ? undefined // the clasp owns the hand for the shake's 1.2s
+        : mode === 'defer' && t >= 2400 && handoffP >= 0.38
+          ? { x: handoffDocX - 30, y: handoffDocY - 50, w: 60, h: 100, hand: 'point' } // (SC-12b) tracks the LIVE document, inside reach
+          : secondPoint,
   });
   // ── (C5) the speaker's voice marks — three animated gold arcs beside
   // the active speaker's MOUTH: (audit B15) the old seat guessed the head
@@ -851,6 +1031,9 @@ export function reckoningScene(g: SceneCtx): void {
     : 0;
   const pose0 = poseAt(t, { gesture: 'verdict', speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
   const pose = braceK > 0.01 ? blendPose(pose0, POSES.brace, braceK * 0.8) : pose0;
+  // (U-P1.2) the brace's raised arms cross the synthesis plate's band —
+  // the film's own staged grip declares its corridor for the window.
+  if (braceK > 0.01) declareWorkZone('reckoning-brace', W * 0.30, H * 0.09, W * 0.40, H * 0.14);
   // (staging note) the host STANDS ON the walnut (UPG-1) — the desk edge he
   // braces on sits at his own feet line, so the brace is carried by the
   // POSE (both arms low-forward, grip glyphs) with no contact override:
@@ -885,10 +1068,10 @@ export function reckoningScene(g: SceneCtx): void {
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 6]);
     ctx.beginPath();
-    ctx.moveTo(W * 0.20, H * 0.30);
-    ctx.quadraticCurveTo(W * 0.30, H * 0.21, W * 0.46, H * 0.175);
-    ctx.moveTo(W * 0.80, H * 0.30);
-    ctx.quadraticCurveTo(W * 0.70, H * 0.21, W * 0.54, H * 0.175);
+    ctx.moveTo(cardCx(0), H * 0.30);
+    ctx.quadraticCurveTo(cardCx(0) + W * 0.10, H * 0.19, W * 0.46, H * 0.175);
+    ctx.moveTo(cardCx(1), H * 0.30);
+    ctx.quadraticCurveTo(cardCx(1) - W * 0.10, H * 0.19, W * 0.54, H * 0.175);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
@@ -937,7 +1120,7 @@ export function reckoningScene(g: SceneCtx): void {
     ctx.textBaseline = 'middle';
     drawSpaced(ctx, synthesis, 0, 0, 4, 'center'); // (TEXT-03) drawSpaced
     ctx.restore();
-    registerText('reckoning-synthesis', W * 0.5 - tw / 2 - 44, H * 0.155 - 52, tw + 88, 104, 0, 44); // (FIG-06) the brace beat's crest graze is air; the synthesis type stays guarded
+    registerText('reckoning-synthesis', W * 0.5 - tw / 2 - 44, H * 0.155 - 52, tw + 88, 104, 0, 50); // (FIG-06 + guard) the crest's air graze measures 46px; the type's own band sits 60px deeper — the allowance covers the air, not the ink
   }
 }
 
@@ -1137,6 +1320,18 @@ export function commentPromptScene(g: SceneCtx): void {
     const y0 = py + ph * 0.30;
     const x1 = lerp(x0 + 30, tx2, tailP);
     const y1 = lerp(y0 + 40, ty2, tailP);
+    // (FRAME-AUDIT S31) THE POINTER IS A SPEECH TAIL, NOT A WIRE. The bare
+    // 2.6px curve from the plate to the shoulder read as a stray wire. A
+    // tapered gold wedge fills under the curve — a real speech tail that
+    // grows out of the plate and lands on the speaker, with the stroke
+    // reading as its edge.
+    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.40 * inP);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 - 11);
+    ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 60, x1, y1);
+    ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 44, x0, y0 + 11);
+    ctx.closePath();
+    ctx.fill();
     ctx.beginPath();
     ctx.moveTo(x0, y0);
     ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 60, x1, y1);
@@ -1179,23 +1374,73 @@ export function endScreenScene(g: SceneCtx): void {
   // the main plate cuts in at 0.5, the watch-next cards pop from 180ms,
   // the subscribe row from 420ms — settled by ~0.9s.
   const inP = 0.5 + 0.5 * clamp01(t / 450);
+  // (U-P7) THE SAVE ARTIFACT BECOMES THE SUBSCRIBE MOMENT. The audit
+  // card — the film's most-screenshot frame — IS the end screen's left
+  // half: the five questions the viewer is asked to save sit beside the
+  // subscribe row, so the screenshot travels with the channel mark. The
+  // conversion furniture re-centers on the right half. (The question
+  // copy is the P5-cut, one-line law — the card reads at 480p.)
+  {
+    const ax = W * 0.050;
+    const aw = W * 0.415;
+    const ay = H * 0.115;
+    const ah = H * 0.66;
+    const aPop = clamp01((t - 60) / 520);
+    ctx.save();
+    ctx.globalAlpha = inP * aPop;
+    estateCard(ctx, ax, ay, aw, ah, { tone: 'ivory', rule: false, shadow: 0.5 });
+    cornerTicks(ctx, ax + 14, ay + 14, aw - 28, ah - 28, 18, 0.55);
+    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 8), 800);
+    ctx.fillStyle = PANEL_INK.bronze;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.letterSpacing = '3px';
+    ctx.fillText('THE FIVE-QUESTION AUDIT', ax + 36, ay + 52);
+    ctx.letterSpacing = '0px';
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ax + 36, ay + 66);
+    ctx.lineTo(ax + 36 + 150, ay + 66);
+    ctx.stroke();
+    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 10), 700);
+    ctx.fillStyle = rgba(PALETTE.inkSoft, 0.85);
+    ctx.fillText('Run it at the next family meeting. Or dinner.', ax + 36, ay + 94);
+    let qy = ay + 132;
+    AUDIT_QUESTIONS.forEach((q, qi) => {
+      const rowH2 = (ah - 160) / AUDIT_QUESTIONS.length;
+      setFont(ctx, FONT_UI, Math.max(18, LABEL_FLOOR - 12), 800);
+      ctx.fillStyle = PANEL_INK.bronze;
+      ctx.fillText(`${qi + 1} \u00b7 ${q.kicker}`, ax + 36, qy);
+      setFont(ctx, FONT_UI, 30, 600, 'audit-question', { raw: true });
+      ctx.fillStyle = PALETTE.ink;
+      const qLines = wrapWords((w2) => ctx.measureText(w2).width, q.q, aw - 76, 2);
+      qLines.forEach((ln, lj) => {
+        ctx.fillText(ln, ax + 36, qy + 30 + lj * 34);
+      });
+      qy += rowH2;
+    });
+    ctx.restore();
+    registerText('end-audit-card', ax, ay, aw, ah);
+  }
   ctx.save();
   ctx.globalAlpha = inP;
   const cy = H * 0.40;
-  drawSeal(ctx, W / 2, cy - H * 0.185, H * 0.105, 1);
+  const halfCx = W * 0.715; // (U-P7) the conversion furniture centers on the RIGHT half
+  drawSeal(ctx, halfCx, cy - H * 0.185, H * 0.105, 1);
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
   ctx.textBaseline = 'middle';
-  drawSpaced(ctx, g.channelName.toUpperCase(), W / 2, cy + 10, 6, 'center'); // (TEXT-03) drawSpaced
+  drawSpaced(ctx, g.channelName.toUpperCase(), halfCx, cy + 10, 6, 'center'); // (TEXT-03) drawSpaced
   ctx.textAlign = 'center'; // (TEXT-03 fix) the title + sources center on the seal
-  const size = fitText(ctx, nextTitle, W * 0.56, FONT_DISPLAY, 58, 600);
+  const size = fitText(ctx, nextTitle, W * 0.42, FONT_DISPLAY, 58, 600);
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR + 4), 600);
   ctx.fillStyle = PALETTE.ivory;
-  ctx.fillText(nextTitle, W / 2, cy + H * 0.095);
-  drawRule(ctx, W / 2, cy + H * 0.14, W * 0.14, 0.8);
+  ctx.fillText(nextTitle, halfCx, cy + H * 0.095);
+  drawRule(ctx, halfCx, cy + H * 0.14, W * 0.14, 0.8);
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
-  ctx.fillText('Sources for every figure are in the description \u2014 check my footnotes.', W / 2, cy + H * 0.175);
+  ctx.fillText('Sources for every figure are in the description \u2014 check my footnotes.', halfCx, cy + H * 0.175);
   ctx.restore();
 
   // (E2) the watch-next plates — two dark-glass cards with play chevrons
@@ -1207,12 +1452,13 @@ export function endScreenScene(g: SceneCtx): void {
     { title: 'The Trust Nobody Audits', tag: 'EPISODE 6', dur: 'NEXT FILM' },
     { title: 'The Inheritance Trap', tag: 'EPISODE 4', dur: 'FULL FILM' },
   ];
-  const wnW = W * 0.255;
+  // (U-P7) the watch-next pair narrows and re-centers on the RIGHT half
+  const wnW = W * 0.225;
   const wnH = H * 0.155;
   const wnY = H * 0.635;
   wn.forEach((n, i) => {
     const pop = clamp01((t - 180 - i * 160) / 450);
-    const cx = W * (i === 0 ? 0.385 : 0.615);
+    const cx = W * (i === 0 ? 0.615 : 0.85);
     const px = cx - wnW / 2;
     const py = wnY + (1 - easeOutExpo(pop)) * 20;
     ctx.save();
@@ -1280,7 +1526,7 @@ export function endScreenScene(g: SceneCtx): void {
   const label = 'SUBSCRIBE \u00b7 THE SERIES CONTINUES';
   const lw = ctx.measureText(label).width;
   const bw = lw + 150;
-  const bx = W / 2 - bw / 2;
+  const bx = W * 0.715 - bw / 2; // (U-P7) the ask lives on the RIGHT half, beside the saved artifact
   const by = H * 0.845;
   const bh = 58;
   ctx.fillStyle = rgba(PALETTE.gold, 0.96);

@@ -860,22 +860,24 @@ export function drawFrame(
       ctx.translate(0, (1 - easeOutExpo(clamp01((t - wStart) / 500))) * 18);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      setFont(ctx, FONT_UI, 24, 800, 'promise-kicker', { raw: true });
-      ctx.fillStyle = rgba(PALETTE.gold, 0.72 * promiseK);
+      // (U-P5 / FRAME-AUDIT U8) THE PROMISE READS ON THE PHONE. The open
+      // loop was the film's best retention device at 24-26px and alpha
+      // 0.72-0.78 — borderline at 1080p, gone at 480p. The five questions
+      // now render at the 32px label floor at alpha 0.85: the promise the
+      // viewer is asked to hold is readable when the first-impression
+      // window decides.
+      setFont(ctx, FONT_UI, 26, 800, 'promise-kicker', { raw: true });
+      ctx.fillStyle = rgba(PALETTE.gold, 0.85 * promiseK);
       drawSpaced(ctx, 'THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.035, H * 0.315, 5, 'left'); // (TEXT-03) drawSpaced
       ctx.textAlign = 'left'; // (TEXT-03 fix) the five questions align to the left column
       GHOST_QS.forEach((q, qi) => {
         // (FRAME-AUDIT FLAW-03) the promise block moves into the CLEAR left
-        // column — the old seat (x 0.062W, width 0.185W) ran its right edge
-        // under the gathered figure's dark torso and over the salon's
-        // leftmost frame, and at 0.34 alpha the 480p compression ate it
-        // (the open promise's one job is to be legible). The block now fits
-        // 0.165W of wall left of the figure's lane and the ink rises a full
-        // read class: the five questions survive the phone.
-        const qSize = fitText(ctx, q, W * 0.165, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700, 26);
+        // column — the block now fits 0.185W of wall left of the figure's
+        // lane (the questions grew to the label floor).
+        const qSize = fitText(ctx, q, W * 0.20, FONT_UI, LABEL_FLOOR, 700, LABEL_FLOOR - 2);
         setFont(ctx, FONT_UI, qSize, 700);
-        ctx.fillStyle = rgba(PALETTE.ivory, 0.78 * promiseK * (1 - qi * 0.1));
-        ctx.fillText(q, W * 0.035, H * 0.375 + qi * 54);
+        ctx.fillStyle = rgba(PALETTE.ivory, 0.85 * promiseK * (1 - qi * 0.08));
+        ctx.fillText(q, W * 0.035, H * 0.375 + qi * 58);
       });
       drawRule(ctx, W * 0.035 + 130, H * 0.345, W * 0.12, 0.6 * promiseK);
       ctx.restore();
