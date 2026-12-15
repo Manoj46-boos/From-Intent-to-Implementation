@@ -819,7 +819,13 @@ export const NEXT_VIDEO_TITLE = 'The Trust Nobody Audits \u00b7 Episode 6';
 // the Gucci case file its springboard. Cost: ~4s of runtime.
 const ch2Trimmed: ChapterSpec = {
   ...SCRIPT[2],
-  beats: [...SCRIPT[2].beats.slice(0, 8), SCRIPT[2].beats[10]],
+  // (U13 / S-12a) ONE DUO BEAT RESTORED. The debut staged zero
+  // multi-character scenes — the Skeptic and Heir variants and the casting
+  // system the engine ships never appeared in film one. The c2-duo caveat
+  // beat (the report's own pick: "the natural host relief") returns between
+  // the Asia gap and the pivot, so the debut carries the duo without
+  // re-opening the runtime law (the word clock rebuilds the timeline).
+  beats: [...SCRIPT[2].beats.slice(0, 9), SCRIPT[2].beats[10]],
 };
 
 export const FIRST_UPLOAD_CUT: ChapterSpec[] = [

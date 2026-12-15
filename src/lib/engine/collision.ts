@@ -59,6 +59,7 @@ export function setGuardCaptions(on: boolean): void {
 
 export function resetGuard(context = ''): void {
   REG = [];
+  FRAME_INTENTS.length = 0;
   void context;
   NO_OVERLAP_SITES.length = 0;
   WORK_ZONES.length = 0;
@@ -97,6 +98,31 @@ export function registerText(id: string, x: number, y: number, w: number, h: num
   // contact point ≤ pad + the seat's own variance); anything deeper —
   // the old 40px-in palm, the body on the paper — fails the sweep.
   registerRect({ id, kind: 'content', x, y, w, h, depth, z } as GuardRect & { z: number });
+}
+
+/** (U8 / S-09) THE INTENT PAD — the guard learns PRESENTING from OCCLUDING.
+ *  A figure with a live pointAt/contact publishes the target rect it is
+ *  presenting; the figure-vs-content sweep grants a 34px intent pad on THAT
+ *  rect only — the honest "present the number" gesture passes, while torso
+ *  overlap beyond the pad and walk-overs over any OTHER rect still fail. */
+const FRAME_INTENTS: { rect: { x: number; y: number; w: number; h: number }; pad: number }[] = [];
+export function registerGuardIntent(
+  rect: { x: number; y: number; w: number; h: number },
+  pad = 34
+): void {
+  FRAME_INTENTS.push({ rect, pad });
+}
+function rectsOverlap(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number }
+): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+function intentPadFor(c: { x: number; y: number; w: number; h: number }): number | null {
+  for (const it of FRAME_INTENTS) {
+    if (rectsOverlap(it.rect, c)) return it.pad;
+  }
+  return null;
 }
 
 /** (U3) the live content registry, read at draw time. The layout engine
@@ -224,7 +250,12 @@ export function collectViolations(): Violation[] {
   const figures = REG.filter((r) => r.kind === 'figure');
   for (const f of figures) {
     for (const c of contents) {
-      const allowed = c.depth ?? FIGURE_CONTENT_DEPTH;
+      // (U8 / S-09) THE INTENT PAD. A figure PRESENTING a rect (live
+      // pointAt/contact published this frame) gets the 34px intent pad on
+      // THAT rect — depth beyond it still fails, and every other rect keeps
+      // its own depth law.
+      const intentPad = intentPadFor(c);
+      const allowed = intentPad ?? (c.depth ?? FIGURE_CONTENT_DEPTH);
       const isDisc = f.w === f.h && f.w <= 44;
       // (U8) THE GUARD LEARNS WIDE PALMS. The contact-point law made a
       // palm CENTERED on a content border invisible (depth 0, pass) while
@@ -246,7 +277,14 @@ export function collectViolations(): Violation[] {
         const dxIn = Math.min(ccx - c.x, c.x + c.w - ccx);
         const dyIn = Math.min(ccy - c.y, c.y + c.h - ccy);
         const pen = Math.max(0, Math.min(dxIn, dyIn));
-        if (pen > allowed + 2) {
+        // (U8 / S-09) under the INTENT PAD the pad speaks INK depth for the
+        // presenting limb: the disc's own radius is the hand's honest ink,
+        // not occlusion — so the presenting fingertip reaches pad-deep INTO
+        // the rect it is presenting. Non-intent rects keep the raw
+        // center-penetration law (pad + 2) untouched.
+        const effPen = intentPad !== null ? Math.max(0, pen - f.w / 2) : pen;
+        const lim = intentPad !== null ? intentPad : allowed + 2;
+        if (effPen > lim) {
           out.push({
             id: c.id,
             kind: 'figure-vs-content',

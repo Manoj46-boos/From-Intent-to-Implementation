@@ -701,19 +701,22 @@ export function scenePlate(
   tone: RoomTone,
   strength: number,
   family: ChapterFamily,
-  opts: { furniture?: boolean; seed?: string | number } = {}
+  opts: { furniture?: boolean; seed?: string | number; seatX?: number } = {}
 ): void {
-  const { furniture = true, seed } = opts;
+  const { furniture = true, seed, seatX: seatXOverride } = opts;
   deskPlate(ctx, W, H, tone, strength);
   if (!furniture || !family) return;
   ctx.save();
+  // (L-03) THE FURNITURE OBEYS THE PLATE STRENGTH — a scene can detune the
+  // wall hang (citeCollapse: the ledger panel recedes behind the evidence).
+  ctx.globalAlpha = Math.min(1, 0.25 + strength);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   // the scene-keyed hang — three seats, two scales, deterministic per seed
   const h1 = hashStr(String(seed ?? family));
   const h2 = hashStr(String(seed ?? family) + '\u00b7y');
   const h3 = hashStr(String(seed ?? family) + '\u00b7s');
-  const seatX = [0.845, 0.825, 0.865][Math.floor(h1 * 3) % 3];
+  const seatX = seatXOverride ?? [0.845, 0.825, 0.865][Math.floor(h1 * 3) % 3];
   const seatY = 0.185 + (h2 - 0.5) * 0.06;
   const scaleK = 0.9 + h3 * 0.3;
   const wx = W * seatX, wy = H * seatY, ww = W * 0.10 * scaleK, wh = H * 0.24 * scaleK;

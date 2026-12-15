@@ -12,7 +12,8 @@ import { clamp01, easeOutCubic, easeOutExpo, easeInOutSine, springTo, hash01, ha
 import {
   PALETTE, rgba, setChapterFamily, chapterFamilyFor, setWashChapter,
   getChapterFamily, drawRoomRail, sealWatermark,
-  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, fitText, type RoomTone, type ChapterFamily, drawSpaced } from './theme';
+  vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, fitText, type RoomTone, type ChapterFamily, drawSpaced,
+  estateCard, drawOnReveal } from './theme';
 import {
   camState, drawGrain, silkWipe, letterbox, lampBloom, lightSweep,
   impactRing, microShake, scalePunch, inkDissolve, glints, drawRule, cadencePulse,
@@ -23,9 +24,9 @@ import { setFrameContext, familyOf, resetOccupancy } from './composition';
 import { collisionGuard, resetGuard, collectViolations, setGuardCaptions } from './collision';
 import { figureHeadRegistry } from './stickman-v3';
 import { drawCaptions, drawChapterCard, drawProgressBar, drawChapterLabel } from './textfx';
-import { SceneCtx } from './scene-context';
+import { SceneCtx, PROMISE_DOC, PROMISE_ANCHOR_MS } from './scene-context';
+import { setRevealFocus, revealFocusAt } from './narration';
 import { SCENE_TABLE } from './scene-registry';
-import { revealFocusAt } from './narration';
 
 export interface RenderOptions {
   captions?: 'karaoke' | 'plain' | 'off';
@@ -37,6 +38,16 @@ export interface RenderOptions {
 }
 
 export const sceneRenderErrors: { scene: string; message: string }[] = [];
+
+// (U1/S-01) THE CHROME COORDINATE LAW, SELF-ENFORCING. Inside the
+// design-grid save every fixed-UI call must receive the 1920×1080 design
+// dims — canvas dims re-seat the layer at (W/1920, H/1080) of its seat.
+// Dev assertion at the four sites S-01 flagged; production stays silent.
+function assertDesignDims(w: number, h: number, site: string): void {
+  if (process.env.NODE_ENV !== 'production' && (w !== 1920 || h !== 1080)) {
+    console.warn(`[chrome] ${site} received non-design dims ${w}×${h}`);
+  }
+}
 
 // the chapter tone journey — the color of each chapter's room.
 // (FRAME-AUDIT U1 / BUG-2) TONE KEYED TO THE CHAPTER ID, NOT THE CUT INDEX.
@@ -638,10 +649,15 @@ export function drawFrame(
             chapterIdx: cardNow.chapter,
           };
           ctx.save();
-          ctx.globalAlpha = 0.72;              // (M-4) the preview ghost lifts to 0.72: the incoming scene now READS through the card window (the panel judged 0.60 still too dim against the veil), the near-black blink is gone
+          // (UPG-2b / S-03a) ONE DARKENED STILL, NOT A GHOST. The old law drew
+          // the incoming scene at 0.72 alpha under a 0.15 veil — a washed-out
+          // half-strength double exposure under the plate (three layers: ghost,
+          // veil, card). Now the incoming scene renders at FULL strength — one
+          // clean still of the next chapter's room — and a heavier 0.45 veil
+          // owns the dimming. Reads as an intentional "next chapter" plate.
           nextDrawer(gp);
           ctx.restore();
-          ctx.fillStyle = rgba('#0A1424', 0.15); // (M-4) the glass veil thins 0.26 → 0.15 — the plate owns the frame, the room stays legible
+          ctx.fillStyle = rgba('#0A1424', 0.45); // (UPG-2b/S-03a) the veil owns the dimming
           ctx.fillRect(0, 0, 1920, 1080);
           drew = true;
         }
@@ -688,7 +704,12 @@ export function drawFrame(
   // "three adaptive audio emitters (gold dust, cold ash, paper motes)"
   // produced zero on-screen particles across all 47,739 frames. The layer
   // sits between the scene world and the lens, in camera space.
-  drawParticles(ctx, W, H, t, emitterKindFor(sceneType), chapterIdx + 1, gt);
+  // (U1 / S-01) ONE CHROME COORDINATE LAW — every fixed-UI call inside the
+  // still-open 1920×1080 design-grid save receives DESIGN dims, never the
+  // canvas dims (canvas dims here re-seat the layer at (W/1920, H/1080) of
+  // its seat — the letterbox band mid-frame, the watermark at 0.62H). The
+  // law drawCaptions already follows (U13-ROOT) now covers the whole stack.
+  drawParticles(ctx, 1920, 1080, t, emitterKindFor(sceneType), chapterIdx + 1, gt);
 
   // ── the fixed architecture (screen-space, outside the camera) ──────────
   // (P2.5) THE NAVY DIP — the 120ms before a chapter cut dips the frame
@@ -699,7 +720,7 @@ export function drawFrame(
     if (nextCut) {
       const dip = clamp01((t - (nextCut.startMs - 120)) / 120);
       ctx.fillStyle = rgba('#0C1830', 0.06 * (dip * dip));
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, 0, 1920, 1080); // (U1/S-01) design dims inside the design-grid save
     }
   }
   // (B16 FIX) the chapter room's desk no longer paints here — it moved
@@ -743,12 +764,16 @@ export function drawFrame(
   // recede one step (0.72); captions and progress never dim.
   const chromeK = familyOf(sceneType) === 'data' ? (wideCaption ? 0.20 : 0.34) : familyOf(sceneType) === 'host' ? (wideCaption ? 0.24 : 0.45) : familyOf(sceneType) === 'statement' ? 0.72 : 1;
   if (roomFamily && !['endScreen'].includes(sceneType)) {
-    drawRoomRail(ctx, W, H, roomFamily, chromeK);
+    drawRoomRail(ctx, 1920, 1080, roomFamily, chromeK); // (U1/S-01)
   }
 
   // ── the grade ───────────────────────────────────────────────────────────
-  vignette(ctx, W, H, 1);
-  drawGrain(ctx, W, H, 0.42, t);
+  // (L-01) THE COLD OPEN ANSWERS THE GRADE. The portraitWall beats carry the
+  // film's hero wall to the frame's right edge — the full-strength vignette
+  // crushed that side to a near-black slab. The grade steps down one register
+  // on the wall beats; every other scene keeps the full grade.
+  vignette(ctx, 1920, 1080, sceneType === 'portraitWall' ? 0.35 : 1); // (U1/S-01) design dims — the grade covers the full frame at every canvas size
+  drawGrain(ctx, 1920, 1080, 0.42, t); // (U1/S-01)
 
   // (L7/U4-5) THE CINEMA FRAMING IS REAL: statement beats and the two
   // full-frame interrupt beats carry the letterbox the director already
@@ -757,7 +782,10 @@ export function drawFrame(
   // as pattern breaks in the film's middle act.
   if (['bigText', 'quoteCard', 'stampCard', 'purposeSentence', 'reckoning', 'tailChart'].includes(sceneType) && !cardNow) {
     const lbP = clamp01(bt / 500) * clamp01((beatDur - bt) / 420);
-    letterbox(ctx, W, H, lbP, sceneType === 'reckoning' || sceneType === 'tailChart' ? 0.065 : 0.085);
+    // (U1/S-01) was letterbox(ctx, W, H, …) — canvas dims inside the design
+    // grid seated the bottom bar MID-FRAME at any non-1080 render.
+    letterbox(ctx, 1920, 1080, lbP, sceneType === 'reckoning' || sceneType === 'tailChart' ? 0.065 : 0.085);
+    assertDesignDims(1920, 1080, 'statement letterbox');
   }
   // (UPG-7b / THE 90-SECOND REGISTER ROTATION) the pacing contract fixed
   // SHOT length, not register: long data holds panned across ONE
@@ -772,7 +800,7 @@ export function drawFrame(
     if (hit !== undefined) {
       const ageI = t - hit;
       const k = Math.min(clamp01(ageI / 260), clamp01((1200 - ageI) / 220));
-      letterbox(ctx, W, H, k, 0.075);
+      letterbox(ctx, 1920, 1080, k, 0.075); // (U1/S-01)
       if (k > 0.35) {
         ctx.save();
         ctx.globalAlpha = clamp01((k - 0.35) / 0.65) * 0.95;
@@ -780,7 +808,7 @@ export function drawFrame(
         ctx.fillStyle = PALETTE.goldDisplay;
         ctx.textBaseline = 'middle';
         const chLine = tl.chapters.find((c) => t >= c.startMs && t < c.endMs) ?? tl.chapters[chapterIdx];
-        drawSpaced(ctx, (chLine?.title ?? 'THE ESTATE LEDGER').toUpperCase(), W / 2, H * 0.5, 6, 'center'); // (TEXT-03) drawSpaced
+        drawSpaced(ctx, (chLine?.title ?? 'THE ESTATE LEDGER').toUpperCase(), 960, 540, 6, 'center'); // (TEXT-03) drawSpaced · (U1/S-01) design seat
         ctx.restore();
       }
     }
@@ -794,11 +822,11 @@ export function drawFrame(
     const wipeDur = Math.min(700, card.endMs - card.startMs);
     const wipeT = t - card.startMs;
     const dir: 1 | -1 = card.chapter % 2 === 0 ? 1 : -1;
-    silkWipe(ctx, W, H, wipeT, wipeDur, dir);
-    drawChapterCard(ctx, W, H, card.chapter, card.title, wipeT, card.endMs - card.startMs, opts.channelName ?? 'The Estate Ledger');
+    silkWipe(ctx, 1920, 1080, wipeT, wipeDur, dir); // (U1/S-01)
+    drawChapterCard(ctx, 1920, 1080, card.chapter, card.title, wipeT, card.endMs - card.startMs, opts.channelName ?? 'The Estate Ledger'); // (U1/S-01)
   } else if (t < 2500 && tl.chapters.length && t < tl.chapters[0].startMs + 2500) {
     // the film's opening title — no card, just the kicker + the seal
-    drawChapterLabel(ctx, W, H, 'EPISODE 5 \u00b7 THE ESTATE LEDGER', t);
+    drawChapterLabel(ctx, 1920, 1080, 'EPISODE 5 \u00b7 THE ESTATE LEDGER', t); // (U1/S-01)
   }
 
   // the captions
@@ -828,22 +856,23 @@ export function drawFrame(
   // clear left column: the open loop now carries a visible object the
   // first-60-seconds viewer can hold onto (the 70%-lost-in-60s band is
   // defended by giving the promise a shape, not just a voice).
-  // (UX-11 / F2 THE PROMISE RIDES THE NARRATION) the window was
-  // hard-coded film time (23000–26600ms); with measured Edge-TTS
-  // durations the sentence it is supposed to ride drifts ±5% and the
-  // promise landed mid-sentence or over the wrong line — stray UI
-  // instead of a promise. The window is now THE NARRATION LINE'S OWN
-  // BOUNDS: the caption line covering the old anchor (identified by its
-  // “reunion” tail, falling back to the line under the anchor ms) —
+  // (UX-11 / F2 THE PROMISE RIDES THE NARRATION) the window is THE
+  // NARRATION LINE'S OWN BOUNDS: the caption line covering the anchor —
   // wherever measured TTS places that sentence, the promise rides it.
+  // (UPG-3 / S-04) THE PROMISE IS A DOCUMENT, NOT STRAY UI. The old ghost
+  // list printed 0.85-alpha text over the presenter's head and raised arm
+  // in the deciding seconds of the hook (F-06). The five questions now
+  // live on an in-world estate card — the film's own ivory-and-gold
+  // material — in the clear left lane, INKED ON question by question
+  // (the PMC-2023 progressive-construction mechanic the engine owns),
+  // while the presenter's pointAt moves to the card's right edge (the
+  // staging note ships with the upgrade; the card's rect registers in
+  // portraitWall BEFORE the figure draws, so the U5 lane law protects it).
+  // The cold open's event cadence: $100M lands (~6s) → DILUTED (~11s) →
+  // the audit document draws on (~24s) → the host thesis plate (~40s).
   if (!cardNow && t >= 20000 && t < 45000) {
-    const anchorMs = 24000;
-    let line = tl.captionLines.find((l) => l.start <= anchorMs && l.end > anchorMs)
+    const line = tl.captionLines.find((l) => l.start <= PROMISE_ANCHOR_MS && l.end > PROMISE_ANCHOR_MS)
       ?? tl.captionLines.find((l) => l.words.some((w) => /reunion/i.test(w.w)) && l.end <= 45000);
-    if (line && !(line.start <= anchorMs && line.end > anchorMs)) {
-      // content match wins only when it also covers the anchor's beat
-      line = tl.captionLines.find((l) => l.start <= anchorMs && l.end > anchorMs) ?? line;
-    }
     if (line) {
       const wStart = line.start + 400;
       const wEnd = line.end - 200;
@@ -856,40 +885,50 @@ export function drawFrame(
         'ONE SHARED SENTENCE?',
         'IS THE EXIT WRITTEN?',
       ];
+      const PX = PROMISE_DOC.x, PY = PROMISE_DOC.y, PW = PROMISE_DOC.w, PH = PROMISE_DOC.h;
       ctx.save();
-      ctx.translate(0, (1 - easeOutExpo(clamp01((t - wStart) / 500))) * 18);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      // (U-P5 / FRAME-AUDIT U8) THE PROMISE READS ON THE PHONE. The open
-      // loop was the film's best retention device at 24-26px and alpha
-      // 0.72-0.78 — borderline at 1080p, gone at 480p. The five questions
-      // now render at the 32px label floor at alpha 0.85: the promise the
-      // viewer is asked to hold is readable when the first-impression
-      // window decides.
-      setFont(ctx, FONT_UI, 26, 800, 'promise-kicker', { raw: true });
-      ctx.fillStyle = rgba(PALETTE.gold, 0.85 * promiseK);
-      drawSpaced(ctx, 'THE AUDIT \u00b7 FIVE QUESTIONS', W * 0.035, H * 0.315, 5, 'left'); // (TEXT-03) drawSpaced
-      ctx.textAlign = 'left'; // (TEXT-03 fix) the five questions align to the left column
+      ctx.globalAlpha = 0.9 * promiseK;
+      // (UPG-3) THE PROMISE IS A DOCUMENT. estateCard carries the film's
+      // own material; drawOnReveal inks each question left→right on its
+      // own clock; the figure's pointAt targets the card's edge. The type
+      // draws RAW at its fitted size (the watch-next chip precedent) — the
+      // setFont floor would clamp the fitted size up and overflow the card.
+      estateCard(ctx, PX, PY, PW, PH, { tone: 'gold', rule: true });
+      const kSize = fitText(ctx, 'THE AUDIT \u00b7 FIVE QUESTIONS', PW - 64, FONT_UI, 20, 800, 16);
+      setFont(ctx, FONT_UI, kSize, 800, 'promise-kicker', { raw: true });
+      ctx.fillStyle = rgba('#7A5C16', 0.95);
+      // plain fitted caps — drawSpaced's tracking adds ~75px the fit cannot carry
+      ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', PX + 30, PY + 52);
       GHOST_QS.forEach((q, qi) => {
-        // (FRAME-AUDIT FLAW-03) the promise block moves into the CLEAR left
-        // column — the block now fits 0.185W of wall left of the figure's
-        // lane (the questions grew to the label floor).
-        const qSize = fitText(ctx, q, W * 0.20, FONT_UI, LABEL_FLOOR, 700, LABEL_FLOOR - 2);
-        setFont(ctx, FONT_UI, qSize, 700);
-        ctx.fillStyle = rgba(PALETTE.ivory, 0.85 * promiseK * (1 - qi * 0.08));
-        ctx.fillText(q, W * 0.035, H * 0.375 + qi * 58);
+        const qp = clamp01((t - (wStart + 500 + qi * 420)) / 520);
+        drawOnReveal(ctx, PX + 24, PY + 74 + qi * 44, PW - 48, 36, qp, () => {
+          const qSize = fitText(ctx, q, PW - 64, FONT_UI, 24, 700, 18);
+          setFont(ctx, FONT_UI, qSize, 700, 'promise-q', { raw: true });
+          ctx.fillStyle = rgba('#152238', 0.92);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(q, PX + 30, PY + 94 + qi * 44);
+        });
       });
-      drawRule(ctx, W * 0.035 + 130, H * 0.345, W * 0.12, 0.6 * promiseK);
       ctx.restore();
+      // (UPG-3 design note) the report's camera-commit line (setRevealFocus
+      // on the card) pulled the lens ~200px off the $100M hero — the figure
+      // then read as standing ON the payload (the S-06 class outranks the
+      // focus commit). The document reads at the left lane without the push;
+      // the camera keeps the scene's own framing.
       }
     }
   }
   // the watermark + the progress rail
   if (opts.watermark !== false) {
-    sealWatermark(ctx, W, H, t, opts.channelName ?? 'The Estate Ledger', chromeK);
+    // (U1/S-01) was sealWatermark(ctx, W, H, …) — the watermark parked at
+    // ~0.62H at any non-1080 render.
+    sealWatermark(ctx, 1920, 1080, t, opts.channelName ?? 'The Estate Ledger', chromeK);
+    assertDesignDims(1920, 1080, 'sealWatermark');
   }
   if (opts.progressBar !== false) {
-    drawProgressBar(ctx, W, H, t, tl.durationMs, tl.chapters.map((c) => ({ startMs: c.startMs, index: c.index })));
+    drawProgressBar(ctx, 1920, 1080, t, tl.durationMs, tl.chapters.map((c) => ({ startMs: c.startMs, index: c.index }))); // (U1/S-01)
+    assertDesignDims(1920, 1080, 'drawProgressBar');
   }
   ctx.restore();
   // (UX-23 CANVAS BALANCE LAW) drawFrame opened TWO states — the

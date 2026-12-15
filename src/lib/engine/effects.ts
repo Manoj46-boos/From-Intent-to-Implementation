@@ -130,7 +130,12 @@ function luminanceGrid(src: HTMLCanvasElement | OffscreenCanvas, W: number, H: n
   if (!lumCanvas) return null;
   const g = (lumCanvas as any).getContext('2d')!;
   g.clearRect(0, 0, LUM_SAMPLE_W, LUM_SAMPLE_W);
-  g.drawImage(src as unknown as CanvasImageSource, 0, 0, W, H, 0, 0, LUM_SAMPLE_W, LUM_SAMPLE_W);
+  // (U1/S-01) callers now pass DESIGN dims while the source canvas may be a
+  // smaller preview buffer — clamp the sample rect to the real canvas so the
+  // luminance grid never reads transparent black past the edge.
+  const sw = Math.min(W, (src as any).width || W);
+  const sh = Math.min(H, (src as any).height || H);
+  g.drawImage(src as unknown as CanvasImageSource, 0, 0, sw, sh, 0, 0, LUM_SAMPLE_W, LUM_SAMPLE_W);
   let data: Uint8ClampedArray;
   try {
     data = g.getImageData(0, 0, LUM_SAMPLE_W, LUM_SAMPLE_W).data;

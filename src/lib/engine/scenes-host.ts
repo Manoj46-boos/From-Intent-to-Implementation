@@ -16,7 +16,7 @@ import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, easeOutBack, hashSt
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip, cornerTicks,
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
-  deskEdgeY, plateFootprint, CAPTION_ZONE_TOP, PANEL_INK, drawSpaced } from './theme';
+  deskEdgeY, plateFootprint, CAPTION_ZONE_TOP, PANEL_INK, drawSpaced, drawOnReveal } from './theme';
 import { goldMotes, subjectHalo, drawRule, impactRing, sealRing, cadencePulse, microShake, cadenceWeightShift } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerFigureArea, scaleForFigureArea } from './composition';
@@ -1153,7 +1153,10 @@ export function commentPromptScene(g: SceneCtx): void {
   // law (U4) applies: the key lamp pools on the plate, the glass lifts
   // to #17244A (~2:1 on the wall — the frame's value mass stays the gold
   // frame below), and the plate keeps its gold hardware.
-  glowPool(ctx, px + pw * 0.5, py + ph * 0.5, pw * 0.9, PALETTE.key, 0.24);
+  // (L-18) THE CORNER NEVER GOES DARK AT THE CUT. The pool rode the
+  // plate's 500ms slide — the lower-left read as a dark slab early in the
+  // beat. The light pre-seats in 160ms.
+  glowPool(ctx, px + pw * 0.5, py + ph * 0.5, pw * 0.9, PALETTE.key, 0.24 * clamp01(t / 160));
   ctx.fillStyle = rgba('#17244A', 0.94);
   roundRect(ctx, px, py, pw, ph, 20);
   ctx.fill();
@@ -1232,7 +1235,13 @@ export function commentPromptScene(g: SceneCtx): void {
   ctx.restore();
   registerText('comment-plate', px, py, pw, ph);
 
-  const figX = W * 0.765;
+  // (U9 follow-up) THE STANCE CLOSES TO THE CONTACT. 0.765W put the plate's
+  // 55%-height seat ~410px from the shoulder — past the reach envelope, so
+  // the palm parked ~40px short. The column seats at 0.70W: the contact
+  // lands honest and the elbow law still owns the joint.
+  // (U9 reviewer pass) 0.70W still parked the palm ~90px short — the column
+  // closes to 0.665W, inside the honest reach at the 55% seat.
+  const figX = W * 0.665;
   const ground = stageGroundY(H);
   const rig = 2.8;
   // (E3) the Counselor walks in and ASKS — the question lives in his
@@ -1283,8 +1292,18 @@ export function commentPromptScene(g: SceneCtx): void {
     shadow: 0.42,
     walkPhase,
     landAt,
+    // (UPG-9 / S-08) THE CONTACT RE-SEATS AT 55% OF THE PLATE'S HEIGHT. The
+    // old band spanned the full plate — the solver rode the touch height to
+    // the top edge and the elbow crowned the shoulder→hand line: a heavy
+    // gold arc hooking OVER the plate. Now the pointAt band centers on 55%
+    // (drives the lean) and the contact seat pins the hand to the same
+    // height with the grip glyph — the shoulder→hand line stays shallow and
+    // the elbow law keeps the joint under it.
     pointAt: t > 950
-      ? { x: px + pw + 24, y: py, w: 14, h: ph, hand: 'palm' as const }
+      ? { x: px + pw + 6, y: py + ph * 0.49, w: 14, h: ph * 0.12, hand: 'palm' as const }
+      : undefined,
+    contact: t > 950
+      ? { x: px + pw + 6, y: py + ph * 0.55, hand: 'grip' }
       : undefined,
   });
 
@@ -1453,16 +1472,25 @@ export function endScreenScene(g: SceneCtx): void {
     { title: 'The Inheritance Trap', tag: 'EPISODE 4', dur: 'FULL FILM' },
   ];
   // (U-P7) the watch-next pair narrows and re-centers on the RIGHT half
+  // (UPG-7 / S-11) THE HOLD STOPS BEING A STILL: each plate INKS ON at its
+  // own arrival clock (600ms, staggered 240ms — the report's exact timing)
+  // through the engine's draw-on reveal — the progressive-construction
+  // mechanic (PMC 2023) on the film's last frame. The conversion block
+  // seats in the lower two-thirds (0.635H plates / 0.845H ask) where the
+  // YouTube UI and the viewer's thumb actually live, ON the walnut desk
+  // band the room law already paints.
   const wnW = W * 0.225;
   const wnH = H * 0.155;
   const wnY = H * 0.635;
   wn.forEach((n, i) => {
-    const pop = clamp01((t - 180 - i * 160) / 450);
+    const arriveAt = 180;
+    const p = clamp01((t - arriveAt - i * 240) / 600);
     const cx = W * (i === 0 ? 0.615 : 0.85);
     const px = cx - wnW / 2;
-    const py = wnY + (1 - easeOutExpo(pop)) * 20;
+    const py = wnY;
+    if (p <= 0) return;
+    drawOnReveal(ctx, px, py, wnW, wnH, p, () => {
     ctx.save();
-    ctx.globalAlpha = pop;
     ctx.fillStyle = rgba('#0A1322', 0.9);
     roundRect(ctx, px, py, wnW, wnH, 14);
     ctx.fill();
@@ -1511,6 +1539,7 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
     ctx.fillText(n.dur, px + 74, py + wnH * 0.82);
     ctx.restore();
+    });
     registerText(`watch-next-${i}`, px, py, wnW, wnH);
   });
 

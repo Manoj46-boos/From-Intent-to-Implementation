@@ -30,6 +30,8 @@ import { narratedReveal, activeRow, rowLiftK, rowDimA } from './narration';
 export function bigTextScene(g: SceneCtx): void {
   const { ctx, W, H, t, d } = g;
   const s = g.s;
+  const px = W * 0.21;
+  const py = H * 0.24;
   const tone = (s.tone as string) ?? 'gold';
   const lines = (s.lines as string[]) ?? [''];
   const stamp = s.stamp !== false;
@@ -187,8 +189,10 @@ export function quoteCardScene(g: SceneCtx): void {
   cadencePulse(ctx, W, H, t, 23);
   const plateW = W * 0.58;
   const plateH = H * 0.44;
+  // (L-15) the plate's own lane geometry, defined before every use
   const px = W * 0.21;
   const py = H * 0.24;
+
   const inP = 0.4 + 0.6 * clamp01(t / 600); // (C2) the plate cuts in seated
   ctx.save();
   ctx.globalAlpha = inP;
@@ -300,7 +304,10 @@ export function quoteCardScene(g: SceneCtx): void {
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
-    const standX = W * 0.885; // (P3.2) the presenter column
+    // (L-15) THE TORSO CLEARS THE PLATE. 0.885W let the leaning torso read
+    // as standing ON the quotation's right edge; the column steps right one
+    // register — the plate's edge stays clear, the reach still closes.
+    const standX = W * 0.895; // (P3.2) the presenter column
     let fx = standX;
     let walkPhase: number | undefined;
     let landAt: number | undefined;
@@ -450,14 +457,16 @@ export function stampCardScene(g: SceneCtx): void {
       // (RET-FIX-B) the ghost obeys the same containment law
       const gContain = Math.min(1, (plateW6 - 44) / (gtw + 88));
       ctx.scale(gContain, gContain);
-      ctx.strokeStyle = rgba(PALETTE.fail, 0.9);
+      // (L-05) THE STAMP READS RED AT COMPRESSION. The #C26253 family sat
+      // muted against ivory — the stamp deepens to the pressed-ink red.
+      ctx.strokeStyle = rgba('#A6392B', 0.95);
       ctx.lineWidth = 8 / gContain;
       roundRect(ctx, -gtw / 2 - 44, -66, gtw + 88, 132, 14);
       ctx.stroke();
       ctx.lineWidth = 3;
       roundRect(ctx, -gtw / 2 - 30, -52, gtw + 60, 104, 10);
       ctx.stroke();
-      ctx.fillStyle = rgba(PALETTE.fail, 0.9);
+      ctx.fillStyle = rgba('#A6392B', 0.95); // (L-05) pressed-ink red
       ctx.textBaseline = 'middle';
       drawSpaced(ctx, text, 0, 0, 8, 'center'); // (TEXT-03) drawSpaced
       ctx.restore();
@@ -617,7 +626,10 @@ export function auditCardScene(g: SceneCtx): void {
   // estate family's wall furniture hangs BEHIND the save artifact, the
   // study the film closes in (the report: "the gold estate study …
   // visible behind the audit card from 7:39 on").
-  scenePlate(ctx, W, H, g.chapterTone, 0.9, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'c8-audit') });
+  // (L-17) THE HANG LEAVES THE HEAD. The scene-keyed seat put the estate
+  // wall hang directly behind the presenter's crest; the hang moves to the
+  // pocket between the artifact and the figure lane.
+  scenePlate(ctx, W, H, g.chapterTone, 0.9, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'c8-audit'), seatX: 0.75 });
   // (C4/U3) THE COMPLETION BAND IS RESERVED GEOMETRY: the card grows one
   // step and the last row's zone ends ABOVE a dedicated completion strip
   // — the foot rule and the AUDIT COMPLETE chip sit in their own band
@@ -934,7 +946,10 @@ export function auditCardScene(g: SceneCtx): void {
     // a full-extension pole arm on the film's closing beat. On the save
     // beat the stance closes to 250px off the banner's measured edge
     // (clamped inside the frame and clear of the card's right edge).
-    let standX = W * 0.885;
+    // (L-16) THE STANCE LEAVES THE BORDER. 0.885W parked the walker at the
+    // crop guard — he read as queued at the frame's edge at 685–690s. The
+    // column seats at 0.862W (the reach envelope still closes on the card).
+    let standX = W * 0.862;
     if (mode === 'verdict') {
       // (FIX-A2 v2 — MEASURED) the stance closes to the ARTIFACT, not to
       // the banner. The banner's mid sits ~350px below the shoulder —

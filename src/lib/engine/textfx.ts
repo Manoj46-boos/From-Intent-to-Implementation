@@ -276,15 +276,18 @@ export function drawChapterCard(
   // the seal
   drawSeal(ctx, cx, py + ch * 0.24, ch * 0.13, 1);
   // the roman numeral — the gold display register
+  // (S-12b / M12) THE BROWSER-ONLY PROPERTY IS GONE. ctx.letterSpacing is
+  // ignored by node-canvas — the chapter card's roman numeral drew at
+  // different widths per target (browser vs Kaggle). One helper owns the
+  // behavior: drawSpaced paints identically everywhere and returns the
+  // drawn width.
   const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
   const roman = romans[Math.min(idx, romans.length - 1)];
   setFont(ctx, FONT_UI, 30, 800);
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '6px';
-  ctx.fillText(roman, cx, py + ch * 0.42);
-  ctx.letterSpacing = '0px';
+  drawSpaced(ctx, roman, cx, py + ch * 0.42, 6, 'center');
   // the hairline rule
   ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
   ctx.lineWidth = 1.4;

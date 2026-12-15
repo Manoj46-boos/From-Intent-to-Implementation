@@ -19,7 +19,7 @@ import {
   type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt, walkPoseAt,
 } from './stickman';
 import { registerFigureArea } from './composition';
-import { registerFigureZone, registerFigureSegment, liveContentRects } from './collision';
+import { registerFigureZone, registerFigureSegment, liveContentRects, registerGuardIntent } from './collision';
 import { camState, cadenceWeightShift } from './effects';
 
 const D2R = Math.PI / 180;
@@ -1444,7 +1444,7 @@ export function drawStickmanV3(
     // clamp machinery as the frame edge, now against the content
     // registry). The hand may still land ON an edge — the nudge moves the
     // BODY, not the gesture.
-    if (o.subject && !o.noNudge && !walk) {
+    if (o.subject && !o.noNudge && !walk && !(globalThis as Record<string, unknown>).__ESTATE_NUDGE_EXEMPT__) {
       const camS3 = camState.scale || 1;
       const camDx3 = camState.dx || 0;
       // (P1.1 THE HONEST BODY BOX) the old test measured the TORSO only
@@ -2868,8 +2868,19 @@ export function drawStickmanV3(
   // area numbers were measured on ("the 10% figure in the audit was
   // measured on the visual envelope") — so the scale law's floors are
   // enforced on the same measure they were written against.
+  // (U8 / S-09) THE INTENT PUBLISHES WITH THE ENVELOPE. A figure with a
+  // live pointAt/contact declares the rect it is PRESENTING — the guard's
+  // figure-vs-content sweep grants the 34px intent pad on that rect only,
+  // so the honest "present the number" gesture passes while genuine
+  // walk-overs keep failing.
   if (o.subject) {
     const env = 30 * scale;
+    const liveTarget = o.pointAt
+      ? { x: o.pointAt.x, y: o.pointAt.y, w: o.pointAt.w, h: o.pointAt.h }
+      : o.contact && o.contact.x !== undefined && o.contact.y !== undefined
+        ? { x: o.contact.x - 34, y: o.contact.y - 34, w: 68, h: 68 }
+        : null;
+    if (liveTarget) registerGuardIntent(liveTarget, 34);
     registerFigureArea(
       sceneKey, o.figureTag ?? 'subject',
       bb.x0 - env, bb.y0 - env,

@@ -210,6 +210,18 @@ console.log(`packaging title: ${FILM_TITLE}`);
 // so the default 10-minute cut rendered a mismatched timeline (chapters
 // 4-7 at ~460ms each, the audit close crushed to ~11s, 38/63 beats mute).
 const tl = buildTimeline(manifest, FPS, arg('cut') === 'full' ? SCRIPT : FIRST_UPLOAD_CUT);
+// (U12 / S-12c) THE LENGTH PROBE GATE. The film's advertised length drifted
+// with the word clock (estimator 12.98 min vs measured-TTS ~9.7 min) — the
+// packaging (title, chapters, thumbnails) is cut-length-dependent, so the
+// debut cut must land in its advertised band before an upload. The gate
+// asserts the band on every production render; --allow-length-drift is the
+// explicit offline override (QA renders on the estimator clock ship
+// video-only by design).
+const minutes = tl.durationMs / 60000;
+if (arg('cut') !== 'full' && (minutes < 9.5 || minutes > 10.75)) {
+  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 9.5–10.75 packaging band. Re-measure the manifest before upload.`);
+  if (!flag('allow-length-drift')) process.exit(1);
+}
 // (U1) --probe prints the cut's duration + frame count and exits — the
 // 10-minute envelope check without rendering a frame.
 if (flag('probe')) {
