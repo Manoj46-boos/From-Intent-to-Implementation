@@ -709,7 +709,7 @@ export function scenePlate(
   ctx.save();
   // (L-03) THE FURNITURE OBEYS THE PLATE STRENGTH — a scene can detune the
   // wall hang (citeCollapse: the ledger panel recedes behind the evidence).
-  ctx.globalAlpha = Math.min(1, 0.25 + strength);
+  ctx.globalAlpha = strength; // (L-03) the furniture obeys the plate strength directly
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   // the scene-keyed hang — three seats, two scales, deterministic per seed

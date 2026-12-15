@@ -450,7 +450,7 @@ export function portraitWallScene(g: SceneCtx): void {
   // near-black slab. The room's breathing key/counter pool law now seats a
   // soft warm counter-pool on that band: the wall reads as lit depth, not
   // as a dead column.
-  glowPool(ctx, W * 0.94, H * 0.42, W * 0.17, PALETTE.key, 0.13);
+  glowPool(ctx, W * 0.93, H * 0.42, W * 0.20, PALETTE.key, 0.30);
   scenePlate(ctx, W, H, 'gold', 0.9, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'c0-reunion') });
   // the portrait wall — a salon hang: 7 frames, different sizes
   const frameN = 7;
@@ -3321,7 +3321,10 @@ export function wealthRiverScene(g: SceneCtx): void {
       // it, and the chip steps down to the legend register (allowSmall)
       // when the lane is narrower than the 32px chip — the hero's glyph
       // band is untouchable, the chip adapts.
-      const heroRight = W * 0.5 + heroW / 2;
+      // (U4 follow-up) the seat measures the DRAWN hero — the numeral moved
+      // to the 0.32W lane, so the stale 0.5W anchor starved the lane and the
+      // chip fell to its no-draw fallback (an APAC data point lost).
+      const heroRight = heroCx + heroW / 2;
       const laneL = heroRight + 48;
       const laneR = W - 44; // (L-11) the chip keeps 44px off the frame edge
       // (UPGRADE-R4) the label falls back to a short form before the
@@ -3332,10 +3335,9 @@ export function wealthRiverScene(g: SceneCtx): void {
         `ASIA-PACIFIC \u00b7 $${apac}T`,
         `$${apac}T \u00b7 APAC BY 2030`,
       ];
-      const measureChip = (sz: number, text: string): number => {
-        setFont(ctx, FONT_UI, sz, 700, 'apac-chip', { raw: true });
-        return ctx.measureText(text.toUpperCase()).width + sz * 0.78 * 2;
-      };
+      // (L-11) the measure is the THEME's own chipWidth — the same floor and
+      // padding the draw uses, so the lane budget matches the drawn width.
+      const measureChip = (sz: number, text: string): number => chipWidth(ctx, text, sz);
       let chipText = chipVariants[0];
       let cSize = 30;
       let cw2 = measureChip(cSize, chipText) + 12;
@@ -3360,7 +3362,7 @@ export function wealthRiverScene(g: SceneCtx): void {
         // frame and the hero's glyph band asserts itself — the chip can
         // never deface the hero again without the gate failing.
         registerText('apac-chip', chipX, H * 0.155 - 2, cw2, 58, 1);
-        assertNoOverlap('hero-glyph-band', W * 0.5 - heroW / 2, heroBaseline - heroSize * 0.76, heroW, heroSize * 0.76, 0);
+        assertNoOverlap('hero-glyph-band', heroCx - heroW / 2, heroBaseline - heroSize * 0.76, heroW, heroSize * 0.76, 0); // (U4) the site anchors to the DRAWN hero lane
       }
       ctx.restore();
     }
