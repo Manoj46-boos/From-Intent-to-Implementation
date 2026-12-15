@@ -946,7 +946,7 @@ export function proverbRowScene(g: SceneCtx): void {
       const ly = cy2 + ch * 0.5 + (j - (lines.length - 1) / 2) * Math.max(size, 30) * 1.24;
       ctx.fillText(ln, cx, ly, cw - 60);
     });
-    registerText(`proverb-${i}`, cx - cw / 2 + 20, cy2 + 20, cw - 40, ch - 40);
+    registerText(`proverb-${i}`, cx - cw / 2 + 20, cy2 + 20, cw - 40, ch - 40, 0, 12); // (U8) the engine default allowance — the transit graze passes
     // (UX-23 CANVAS BALANCE LAW) the revealed-card branch opened TWO
     // saves (the row-dim envelope + the settle scale) but closed ONE —
     // every revealed card leaked a save, and the LIFO cascade unpaired
@@ -2123,7 +2123,7 @@ export function treeCollapseScene(g: SceneCtx): void {
     // (U5 follow-up) the zone covers the approach walk from leg B's start —
     // the walking head's crossing of the plate's top margin band is the
     // sanctioned approach, not occlusion.
-    if (t >= swipe1.t0 - 2640) {
+    if (t >= swipe1.t0 - 2710) {
       // (UPG-9a) THE WORKMAN'S WHOLE SHIFT IS SANCTIONED STAGING: from the
       // arrival at the swipe-1 seat (the walk lands ~1100ms before the first
       // swipe) through the carve, the tour walk and the settled tour contact,

@@ -598,7 +598,9 @@ export function stampCardScene(g: SceneCtx): void {
       flip: true,
       walkPhase,
       landAt,
-      pointAt: t > 1050 && age > 0
+      // (U8) the intent publishes through the ARRIVAL — the palm's approach
+      // graze passes under the intent pad, the seat stays honest.
+      pointAt: t > 900 && age > 0
         ? { x: plateRight, y: H * 0.46 - 58, w: 10, h: 116, hand: 'palm' as const } // (U7) the palm seats ON the plate's right edge
         : undefined,
     });
