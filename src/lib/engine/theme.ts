@@ -713,6 +713,15 @@ export function scenePlate(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   // the scene-keyed hang — three seats, two scales, deterministic per seed
+  // (VFX-REVIEW FIX-R / F-18) THE WALL ARCHITECTURE SITS IN THE PERCEPTIBLE
+  // BAND. On the data beats the hang measured 12 brightness points DARKER
+  // than its own wall (38 vs 51 avg) — the "architecture" read as a hole,
+  // not as furniture, exactly where the room needs depth (the report's
+  // F-18). The hang now seats in the lit band: a key-light pool behind the
+  // frame (the L-01 counter-pool class the film already ships), the canvas
+  // lifted one value step ABOVE the wall, the gold stroke at the hardware
+  // register and the engraving up one alpha step. The furniture reads —
+  // and still never competes with the data column.
   const h1 = hashStr(String(seed ?? family));
   const h2 = hashStr(String(seed ?? family) + '\u00b7y');
   const h3 = hashStr(String(seed ?? family) + '\u00b7s');
@@ -720,6 +729,7 @@ export function scenePlate(
   const seatY = 0.185 + (h2 - 0.5) * 0.06;
   const scaleK = 0.9 + h3 * 0.3;
   const wx = W * seatX, wy = H * seatY, ww = W * 0.10 * scaleK, wh = H * 0.24 * scaleK;
+  glowPool(ctx, wx + ww / 2, wy + wh / 2, Math.max(ww, wh) * 1.9, PALETTE.key, 0.22 * strength);
   // the companion frame — a salon wall, not a lone card
   const hasMate = h3 > 0.45;
   // (U6) the hang's KEEP-OUT footprint, measured before any drawing so
@@ -755,10 +765,13 @@ export function scenePlate(
     }
   }
   // the frame — the double mat: outer gilded band, inner bevel, canvas
-  ctx.fillStyle = rgba(PALETTE.bgMid, 0.62);
+  // (FIX-R / F-18) the canvas lifts one value step above the wall and the
+  // gold stroke carries the hardware register — the hang reads as lit
+  // architecture, not a recessed slot.
+  ctx.fillStyle = rgba(hexMix(PALETTE.bgMid, PALETTE.key, 0.30), 0.88);
   roundRect(ctx, wx, wy, ww, wh, 6);
   ctx.fill();
-  ctx.strokeStyle = rgba(PALETTE.gold, 0.62);
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.8);
   ctx.lineWidth = 3.2;
   roundRect(ctx, wx, wy, ww, wh, 6);
   ctx.stroke();
@@ -772,7 +785,7 @@ export function scenePlate(
   roundRect(ctx, wx + 9.5, wy + 9.5, ww - 19, wh - 19, 3);
   ctx.stroke();
   // the family's own engraving inside the mat
-  ctx.strokeStyle = rgba(PALETTE.ivory, 0.3);
+  ctx.strokeStyle = rgba(PALETTE.ivory, 0.42);
   ctx.lineWidth = 3;
   const cx = wx + ww / 2, cy = wy + wh / 2;
   if (family === 'estate') {

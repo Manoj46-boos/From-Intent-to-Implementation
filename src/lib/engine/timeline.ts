@@ -276,10 +276,30 @@ export function youtubeChapters(tl: Timeline): string {
  */
 export function interruptTimes(tl: Timeline, everyMs = 90000): number[] {
   const out: number[] = [];
-  let last = -Infinity;
+  // (VFX-REVIEW FIX-M / F-13) THE T=0 ARTIFACT IS GONE AND THE ROTATION
+  // FIRES MID-FILM. Three bugs made the 90s register rotation inert on
+  // the shipped cut: (1) `last` started at -Infinity, so the FIRST beat
+  // measured a ≥90s gap from nothing and the interject fired at t=0 —
+  // an artifact letterbox over the cold open; (2) the scheduler counted
+  // beats the draw filter EXCLUDES (commentPrompt, endScreen, the
+  // statement family), so it scheduled interjects the renderer threw
+  // away; (3) on this cut no data stretch between two host beats runs
+  // 90s — resetting the clock at every register change would keep the
+  // feature inert forever. The clock now runs on FILM time since the
+  // last interject (the wall-clock law the report specifies: "every
+  // ≈90 s of data register"), the interject only ever LANDS on a beat
+  // the draw filter would render (the excluded registers can never
+  // host it), and a beat that opens right on a chapter card re-anchors
+  // the clock — the card is itself the register change, so the film
+  // never stacks a letterbox on a silk wipe.
+  const EXCLUDED = new Set(['host', 'endScreen', 'commentPrompt', 'bigText', 'quoteCard', 'stampCard', 'purposeSentence', 'reckoning', 'tailChart']);
+  let last = tl.beats.length ? tl.beats[0].startMs : 0;
   for (const b of tl.beats) {
     const type = String(b.beat.scene.type);
-    if (type === 'host' || type.startsWith('big')) { last = b.endMs; continue; }
+    // a beat that opens on a fresh chapter card: the card WAS the re-cut
+    const ch = tl.chapters.find((c) => b.startMs >= c.startMs && b.startMs < c.endMs);
+    if (ch && b.startMs - ch.startMs <= 3000) { last = b.startMs; continue; }
+    if (EXCLUDED.has(type) || type.startsWith('big')) continue;
     if (b.startMs - last >= everyMs) { out.push(b.startMs); last = b.startMs; }
   }
   return out;

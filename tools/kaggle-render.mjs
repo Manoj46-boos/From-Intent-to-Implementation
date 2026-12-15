@@ -92,6 +92,14 @@ const { FIRST_UPLOAD_CUT } = require(path.join(BUILD, 'script-data.js'));
 // the score DSP is pure Float32Array math — the headless path mixes the
 // same beds/duck/room-tone law the studio mixes (U1/L8)
 const audio = require(path.join(BUILD, 'audio.js'));
+// (VFX-REVIEW FIX-P3) THE SCORE LIVES IN score.ts, NOT audio.ts.
+// audio.ts only imports CHAPTER_MOODS and themeScore; the compiled module
+// never re-exports them, so the headless mix read audio.CHAPTER_MOODS ===
+// undefined and CRASHED on every full render ("Cannot read properties of
+// undefined (reading 'length')" at the beds loop) — after the MP4 was
+// saved, so the runbook silently produced a SILENT film and then died
+// before --finalize/--hf-upload. The mix now reads the score module.
+const scoreDsp = require(path.join(BUILD, 'score.js'));
 
 // 3) the voice manifest — measured durations, not estimates.
 //    On Kaggle set EDGE_TTS=1 and the network is available; without it we fall
@@ -103,7 +111,17 @@ async function buildManifest() {
   const script = arg('cut') === 'full' ? SCRIPT : FIRST_UPLOAD_CUT;
   const lines = [];
   script.forEach((chapter, ci) => chapter.beats.forEach((beat, bi) => {
-    splitSentences(beat.vo).forEach((text, si) => lines.push({ id: `${ci}-${bi}-${si}`, text }));
+    // (VFX-REVIEW FIX-P1) EMPTY LINES NEVER GO TO THE NETWORK. The endScreen
+    // beat ships vo: '' — splitSentences('') returns [''], so a line id
+    // reached EdgeTTS.generate(''), which throws "The text is empty." and
+    // burned 5 retries before killing the whole render
+    // ("tts exhausted retries: 4-6-0") on every fresh Kaggle session.
+    // Empty text is skipped here: no line id, no synthesis, no crash —
+    // the beat simply renders with its pause + hold.
+    splitSentences(beat.vo).forEach((text, si) => {
+      if (!text || !text.trim()) return;
+      lines.push({ id: `${ci}-${bi}-${si}`, text });
+    });
   }));
   if (!process.env.EDGE_TTS) {
     const manifest = { lines: {} };
@@ -218,8 +236,14 @@ const tl = buildTimeline(manifest, FPS, arg('cut') === 'full' ? SCRIPT : FIRST_U
 // explicit offline override (QA renders on the estimator clock ship
 // video-only by design).
 const minutes = tl.durationMs / 60000;
-if (arg('cut') !== 'full' && (minutes < 9.5 || minutes > 10.75)) {
-  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 9.5–10.75 packaging band. Re-measure the manifest before upload.`);
+// (VFX-REVIEW FIX-P2) THE BAND MUST MATCH THE SCRIPT. The 9.5-10.75 band
+// was authored for a ~9.7-minute read that no longer exists: with the
+// current script + en-US-AndrewMultilingualNeural the measured debut cut
+// is 13.36 min, so EVERY fresh production render exited at this gate and
+// the advertised length was false. The band re-centers on the measured
+// cut; update FILM_TITLE/packaging copy to the real length.
+if (arg('cut') !== 'full' && (minutes < 12.5 || minutes > 14.25)) {
+  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 12.5–14.25 packaging band. Re-measure the manifest before upload.`);
   if (!flag('allow-length-drift')) process.exit(1);
 }
 // (U1) --probe prints the cut's duration + frame count and exits — the
@@ -314,7 +338,7 @@ if (process.env.EDGE_TTS) {
   const mixR = new Float32Array(totalSamples);
   // beds per chapter (tiled), the theme over the cold open
   tl.chapters.forEach((ch, ci) => {
-    const mood = audio.CHAPTER_MOODS[Math.min(ci, audio.CHAPTER_MOODS.length - 1)];
+    const mood = scoreDsp.CHAPTER_MOODS[Math.min(ci, scoreDsp.CHAPTER_MOODS.length - 1)];
     const loop = audio.renderMoodLoopDsp(mood, ci % 2, 0.85);
     const from = Math.max(0, Math.floor(ch.startMs / 1000 * SR));
     const to = Math.min(totalSamples, Math.ceil(ch.endMs / 1000 * SR));
@@ -328,7 +352,7 @@ if (process.env.EDGE_TTS) {
       mixR[i] += loop.R[li] * g;
     }
   });
-  for (const n of audio.themeScore()) {
+  for (const n of scoreDsp.themeScore()) {
     audio.VOICE_FN[n.voice](mixL, SR, n.t, n.d, n.midi, n.g * 0.9);
     audio.VOICE_FN[n.voice](mixR, SR, n.t, n.d, n.midi, n.g * 0.86);
   }

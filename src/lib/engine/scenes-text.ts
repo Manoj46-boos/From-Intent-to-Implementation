@@ -13,7 +13,7 @@ import {
 import { drawRule, letterbox, sealRing, goldMotes, cadencePulse, impactRing, microShake } from './effects';
 import { SceneCtx } from './scene-context';
 import { registerHeroArea, frameContext } from './composition';
-import { registerText, registerTextPair, assertNoOverlap } from './collision';
+import { registerText, registerTextPair, assertNoOverlap, registerGuardIntent } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
 import { setRevealFocus } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
@@ -101,6 +101,30 @@ export function bigTextScene(g: SceneCtx): void {
   });
   // the underline rule
   drawRule(ctx, textCx, cy + size * 0.9 + 30, W * 0.16, 0.75);
+  // (VFX-REVIEW FIX-N3 / F-12 / U-7) THE SUB-HEADLINE'S KEY PHRASE
+  // UNDERLINES AT ACT 2. The statement pivots held 17–23s on one static
+  // layout; at cadence act 2 a gold underline draws itself beneath the
+  // display block's key phrase (the gold line), measured to the text —
+  // the one-visible-addition-per-hold law, the RSA grammar the report
+  // prescribes for the statement family.
+  {
+    const act2 = clamp01((t - 6200) / 700);
+    if (act2 > 0 && lines.length > 0) {
+      const goldIdx = tone === 'gold' ? Math.min(1, lines.length - 1) : lines.length - 1;
+      const keyLn = lines[goldIdx];
+      const kw = Math.min(ctx.measureText(keyLn).width, W * 0.6);
+      const kly = cy + (goldIdx - (lines.length - 1) / 2) * size * 1.24;
+      ctx.save();
+      ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.92);
+      ctx.lineWidth = 3.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(textCx - kw / 2, kly + size * 0.72);
+      ctx.lineTo(textCx - kw / 2 + kw * easeOutCubic(act2), kly + size * 0.72);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
   ctx.restore();
   // (P3.1) the guard rect is the MEASURED line width — the old padded
   // box claimed 0.62W for lines that end short of it
@@ -289,11 +313,20 @@ export function quoteCardScene(g: SceneCtx): void {
     registerText('quote-plate', px + 66, qTopSafe - 30, Math.max(qMaxW2, attrW) + 68, qBlockH + 118, 0, 24);
   }
   // the attribution — bronze panel ink on the ivory plate (gate 4)
-  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
-  ctx.fillStyle = PANEL_INK.bronze;
-  drawSpaced(ctx, attribution.toUpperCase(), px + 90, py + plateH * 0.82, 3, 'left'); // (TEXT-03) drawSpaced
-  // the gold kicker rule under the attribution — the frame's value accent
-  drawRule(ctx, px + 90 + 130, py + plateH * 0.86, 110, 0.8);
+  // (VFX-REVIEW FIX-N1 / F-12 / U-7) THE HOLD'S SECOND ACT INKS THE
+  // ATTRIBUTION ON. The plate held one composition for the whole quote;
+  // at cadence act 2 the attribution line (and its gold kicker rule)
+  // wipes on left-to-right through the engine's own drawOnReveal — the
+  // document-under-construction grammar the report specifies for the
+  // statement holds. The witness figure stays; the plate visibly
+  // finishes assembling mid-hold.
+  drawOnReveal(ctx, px + 66, py + plateH * 0.76, plateW - 150, plateH * 0.16, act2, () => {
+    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+    ctx.fillStyle = PANEL_INK.bronze;
+    drawSpaced(ctx, attribution.toUpperCase(), px + 90, py + plateH * 0.82, 3, 'left'); // (TEXT-03) drawSpaced
+    // the gold kicker rule under the attribution — the frame's value accent
+    drawRule(ctx, px + 90 + 130, py + plateH * 0.86, 110, 0.8);
+  });
   ctx.restore();
   goldMotes(ctx, W, H, t, 0.5);
   // ── (B34) THE PRESENTER OWNS THE HOLD: quoteCard ran 15-45s holds on
@@ -401,6 +434,15 @@ export function stampCardScene(g: SceneCtx): void {
   const plateY6 = H * 0.28;
   estateCard(ctx, plateX6, plateY6, plateW6, plateH6, { tone: 'gold', shadow: 0.55 });
   registerText('stamp-plate', plateX6, plateY6, plateW6, plateH6, 0, 12); // (U7) doc plate: the palm's edge seat passes at the contact point, the body never does
+  // (VFX-REVIEW FIX-V / F-25) THE WITNESS'S APPROACH LANE. The every-frame
+  // sweep flagged ONE frame of the walk-in (172.467s measured): the swing
+  // fingertip grazes the plate's right margin 17px deep for ~66ms. The
+  // plate is THIS beat's presented object — the witness walks in to
+  // present it and his palm seats on its edge for the hold — so the scene
+  // publishes the plate as the guard's intent target: the 34px intent pad
+  // covers the fingertip's edge seat only; a body parked on the paper
+  // (deeper than the pad) still fails.
+  registerGuardIntent({ x: plateX6, y: plateY6, w: plateW6, h: plateH6 }, 34);
   const stampAt = 350;
   const age = t - stampAt;
   const inP = clamp01(t / 400);
@@ -470,6 +512,37 @@ export function stampCardScene(g: SceneCtx): void {
       ctx.textBaseline = 'middle';
       drawSpaced(ctx, text, 0, 0, 8, 'center'); // (TEXT-03) drawSpaced
       ctx.restore();
+    }
+  }
+  // (VFX-REVIEW FIX-N2 / F-12 / U-7) THE STAMP'S DATE LINE INKS ON AT
+  // ACT 2. The verdict hold carried one composition (stamp + sub) for
+  // 12–14s with only grain for motion. At cadence act 2 the stamp's
+  // date line — the FILED rule every stamped ledger page carries —
+  // wipes on through drawOnReveal at the document's top-right corner
+  // (the filing corner, inside the plate — the panel round bounced the
+  // first seat below the sub-line as clipped): the hold's second
+  // composition, the document visibly completing its record.
+  {
+    const act2 = clamp01((t - 6200) / 700);
+    if (act2 > 0) {
+      const dlX = plateX6 + plateW6 - 250;
+      const dlY = plateY6 + 40;
+      const dlW = 218;
+      drawOnReveal(ctx, dlX - 10, dlY - 16, dlW + 12, 36, act2, () => {
+        setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 10), 700);
+        ctx.fillStyle = rgba(PALETTE.ink, 0.72);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        drawSpaced(ctx, 'FILED', dlX, dlY, 3, 'left');
+        ctx.strokeStyle = rgba(PALETTE.ink, 0.5);
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([2, 7]);
+        ctx.beginPath();
+        ctx.moveTo(dlX + 76, dlY + 9);
+        ctx.lineTo(dlX + dlW - 10, dlY + 9);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      });
     }
   }
   if (age > 0) {
@@ -809,12 +882,18 @@ export function auditCardScene(g: SceneCtx): void {
     // rowH, and the size shrinks until lines × lead + descent clears
     // rowH − 8 — the tail can never reach the next row's kicker band.
     const qMaxW = cardW - 140;
+    // (VFX-REVIEW FIX-G) MEASURE AT THE DRAWN SIZE. Every fit loop below
+    // shrank qSize while setFont silently FLOORED the draw to 32px — the
+    // wrap measured at 22–30px and the glyphs painted at 32px, so long
+    // questions broke with orphan tails ("…exists | to…"?") and rows ran
+    // tight. The fit now measures at max(qSize, 32) — the size the
+    // glyphs actually draw at — and the floor is explicit.
     let qSize = 30;
-    setFont(ctx, FONT_UI, qSize, 600);
+    setFont(ctx, FONT_UI, Math.max(qSize, 32), 600);
     let wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
     while (wrap.length > 2 && qSize > 22) {
       qSize -= 2;
-      setFont(ctx, FONT_UI, qSize, 600);
+      setFont(ctx, FONT_UI, Math.max(qSize, 32), 600);
       wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
     }
     // (RET-FIX-A) the lead caps at 26 and the block starts at ry+46:
@@ -828,7 +907,7 @@ export function auditCardScene(g: SceneCtx): void {
     // 24px the longest questions still fit their ~89.5px rows.
     while (wrap.length > 1 && 46 + (wrap.length - 1) * qLead + qSize * 0.42 > rowH - 16 && qSize > 24) {
       qSize -= 2;
-      setFont(ctx, FONT_UI, qSize, 600);
+      setFont(ctx, FONT_UI, Math.max(qSize, 32), 600);
       wrap = wrapWords((s) => ctx.measureText(s).width, q.q, qMaxW, 99);
     }
     ctx.fillStyle = PALETTE.ink;

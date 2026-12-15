@@ -245,7 +245,24 @@ export const SCRIPT: ChapterSpec[] = [
         vo: 'One in three see the handover coming. Fewer than one in five think they\u2019re ready. That gap is this entire video.',
         pauseAfter: 500,
         voStyle: 'reveal',
-        scene: P('gapBars', 'c2-gap', { left: 33, right: 17, leftLabel: 'see it coming', rightLabel: 'feel ready' }),
+        // (VFX-REVIEW FIX-Q / F-16 / U-7) THE COMPOSITION LADDER GAINS ITS
+        // THIRD HERO FAMILY. Acts I\u2013II leaned on one ivory-plate-plus-
+        // giant-numeral template for ~40% of data time \u2014 statCards at
+        // 283s handed straight to gapBars at 301s, the same composition
+        // twice back-to-back (the report's measured tell). This beat was
+        // that second plate; it now stages the h51 vault ring \u2014 the
+        // gauge the film already owns \u2014 completing to exactly one
+        // third while the VO says "one in three", with the counter-stat
+        // on the term chip and the beat's own source docked. Same VO,
+        // same duration (the word clock rebuilds the timeline), one more
+        // register in the rotation.
+        scene: P('h51Lock', 'c2-gap-ring', {
+          pct: 33,
+          cap: 'SEE THE HANDOVER COMING',
+          chip: 'FEWER THAN 1 IN 5 FEEL READY',
+          syncNumeral: true,
+          source: 'Citi Wealth, 2026 Global Family Office Report (n=351)',
+        }),
       },
       {
         vo: 'UBS\u2019s 2026 report \u2014 three hundred and seven family offices, average net worth two-point-seven billion dollars \u2014 found that these are not amateur operations. Sixty percent run investment committees. Sixty-eight percent have formal performance measurement. Institutional-grade portfolios. And then: only thirty-five percent have a defined succession plan for the office itself. Only twenty-seven percent have any structured process to educate and prepare their heirs. Fewer than half have board-level governance.',

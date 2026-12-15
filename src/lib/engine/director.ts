@@ -875,9 +875,18 @@ export function drawFrame(
       ?? tl.captionLines.find((l) => l.words.some((w) => /reunion/i.test(w.w)) && l.end <= 45000);
     if (line) {
       const wStart = line.start + 400;
-      const wEnd = line.end - 200;
-      if (t >= wStart && t < wEnd) {
-      const promiseK = Math.min(clamp01((t - wStart) / 400), clamp01((wEnd - t) / 500));
+      // (VFX-REVIEW FIX-S / F-21) THE PROMISE IS A HELD PROP, NOT UI.
+      // The card's alpha was keyed to the ANCHOR LINE's own bounds — it
+      // popped in with the caption and popped out ~8s later, mid-scene:
+      // on the measured cut the hook's promised object existed on screen
+      // for a third of its window and read as UI appearing/disappearing.
+      // The card now INKS ON riding the anchor line and then HOLDS — a
+      // document on the wall — until the window's end, exiting with one
+      // 600ms ease that clears the frame before the host thesis plate's
+      // cut at 40.26s. The questions' own ink-on clocks are unchanged.
+      const wHoldEnd = 39500;
+      if (t >= wStart && t < 44500) {
+      const promiseK = Math.min(clamp01((t - wStart) / 400), clamp01((wHoldEnd - t) / 600));
       const GHOST_QS = [
         'WHO DECIDES?',
         'WHAT HAPPENS MONDAY?',

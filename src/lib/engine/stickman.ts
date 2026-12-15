@@ -94,10 +94,15 @@ export const POSES: Record<string, Pose> = {
     browRaise: 0.1, smile: 0.05,
   }),
   // hands folded low — the counsel's patient stance
+  // (VFX-REVIEW FIX-C) THE FOLD DROPS BELOW THE JAW. rAL 58 / lAL 52
+  // seated the folded grip AT the chin — at the duo rigs the mitt
+  // covered the mouth and the lower face (measured 465.1s: the left
+  // figure's hand merges with his jaw). rAL 46 / lAL 42 fold the hands
+  // at the sternum — the patient stance reads, the face stays clear.
   counsel: POSE({
     lean: -2, headTilt: 2,
-    rAU: 34, rAL: 58, rHand: 'grip',
-    lAU: 38, lAL: 52, lHand: 'grip',
+    rAU: 34, rAL: 46, rHand: 'grip',
+    lAU: 38, lAL: 42, lHand: 'grip',
     pelvisTilt: -2, shoulderTilt: 1.5,
     smile: 0.16,
   }),

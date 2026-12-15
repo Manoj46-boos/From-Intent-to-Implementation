@@ -123,8 +123,14 @@ const HOST_RIG = 2.72;
  */
 export function edgeTarget(
   p: { x: number; y: number; w: number; h: number },
-  fromX: number, pad = 28
+  fromX: number, pad = 46
 ): { x: number; y: number; w: number; h: number; hand: 'palm' } {
+  // (VFX-REVIEW FIX-B) pad 28 → 46: at the host rig the drawn palm is
+  // ~30px wide and the IK clearance clamp still seats it up to a
+  // half-width deep into the strip — 28px of air let the fingertip wedge
+  // kiss the glyphs (measured: the palm ON "at the balance sheet.",
+  // 356.5s production cut). 46px keeps the drawn palm + wedge clear of
+  // the plate at every rig the host register stages.
   const near = fromX < p.x + p.w / 2 ? p.x - pad : p.x + p.w + pad;
   return { x: near, y: p.y + p.h * 0.30, w: pad, h: p.h * 0.42, hand: 'palm' as const };
 }
@@ -368,31 +374,56 @@ export function hostScene(g: SceneCtx): void {
   // show, the bit ends before the argument begins (one 2-second beat,
   // then the room works).
   if (ledgerGag) {
+    // (VFX-REVIEW FIX-J / F-17) THE BIT REGISTERS AS A BIT. The old slam
+    // drew a 106px-wide book half-buried at the host's feet — measured on
+    // the production cut it reads as a white sliver for 2s and the film's
+    // recurring act-start bit never lands. The ledger now slams at the
+    // size the desk props already use: a 340px open ledger ON the desk
+    // edge with a contact shadow, a two-stage slam (the cover bangs open,
+    // the pages settle with a micro-bounce) and an impact ring at the
+    // instant of the bang. Same window, same fade-out clock — the
+    // composition law is untouched.
     const gagP = clamp01(t / 380);
     const gagOut = 1 - clamp01((t - 2000) / 420);
     if (gagOut > 0.01) {
-      const shake = microShake(t, 430, 5);
+      const slamAt = 300;
+      const shake = microShake(t, slamAt, 9);
       ctx.save();
       ctx.globalAlpha = 0.95 * gagOut;
-      ctx.translate(hx + 138 + shake.dx, deskEdgeY(H) + 10 + shake.dy);
-      const bw2 = Math.max(6, 106 * easeOutBack(gagP));
-      const bh2 = 62;
+      ctx.translate(hx + 168 + shake.dx, deskEdgeY(H) + 14 + shake.dy);
+      // the contact shadow — the desk-settle law every other prop follows
+      ctx.fillStyle = rgba('#02050B', 0.4 * gagOut);
+      ctx.beginPath();
+      ctx.ellipse(0, 34, 196, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (t >= slamAt && t < slamAt + 340) impactRing(ctx, 0, -6, t - slamAt, 50, 300);
+      const bw2 = Math.max(8, 170 * easeOutBack(gagP));
+      const bh2 = 96;
+      // the cover — one visible bang: the left cover rotates open over
+      // the first 220ms while the right page seats flat
+      const flipP = clamp01((t - 40) / 220);
+      ctx.save();
+      ctx.rotate((1 - easeOutBack(flipP)) * -0.5);
       ctx.fillStyle = '#191309';
-      roundRect(ctx, -bw2 - 7, -bh2 / 2 - 6, bw2 * 2 + 14, bh2 + 12, 9);
+      roundRect(ctx, -bw2 - 9, -bh2 / 2 - 8, bw2 * 2 + 18, bh2 + 16, 11);
       ctx.fill();
-      ctx.fillStyle = rgba(PALETTE.ivory, 0.96);
-      roundRect(ctx, -bw2, -bh2 / 2, bw2 - 3, bh2, 5);
+      ctx.restore();
+      // the pages — settle bounce keyed to the slam instant
+      const settle = 1 + (t >= slamAt && t < slamAt + 200 ? Math.sin(clamp01((t - slamAt) / 200) * Math.PI) * 0.03 : 0);
+      ctx.scale(settle, settle);
+      ctx.fillStyle = rgba(PALETTE.ivory, 0.97);
+      roundRect(ctx, -bw2, -bh2 / 2, bw2 - 4, bh2, 6);
       ctx.fill();
-      roundRect(ctx, 3, -bh2 / 2, bw2 - 3, bh2, 5);
+      roundRect(ctx, 4, -bh2 / 2, bw2 - 4, bh2, 6);
       ctx.fill();
       ctx.strokeStyle = rgba(PALETTE.gold, 0.75);
-      ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.moveTo(0, -bh2 / 2 + 4); ctx.lineTo(0, bh2 / 2 - 4); ctx.stroke();
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(0, -bh2 / 2 + 5); ctx.lineTo(0, bh2 / 2 - 5); ctx.stroke();
       ctx.strokeStyle = rgba(PALETTE.ink, 0.4);
-      ctx.lineWidth = 1.4;
-      for (let ry2 = -bh2 / 2 + 15; ry2 < bh2 / 2 - 11; ry2 += 12) {
-        ctx.beginPath(); ctx.moveTo(-bw2 + 13, ry2); ctx.lineTo(-14, ry2);
-        ctx.moveTo(14, ry2); ctx.lineTo(bw2 - 13, ry2); ctx.stroke();
+      ctx.lineWidth = 1.6;
+      for (let ry2 = -bh2 / 2 + 22; ry2 < bh2 / 2 - 16; ry2 += 17) {
+        ctx.beginPath(); ctx.moveTo(-bw2 + 20, ry2); ctx.lineTo(-18, ry2);
+        ctx.moveTo(18, ry2); ctx.lineTo(bw2 - 20, ry2); ctx.stroke();
       }
       ctx.restore();
     }
@@ -520,7 +551,13 @@ export function duoCounselScene(g: SceneCtx): void {
   let secondPoint: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
   if (mode === 'defer') {
     poseB = POSES.leanIn;
-    secondVariant = 'heir';
+    // (VFX-REVIEW FIX-I / F-14) THE DEFER CASTS THE SKEPTIC. The heir's
+    // differentiators (fringe, no glasses, brass tie) are all INSIDE the
+    // navy family — at 320px the two figures read as twins: same value
+    // coats, same skull, same silhouette. The Skeptic is two VALUE steps
+    // away (charcoal coat, steel rim, rolled sleeves, bulk build) — the
+    // casting law ("read WHO is talking") survives the thumbnail.
+    secondVariant = 'skeptic';
     // the Heir leans in — and (SC-12b) the POINT waits for the document:
     // the old static rect (0.30W) sat ~490px from his shoulder — past the
     // arm's ~260px envelope — so the pointing arm parked visibly short of
@@ -879,10 +916,10 @@ export function duoCounselScene(g: SceneCtx): void {
     ctx.save();
     const inP = clamp01((t - 350) / 600);
     ctx.globalAlpha = inP;
-    const cw = W * 0.46;
+    const cw = W * 0.40; // (VFX-REVIEW FIX-D) 0.46W → 0.40W: the plate's right foot sat in the defer gesture's raised-arm lane — the heir's forearm crossed the card's lower-right corner. Narrowing the card moves its foot out of the arm lane without touching the copy.
     const ch = H * 0.128;
     const cx = W / 2;
-    const cy = H * 0.052;
+    const cy = H * 0.040; // (VFX-REVIEW FIX-D) 0.052H → 0.040H: a step more air above the speakers' crests
     estateCard(ctx, cx - cw / 2, cy, cw, ch, { tone: 'gold', shadow: 0.35 });
     // the wrap MUST measure with the caption's own font — set it first
     // (SP FIX) THE DIALOG IS THE SMALLEST BODY TEXT NO MORE. The plate's
@@ -892,6 +929,25 @@ export function duoCounselScene(g: SceneCtx): void {
     // never lies about the line widths.
     setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR), 600);
     const capLines = wrapWords((w) => ctx.measureText(w).width, caption, cw - 90, 2);
+    // (VFX-REVIEW FIX-K / F-19) THE ORPHAN LAW FOLLOWS THE CAPTION PILL.
+    // The dialog plate wrapped with the raw width wrap — a one-word
+    // orphan ("West." centered alone under a full line) shipped on the
+    // defer beat. The pill's own H9 balancer (textfx.ts) walks one word
+    // down when the last row carries a single word under a much wider
+    // row; the plate now runs the same law so the dialog never ships a
+    // lone dangling word.
+    if (capLines.length > 1 && capLines[capLines.length - 1].split(/\s+/).filter(Boolean).length === 1) {
+      const prevW = ctx.measureText(capLines[capLines.length - 2]).width;
+      const lastW = ctx.measureText(capLines[capLines.length - 1]).width;
+      if (prevW > (cw - 90) * 0.62 && prevW + lastW > (cw - 90) * 0.66) {
+        const words = capLines[capLines.length - 2].split(/\s+/);
+        if (words.length > 2) {
+          const moved = words.pop() as string;
+          capLines[capLines.length - 2] = words.join(' ');
+          capLines[capLines.length - 1] = `${moved} ${capLines[capLines.length - 1]}`;
+        }
+      }
+    }
     const capSize = capLines.length > 1 ? 30 : 32;
     setFont(ctx, FONT_UI, capSize, 600);
     ctx.fillStyle = PALETTE.ink;
@@ -1344,11 +1400,20 @@ export function commentPromptScene(g: SceneCtx): void {
     // tapered gold wedge fills under the curve — a real speech tail that
     // grows out of the plate and lands on the speaker, with the stroke
     // reading as its edge.
-    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.40 * inP);
+    // (VFX-REVIEW FIX-L / F-22) THE TAIL IS A TAPERED TAIL, NOT A LASER.
+    // On the production cut the 2.6px curve + its 0.40-alpha under-fill
+    // measured ~5px of visible ink on the navy wall — the rendered read
+    // at 750.1s is exactly the report's "thin laser line": a pointer-ray
+    // with two node dots aimed at the speaker. The wedge now carries the
+    // film's own gold at a readable alpha with a wider base and a
+    // heavier edge stroke, and the node dots shrink one step: the
+    // connection reads as a tapered speech tail growing out of the
+    // plate, not a ray.
+    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.72 * inP);
     ctx.beginPath();
-    ctx.moveTo(x0, y0 - 11);
+    ctx.moveTo(x0, y0 - 16);
     ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 60, x1, y1);
-    ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 44, x0, y0 + 11);
+    ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 44, x0, y0 + 16);
     ctx.closePath();
     ctx.fill();
     ctx.beginPath();
@@ -1357,10 +1422,10 @@ export function commentPromptScene(g: SceneCtx): void {
     ctx.stroke();
     ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);
     ctx.beginPath();
-    ctx.arc(x1, y1, 3.4, 0, Math.PI * 2);
+    ctx.arc(x1, y1, 2.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(x0, y0, 3.4, 0, Math.PI * 2);
+    ctx.arc(x0, y0, 2.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -1431,9 +1496,31 @@ export function endScreenScene(g: SceneCtx): void {
       setFont(ctx, FONT_UI, Math.max(18, LABEL_FLOOR - 12), 800);
       ctx.fillStyle = PANEL_INK.bronze;
       ctx.fillText(`${qi + 1} \u00b7 ${q.kicker}`, ax + 36, qy);
-      setFont(ctx, FONT_UI, 30, 600, 'audit-question', { raw: true });
+      // (VFX-REVIEW FIX-G) MEASURE AT THE DRAWN SIZE. The question drew
+      // through setFont's label floor at 32px while wrapWords measured at
+      // 30px — the wrap widths ran ~6% short and long questions broke
+      // with orphan tails ("…exists | to…"?"). Measure at the floored
+      // size so the wrap is honest.
+      setFont(ctx, FONT_UI, Math.max(30, LABEL_FLOOR), 600, 'audit-question', { raw: true });
       ctx.fillStyle = PALETTE.ink;
       const qLines = wrapWords((w2) => ctx.measureText(w2).width, q.q, aw - 76, 2);
+      // (VFX-REVIEW FIX-G2 / F-09) THE ORPHAN LAW CLOSES THE WRAP. The
+      // measure-at-drawn-size law made the wrap honest (32px in, 32px
+      // drawn) — and the honest wrap of Q4 still left a one-word orphan
+      // tail ("to…"?). The film's own caption balancer (textfx H9) walks
+      // one word down when a single-word last row sits under a much wider
+      // row; the save artifact's questions run the same law — the wrap is
+      // balanced, no orphan, at the honest size.
+      if (qLines.length === 2) {
+        const lastWords = qLines[1].split(/\s+/).filter(Boolean);
+        const firstWords = qLines[0].split(/\s+/).filter(Boolean);
+        const firstW = ctx.measureText(qLines[0]).width;
+        if (lastWords.length === 1 && firstWords.length > 2 && firstW > (aw - 76) * 0.62) {
+          const moved = firstWords.pop() as string;
+          qLines[0] = firstWords.join(' ');
+          qLines[1] = `${moved} ${qLines[1]}`;
+        }
+      }
       qLines.forEach((ln, lj) => {
         ctx.fillText(ln, ax + 36, qy + 30 + lj * 34);
       });

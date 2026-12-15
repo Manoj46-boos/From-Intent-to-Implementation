@@ -886,6 +886,13 @@ function drawHead(
     // carries VOLUME above the skull line, a side part sweeps back off
     // the forehead, a sideburn anchors the ear and a nape lock breaks the
     // skull line at the back — the head reads as groomed estate counsel.
+    // (VFX-REVIEW FIX-H3 / F-10) THE NOTCHED CAP IS GONE. The old crest
+    // ended at 0.9rx and the front hairline dove in through a control
+    // point that put a hard STEP in the silhouette — at 1080p the groom
+    // read as a notched swim-cap. The crest quadratic now extends to
+    // 1.14rx (volume clearly breaking the skull line on BOTH axes) and
+    // the front hairline sweeps in one smooth curve — no step, a real
+    // haircut silhouette at every rig the film stages.
     ctx.save();
     ctx.translate(hairSway * 0.4, 0);
     ctx.fillStyle = rgba(spec.face.hairTone, 0.96);
@@ -895,10 +902,10 @@ function drawHead(
     ctx.quadraticCurveTo(-rx * 1.1, ry * 0.16, -rx * 0.97, ry * 0.3);
     ctx.quadraticCurveTo(-rx * 0.88, ry * 0.36, -rx * 0.84, ry * 0.18);
     // up the back of the skull, over a crest that breaks the skull line
-    ctx.quadraticCurveTo(-rx * 1.02, -ry * 0.78, -rx * 0.3, -ry * 1.1);
-    ctx.quadraticCurveTo(rx * 0.55, -ry * 1.26, rx * 0.9, -ry * 0.55);
-    // the front hairline — swept back off the forehead
-    ctx.quadraticCurveTo(rx * 0.93, -ry * 0.3, rx * 0.55, -ry * 0.38);
+    ctx.quadraticCurveTo(-rx * 1.06, -ry * 0.84, -rx * 0.3, -ry * 1.12);
+    ctx.quadraticCurveTo(rx * 0.62, -ry * 1.3, rx * 1.14, -ry * 0.44);
+    // the front hairline — one smooth sweep, the notch step dropped
+    ctx.quadraticCurveTo(rx * 1.0, -ry * 0.18, rx * 0.52, -ry * 0.4);
     ctx.quadraticCurveTo(rx * 0.02, -ry * 0.62, -rx * 0.5, -ry * 0.52);
     ctx.quadraticCurveTo(-rx * 0.82, -ry * 0.44, -rx * 0.99, -ry * 0.02);
     ctx.closePath();
@@ -940,7 +947,7 @@ function drawHead(
       ctx.beginPath();
       ctx.moveTo(-rx * 0.9, -ry * 0.18);
       ctx.quadraticCurveTo(-rx * 0.96, -ry * 0.72, -rx * 0.3, -ry * 1.04);
-      ctx.quadraticCurveTo(rx * 0.5, -ry * 1.2, rx * 0.86, -ry * 0.5);
+      ctx.quadraticCurveTo(rx * 0.62, -ry * 1.24, rx * 1.1, -ry * 0.42);
       ctx.stroke();
     }
     ctx.restore();
@@ -1097,10 +1104,18 @@ function drawHead(
     ctx.stroke();
   }
   // the round glasses — the Principal's thumbnail signature (B10)
+  // (VFX-REVIEW FIX-H1 / F-10) THE GLASSES STEP OFF THE FACE'S THROAT.
+  // The old 0.32rx lenses on 0.42rx centers put the frames' outer span at
+  // ~74% of the skull width and their rims at the brow's own weight — at
+  // 1080p the face read as a pair of spectacles with a person behind them
+  // (the report's mascot tell). The lenses drop to 0.24rx on the SAME
+  // centers (the eyes stay the anchor), the rims thin one weight step and
+  // the bridge keeps its curve: the glasses read as hardware on the face,
+  // the brows and eyes carry the expression — the After Skool law.
   if (spec.face.glasses) {
-    const lensR = rx * 0.32 * featureK;
+    const lensR = rx * 0.24 * featureK;
     ctx.strokeStyle = rgba('#101A30', 0.88);
-    ctx.lineWidth = Math.max(1.8, rx * 0.09 * featureK);
+    ctx.lineWidth = Math.max(1.5, rx * 0.062 * featureK);
     ctx.beginPath();
     ctx.arc(-eyeGap, eyeY, lensR, 0, Math.PI * 2);
     ctx.stroke();
@@ -1144,10 +1159,22 @@ function drawHead(
   ctx.strokeStyle = ink;
   ctx.lineWidth = Math.max(2.0, rx * 0.12);
   if (talk <= 0.02) {
-    // the resting mouth — the composed half-smile
+    // (VFX-REVIEW FIX-H2 / F-10) THE CLOSED TWO-LINE SMILE. The resting
+    // mouth was one wide quadratic grin spanning half the face — at 1080p
+    // it read as a bared-teeth smile arc and the "tailored estate counsel"
+    // read as a cartoon mascot. The resting mouth is now a CLOSED smile:
+    // a short lip line over a shallow smile curve (two strokes, a third
+    // of the old width) — the mouth is quiet, the smile lives in the
+    // cheeks/brows, exactly how the premium stick-man brands keep
+    // expression out of the mouth.
+    const smileK = 0.5 + pose.smile * 1.6; // subtle depth, still scrub-safe
     ctx.beginPath();
-    ctx.moveTo(-rx * 0.22, mouthY);
-    ctx.quadraticCurveTo(rx * 0.02, mouthY + ry * (0.1 + pose.smile * 0.12), rx * 0.3, mouthY - ry * 0.02);
+    // the upper lip line — nearly level, short
+    ctx.moveTo(-rx * 0.13, mouthY - ry * 0.015);
+    ctx.quadraticCurveTo(rx * 0.02, mouthY - ry * 0.045, rx * 0.15, mouthY - ry * 0.01);
+    // the lower smile curve — shallow, closed against the lip line
+    ctx.moveTo(-rx * 0.11, mouthY + ry * 0.005);
+    ctx.quadraticCurveTo(rx * 0.02, mouthY + ry * (0.045 + smileK * 0.05), rx * 0.13, mouthY + ry * 0.008);
     ctx.stroke();
   } else {
     const open = clamp01(talk);
@@ -1366,7 +1393,13 @@ export function drawStickmanV3(
   const walk = o.walkPhase !== undefined
     ? walkPoseAt(o.walkPhase, o.flip ? -1 : 1)
     : null;
-  let pose = walk ? blendPose(o.pose, walk, 0.9) : o.pose;
+  // (VFX-REVIEW FIX-E) THE STRIDE OWNS ALL OF THE BODY. The 0.9 blend
+  // leaked 10% of the scene pose into the walk — on beats where the
+  // scene pose carried a raised arm, the walker crossed the type column
+  // with a semi-raised arm and the hand landed on the copy (measured:
+  // the "Two warnings." host walk at 64.2s). The stride now blends 100%
+  // while live; the scene pose returns the frame the stride ends.
+  let pose = walk ? blendPose(o.pose, walk, 1) : o.pose;
   if (walk) {
     // (P3.1 THE GAIT LEAN CLAMP) the audit's 25° mid-stride pitch came
     // from the SCENE's arrival pose leaking through the 0.9 walk blend
@@ -1944,8 +1977,14 @@ export function drawStickmanV3(
   // without the gold PIPING that ran hip to shoe.
   // (FRAME-AUDIT U3) the far leg's rim rises 0.34 → 0.50 — the far leg
   // keeps its material read AND survives the silhouette at data rigs.
-  taperStroke(ctx, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.kx, farLeg.ky, 11.4 * scale, 9.4 * scale, { ink: true, rim: true, rimAlpha: 0.50 });
-  taperStroke(ctx, farLeg.kx, farLeg.ky, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, rimAlpha: 0.46 });
+  // (VFX-REVIEW FIX-E3) THE FAR LEG WEARS THE TROUSERS TOO. The far leg
+  // drew in the generic ink default (#1B2A44) while the near leg took the
+  // trousers mix — two different materials on one pelvis, fusing into a
+  // slab at data rigs. The far leg now takes the trousers tone one value
+  // step deeper (cloth in shade, same species).
+  const legFarTone = hexMix(spec.trousers, '#0A1424', 0.30);
+  taperStroke(ctx, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.kx, farLeg.ky, 11.4 * scale, 9.4 * scale, { ink: true, tone: legFarTone, rim: true, rimAlpha: 0.50 });
+  taperStroke(ctx, farLeg.kx, farLeg.ky, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, { ink: true, tone: legFarTone, rimAlpha: 0.46 });
   // (B4) the knee cap — the bend reads as a joint, not a notch
   // (U11d) + the normal bridge across the two segment normals
   // (FIX-R2) the cap shrinks a step — at rig 2.7+ the 7.6 disc read as a
@@ -2461,7 +2500,11 @@ export function drawStickmanV3(
     const seamTopY = pelvisY + 20 * scale;
     const seamBotX = (nearLeg.ax + farLeg.ax) / 2;
     const seamBotY = (nearLeg.ay + farLeg.ay) / 2 - 6 * scale;
-    taperStroke(ctx, seamTopX, seamTopY, seamBotX, seamBotY, 1.0 * scale, 2.6 * scale, { ink: true, tone: hexMix(spec.trousers, '#0A1424', 0.45), rim: false });
+    // (VFX-REVIEW FIX-E2) THE SEAM CARRIES AT PLAYBACK SIZE. The old
+    // 1.0→2.6-unit taper at a 10% tone step dissolved at 480p — the
+    // lower body still read as one skirt slab (measured h51Lock 613.2s).
+    // The seam widens to 1.8→3.4 units and deepens one tone step.
+    taperStroke(ctx, seamTopX, seamTopY, seamBotX, seamBotY, 1.8 * scale, 3.4 * scale, { ink: true, tone: hexMix(spec.trousers, '#0A1424', 0.58), rim: false });
   }
   // (R3) the knee disc is CLOTH: <= half the calf's half-width, seated in
   // the thigh's own tone - never a lighter bolt pasted on the pant leg.

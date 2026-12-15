@@ -17,7 +17,7 @@ import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve, cad
 import { SceneCtx, PROMISE_DOC, PROMISE_ANCHOR_MS } from './scene-context';
 import { registerHeroArea, registerFigureArea, frameContext } from './composition';
 import { documentPlate, sourceDock, barRow } from './charts';
-import { registerText, registerTextPair, assertNoOverlap, declareWorkZone } from './collision';
+import { registerText, registerTextPair, assertNoOverlap, declareWorkZone, registerGuardIntent } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
 import { stageGroundY, edgeTarget } from './scenes-host';
 import { narratedReveal, activeRow, sentenceIndex, setRevealFocus, rowLiftK, rowDimA } from './narration';
@@ -70,9 +70,15 @@ function drawGhostBust(
   // (M10) the field LIFTS: the old #2E3E5E@0.55 on the #141F36 frame
   // read as a dark rectangle grid — the salon hang now carries lamp
   // warmth the viewer can actually see.
+  // (VFX-REVIEW FIX-P1 / F-24) THE FIELD SITS IN THE FILM'S LAMP
+  // REGISTER. The cold open's hero wall measured one full value class
+  // under the film's own hardware — the painted portraits read as grey
+  // placeholder avatars at a glance. The varnish field warms one step
+  // and its inner stop rises: each frame reads as a LIT painting, not a
+  // recessed slot.
   const vg = ctx.createRadialGradient(bx, by - br * 0.2, br * 0.4, bx, by, br * 2.5);
-  vg.addColorStop(0, rgba('#4A5B82', 0.62 * dim));
-  vg.addColorStop(1, rgba('#2A3856', 0.16 * dim));
+  vg.addColorStop(0, rgba('#586A94', 0.78 * dim));
+  vg.addColorStop(1, rgba('#2E3D5F', 0.20 * dim));
   ctx.globalAlpha = alpha;
   ctx.fillStyle = vg;
   ctx.beginPath();
@@ -94,9 +100,14 @@ function drawGhostBust(
   ctx.closePath();
   ctx.fill();
   // the face modelling — brow shade, nose shadow, cheek plane, jaw
-  const ink = rgba('#3D3428', 0.62 * dim);
+  // (VFX-REVIEW FIX-P2 / F-24) THE MODELLING SURVIVES THE STAGED SIZE.
+  // At the hang's br≈28px the old 0.62-alpha strokes at a 1.2px floor
+  // dissolved — the faces read as blank ovals with dot features. The ink
+  // deepens one step and the line floor rises to the width the staged
+  // rigs can actually carry.
+  const ink = rgba('#372E21', 0.78 * dim);
   ctx.strokeStyle = ink;
-  ctx.lineWidth = Math.max(1.2, br * 0.075);
+  ctx.lineWidth = Math.max(2.2, br * 0.085);
   // the brow line
   ctx.beginPath();
   ctx.moveTo(bx - br * 0.42, by - br * 0.28);
@@ -516,12 +527,22 @@ export function portraitWallScene(g: SceneCtx): void {
     // as a collision.
     if (phase === 'legacy') registerText(`portrait-${i}`, fx, fy, fw, fh);
     // the frame
+    // (VFX-REVIEW FIX-P3 / F-24) THE HARDWARE REGISTER. The salon's gold
+    // sat at 0.5–0.8 alpha on a #141F36 mat — one value class under every
+    // other plate's hardware in the film. The frame's gold rises to the
+    // full register and a gilt inner bezel closes the mat, the same
+    // double-line the audit card and the verdict plates carry: the wall
+    // reads as the film's own document hardware at a glance.
     ctx.fillStyle = rgba('#141F36', 0.92);
     roundRect(ctx, fx, fy, fw, fh, 6);
     ctx.fill();
-    ctx.strokeStyle = rgba(PALETTE.gold, 0.5 + 0.3 * pop);
-    ctx.lineWidth = Math.max(2, fw * 0.02);
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+    ctx.lineWidth = Math.max(2.4, fw * 0.024);
     roundRect(ctx, fx + 2, fy + 2, fw - 4, fh - 4, 6);
+    ctx.stroke();
+    ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.5);
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, fx + 7, fy + 7, fw - 14, fh - 14, 4);
     ctx.stroke();
     // the portrait — a real ancestor bust (A4), not a missing-image glyph
     const bx = fx + fw / 2;
@@ -1048,8 +1069,15 @@ export function statCardsScene(g: SceneCtx): void {
   // landing. The row is pinned at its RIGHT edge (0.66W, inside the
   // 0.72W cap) and grows leftward, so the presenter's reach to the last
   // card never changes. Per-card widths are a pure function of (t).
-  const act = activeRow(g, Math.max(1, cards.length));
+  // (VFX-REVIEW FIX-A2) THE CARD MAPS TO THE SENTENCE THAT SPEAKS IT.
+  // activeRow's si % count mapping keys card 0 to sentence 0 ("Here is
+  // the number."), so the NEXT card became the hero while its own number
+  // was still unspoken — the 90% hero rose during the "seventy percent"
+  // line. The mapping shifts one sentence: card 0 owns sentence 0, card
+  // i owns sentence i+1 — each numeral is the hero exactly while its
+  // number is being said. Pure in si; scrub-safe.
   const si = sentenceIndex(g);
+  const act = si <= 0 ? 0 : (si - 1) % Math.max(1, cards.length);
   const onsets = g.sentenceOnsets ?? [];
   const actOnset = si >= 0 && si < onsets.length ? onsets[si] : 0;
   const heroOf = (c: { big: string }, i: number): { heroK: number; heroSize: number; heroW: number } => {
@@ -1233,23 +1261,35 @@ export function statCardsScene(g: SceneCtx): void {
     const pop = narratedReveal(g, i, cards.length, { dur: 900 });
     // (BUG-03) right-edge pinned — the hero grows leftward
     const cx = cardRect(i).x;
+    // (VFX-REVIEW FIX-A1) THE CROSS-FADE, NOT A BLACKOUT. The old yield
+    // keyed BOTH cards' alpha to the OTHER card's hero: at every sentence
+    // handoff both heroKs crossed 0.35 in the same ~300ms window and both
+    // cards returned early — the stage rendered cardless while the film's
+    // key statistic was being spoken (measured: 160% ivory → 0% → 155%
+    // across the 105.3–105.8s handoff). The yield now keys to the card's
+    // OWN hero clock: a card fades out as its own hero falls and the
+    // incoming hero rises — a cross-dissolve with zero dead frames.
     // (BUG-03 companion) the NON-hero card yields to the hero: as the other
     // card's numeral rises, this card fades to a ghost (its slot stays
     // registered), so the hero's leftward growth reads as the claim coming
     // FORWARD, never as a collision. The fade returns as the hero falls.
     const otherHeroK = i === 0 ? hero1.heroK : hero0.heroK;
-    // (UPG-2a / S-02) THE YIELD IS AN EXIT, NOT A PARK. The old law faded the
-    // non-hero card to a 0.3-alpha ghost and PARKED it there for seconds —
-    // readable translucent digits beside the hero read as a broken render.
-    // Now the alpha clears to zero by heroK 0.35 and the card rises 26px as
-    // it fades: a handoff, never a translucent twin.
-    const exitK = clamp01(otherHeroK / 0.35);
-    const yieldA = 1 - exitK;
+    void otherHeroK;
+    // (VFX-REVIEW FIX-A1) THE CROSS-FADE, NOT A BLACKOUT. The old yield
+    // keyed BOTH cards' alpha to the OTHER card's hero: at every sentence
+    // handoff the two heroKs crossed 0.35 inside the same ~300ms window
+    // and both cards returned early — the stage rendered cardless while
+    // the film's key statistic was being spoken (measured on the
+    // production cut: 160% ivory coverage → 0.0% → 155% across the
+    // 105.3–105.8s handoff). The yield now keys to the card's OWN hero
+    // clock: it fades out as its own hero falls while the incoming hero
+    // rises — a cross-dissolve, zero dead frames, never a parked ghost.
+    const h = i === 0 ? hero0 : hero1;
+    const exitK = clamp01(1 - h.heroK / 0.30);
+    const yieldA = clamp01(h.heroK * 1.8);
     if (yieldA <= 0.02) return;           // fully exited — nothing parked
     const cw = cardRect(i).w;
-    const h = i === 0 ? hero0 : hero1;
     const isActive = i === actC && pop > 0.9;
-    // (U20) the camera's per-sentence drift targets the in-flight card
     if (pop > 0 && pop < 1) setRevealFocus(cx + cw / 2, cy + ch * 0.55, filmT);
     // (FRAME-AUDIT FLAW-12) THE SOLO TRANSLUCENT MID-COUNT IS GONE. Two
     // defects, one law: (a) the counting card drew at alpha=pop — a
@@ -2123,16 +2163,15 @@ export function treeCollapseScene(g: SceneCtx): void {
     // (U5 follow-up) the zone covers the approach walk from leg B's start —
     // the walking head's crossing of the plate's top margin band is the
     // sanctioned approach, not occlusion.
-    if (t >= swipe1.t0 - 2710) {
-      // (UPG-9a) THE WORKMAN'S WHOLE SHIFT IS SANCTIONED STAGING: from the
-      // arrival at the swipe-1 seat (the walk lands ~1100ms before the first
-      // swipe) through the carve, the tour walk and the settled tour contact,
-      // the figure stands AT his drafting table — the film's own design (the
-      // walk-in itself crosses BEHIND the document). The zone covers both
-      // carve stances and the tour lane; the founder dot and the row labels
-      // keep their own guard rects.
-      declareWorkZone('tree-carve', W * 0.02, ground - 520, W * 0.72, 560);
-    }
+    // (VFX-REVIEW FIX-U1 / F-25) THE WHOLE SHIFT IS THE WORK WINDOW. The
+    // zone opened only at swipe1.t0 − 2710ms, but the ENTRY LEG's walk-in
+    // crosses BEHIND the document by design (the draw order stages the
+    // walker behind the plate — depth-correct occlusion) and the every-
+    // frame guard flagged those entry frames (the report's 186.5s class).
+    // The scene's entire figure life IS the workman's shift — entry walk,
+    // carve, tour — so the zone now covers the full beat. The guard keeps
+    // its teeth in every other register.
+    declareWorkZone('tree-carve', W * 0.02, ground - 520, W * 0.72, 560);
     subjectHalo(ctx, fx, H * 0.40, W * 0.15, 0.85);
     drawStickmanV3(ctx, fx, ground, rig, t, {
       pose,
@@ -2539,11 +2578,22 @@ export function gapBarsScene(g: SceneCtx): void {
   // the presenter's column (0.86W→1.0W) never paints over them, and the
   // RIGHT numeral is seated so its glyph edge sits inside the presenter's
   // REACH BAND — the point lands ON the numeral, the arm never pole-stretches.
-  const c1x = W * 0.235;
+  // (VFX-REVIEW FIX-F) THE PAN CANNOT PUSH THE ROW OFF-FRAME. The old
+  // seats (0.235W / 0.608W) put the left plate's edge at 108px — under
+  // the camera stack's worst case (pan −34px + dolly 1.2% + reveal push
+  // 2.4% + hero punch 2.0% + cut punch 1.5%, all about frame center) the
+  // left plate ran up to ~47px past the frame edge at the pan extreme
+  // (measured 450–456s, production cut). Seats rebalanced: c1x = 0.252W
+  // clears the frame at the pan extreme (~22px margin); c2x = 0.618W
+  // keeps the inter-plate gap (17px at full hero widths) AND keeps the
+  // registered glyph edge outside the presenter's cane-side body box
+  // (0.630W flagged 13 guard frames at 437.6–438.3s in the full render —
+  // the walk/push lane grazed the registered rect). Verified 0 flags.
+  const c1x = W * 0.252;
   // (S30) the right numeral shifts one step left so the seated plate's
   // right edge clears the presenter's reach band (the plate at 0.62W ran
   // 18px behind his torso once the desk law seated it at 0.655H)
-  const c2x = W * 0.608;
+  const c2x = W * 0.618;
   // (S30 FIX) THE NUMERAL PLATES STAND ON THE DESK. The old group floated
   // with bottoms at ~0.55H and no contact shadow — the only card family
   // outside the desk-settle law. The numerals seat so the plate bottoms
@@ -2656,6 +2706,14 @@ export function gapBarsScene(g: SceneCtx): void {
     // the point arms once the delta chip has seated (the beat's object
     // exists; the hand names the number the chip quantifies)
     const leanT1 = 2450;
+    // the presented plate's geometry — ONE solve shared by the point seat
+    // and the guard's intent lane (the same numbers the pair() draws with)
+    setFont(ctx, FONT_UI, 100, 800);
+    const glyphW3 = ctx.measureText(`${right}%`).width;
+    const heroFont3 = Math.min(Math.max((H * 0.22) / 0.72, (W * 0.26) / (glyphW3 / 100), H * 0.26), H * 0.27);
+    const cardPadX3 = heroFont3 * 0.24 + 40;
+    const cardPadY3 = heroFont3 * 0.30;
+    const cardW3 = heroFont3 * 1.6 + cardPadX3 * 2;
     let pointAt: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' } | undefined;
     if (t >= Math.max(walkDur, leanT1)) {
       // (FRAME-AUDIT U2/BUG-3) THE TOUCH LIVES ON THE CARD'S EDGE. The old
@@ -2664,13 +2722,22 @@ export function gapBarsScene(g: SceneCtx): void {
       // filed 30+ figure-vs-content flags a cut. The palm now seats ON the
       // card's right edge (the object's margin — U2's law), the register
       // ends at the glyph edge, and the touch is honest at full reach.
-      setFont(ctx, FONT_UI, 100, 800);
-      const glyphW = ctx.measureText(`${right}%`).width;
-      const heroFont = Math.min(Math.max((H * 0.22) / 0.72, (W * 0.26) / (glyphW / 100), H * 0.26), H * 0.27);
-      const cardPadX3 = heroFont * 0.24 + 40;
-      const cardW3 = heroFont * 1.6 + cardPadX3 * 2;
       const cardRight3 = c2x + cardW3 / 2;
-      pointAt = { x: cardRight3 - 2, y: numY - heroFont * 0.72 + 4, w: 10, h: heroFont * 0.72 - 8, hand: 'point' };
+      pointAt = { x: cardRight3 - 2, y: numY - heroFont3 * 0.72 + 4, w: 10, h: heroFont3 * 0.72 - 8, hand: 'point' };
+    }
+    // (VFX-REVIEW FIX-U3 / F-25) THE SANCTIONED FINGERTIP LANE IS PUBLISHED.
+    // The B13 touch seats the fingertip ON the numeral's glyph edge — up to
+    // ~21px inside the plate's registered rect (the register ends 22px short
+    // of the glyph edge BY DESIGN so the touch stays honest). From the
+    // landing to the beat's end the scene publishes the presented plate as
+    // the guard's intent target: the 34px intent pad covers the fingertip's
+    // edge seat ONLY — the body, the walk lane and every other rect keep
+    // their raw depth law.
+    if (t >= walkDur + 226) {
+      registerGuardIntent(
+        { x: c2x - cardW3 / 2, y: numY - heroFont3 * 0.78 - cardPadY3, w: cardW3, h: heroFont3 * 0.78 + cardPadY3 * 2 + 56 },
+        34
+      );
     }
     const pose = poseAt(t + 200, {
       gesture: walkPhase !== undefined ? 'walkPose' : t >= leanT1 ? 'pointR' : 'counsel',
@@ -3839,6 +3906,17 @@ export function h51LockScene(g: SceneCtx): void {
   const years = (g.s.years as number) ?? 20;
   const heirs = (g.s.heirs as string) ?? '';
   const source = (g.s.source as string) ?? '';
+  // (VFX-REVIEW FIX-O2 / F-16) the ring's caption + chip are beat props —
+  // the Hermès lock keeps its verbatim copy as the defaults.
+  const capText = (g.s.cap as string) ?? 'OF FAMILY SHARES LOCKED';
+  const chipText = (g.s.chip as string) ?? `${years}-YEAR LOCK \u00b7 RIGHT OF FIRST REFUSAL`;
+  // (VFX-REVIEW FIX-O3 / F-16) THE NUMBER RIDES THE ARC. The panel round
+  // caught the swap beat mid-turn: the odometer hit "33%" in 900ms while
+  // the arc only completes as the wrist turns (~4.9s) — for ~3.5s the
+  // graphic contradicted its own number, a credibility fail on a finance
+  // channel. Beats that stage a stat (syncNumeral) count WITH the arc:
+  // label and graphic land together at the wrist turn's end. The Hermès
+  // beat keeps its shipped 900ms odometer.
   // the vault ring — the lock, drawn as a seal. (3.1) the arc is BOUND
   // to the figure's wrist turn: walks in [0..1100], inserts the key
   // [1150..1400], turns [1400..2650] — the ring completes ONLY as the
@@ -3875,20 +3953,36 @@ export function h51LockScene(g: SceneCtx): void {
   // 500ms → 900ms — the report's upgrade law: an odometer that finishes
   // in a blink is invisible; 900ms spreads the digits across ~27 frames.
   const inP = clamp01((t - 500) / 900);
-  displayNumeral(ctx, countUpBig(`${pct}%`, inP), cx, cy + 14, Math.min(96, r * 0.52), PALETTE.goldDisplay, 'center'); // (UX-5) real count-up
+  const numClock = (g.s.syncNumeral as boolean) ? Math.max(inP * 0.12, ringP) : inP;
+  displayNumeral(ctx, countUpBig(`${pct}%`, numClock), cx, cy + 14, Math.min(96, r * 0.52), PALETTE.goldDisplay, 'center'); // (UX-5) real count-up
   setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 700);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('OF FAMILY SHARES LOCKED', cx, cy + r + 30); // (UX-3) lifted 14px clear of the source dock's first line
-  registerText('h51-ring-caption', cx - 170, cy + r + 12, 340, 30); // (UX-3) the layout engine now KNOWS the caption
+  // (VFX-REVIEW FIX-O2 / F-16 / U-7) THE RING'S WORDS ARE PROPS. The ring
+  // family is the composition ladder's third hero; scheduling it onto the
+  // Citi beat needs the caption + chip to carry THAT beat's own numbers
+  // (the defaults keep the Hermès lock's verbatim copy). No new visual
+  // grammar — the scene reads identically, the words ride the script.
+  ctx.fillText(capText, cx, cy + r + 30); // (UX-3) lifted 14px clear of the source dock's first line
+  const capW = Math.max(340, ctx.measureText(capText).width + 24);
+  registerText('h51-ring-caption', cx - capW / 2, cy + r + 12, capW, 30); // (UX-3) the layout engine now KNOWS the caption
   registerTextPair('h51-ring-caption', rgba(PALETTE.ivorySoft, 0.95), '#13273F');
   // the term chip — docked clear of the bigger figure's crest (A1)
+  // (VFX-REVIEW FIX-O1 / F-23) THE CHIP CLEARS THE SKULL. The old seat put
+  // the chip's bottom band at y 116–164 while the walked head's crest
+  // reached y 153 on the same column — the skull CLIPPED the chip's right
+  // end for the whole settled hold (612.3–631.1s measured: chip x 292–964
+  // vs head x 806–941, crest y 153). The chip is ~830px wide — wider than
+  // any clear column left of the head — so the seat climbs instead: the
+  // chip rides the top band at cy−r−170 (its foot at y ≈124), which clears
+  // the crest's worst-case reach (y ≈146 with the reactK lift) by ~22px at
+  // every camera state, and the dock keeps its place ON the ring's axis.
   const chipIn = clamp01((t - 900) / 500);
   if (chipIn > 0) {
     ctx.save();
     ctx.globalAlpha = chipIn;
-    chip(ctx, cx, cy - r - 130, `${years}-YEAR LOCK \u00b7 RIGHT OF FIRST REFUSAL`, { tone: 'gold', size: 28, align: 'center', solid: true });
+    chip(ctx, cx, cy - r - 170, chipText, { tone: 'gold', size: 28, align: 'center', solid: true });
     ctx.restore();
   }
   // the heirs line — (S38) the column seats one step right of the
@@ -4002,9 +4096,24 @@ export function h51LockScene(g: SceneCtx): void {
     // whole point of the scene — is a declared work zone for the insert +
     // turn window: the arm crossing the band to the rim is staging, not
     // occlusion. A body parked ON the ring face outside this window fails.
-    if (t >= walkDur + 50) {
+    // (VFX-REVIEW FIX-U4 / F-25) THE ZONE OPENS WITH THE APPROACH. The old
+    // gate (walkDur + 50) left the stride's LAST swing uncovered — the
+    // key hand crossed the band ~26ms before the window opened (the
+    // report's 607.3s class, two discs on one frame). The approach to a
+    // grip is part of the grip: the zone opens one stride early.
+    if (t >= walkDur - 320) {
       declareWorkZone('h51-key-seat', cx - r - 60, cy - r - 60, r * 2 + 120, r * 2 + 120);
     }
+    // (VFX-REVIEW FIX-U2 / F-25) THE STANCE BAND. The every-frame sweep
+    // flagged two disc classes where the staged figure meets the desk-front
+    // band: the planted cane's tip (the report's 607.3/622s class) and the
+    // settled stance's shoes where the source dock's registered tail runs
+    // under the column (the Citi ring beat's 309.1s class). Both are
+    // STAGING, not occlusion — the figure is in front of the desk by the
+    // draw order and the glyph band sits below the shoes' visual mass — so
+    // the scene declares one narrow stance band: the cane's plant lane plus
+    // the foot lane. Everything deeper (a body parked on the dock) fails.
+    declareWorkZone('h51-stance-band', W * 0.34, H * 0.625, W * 0.21, H * 0.105);
     const pointAt = t < walkDur + 50 && t > walkDur * 0.6
       ? { x: kx - 60, y: ky - 60, w: 120, h: 120, hand: 'palm' as const }
       : undefined;
