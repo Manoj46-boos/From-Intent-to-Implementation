@@ -287,7 +287,8 @@ export function statementSeal(
   g: SceneCtx,
   cx: number,
   cy: number,
-  r: number
+  r: number,
+  reComposeP = 0 // (VFX-REVIEW FIX-V2 / F-15) the late-hold second state
 ): { x: number; y: number; w: number; h: number } {
   const { ctx, t } = g;
   // the palm arrives ~t900 (the presenter's raise); the seal answers
@@ -308,11 +309,62 @@ export function statementSeal(
   // and the beat's staging concept finally ships.
   const dimP = clamp01((t - 900) / 900);
   const crackP = clamp01((t - 1900) / 700);
+  // (FIX-V2 round 2) the second state does NOT dim further — the shear and
+  // the settled fragment carry it at the crack law's own alpha (the dim
+  // acts on the seal body only; a re-composed state that fades is a state
+  // nobody sees)
   const alpha = 0.85 - dimP * 0.30;
+  // (FIX-V2 / F-15) the second strike: the two halves shear APART — a
+  // broken instrument, not a stamped one, once the hold's back half begins
+  const shear = reComposeP * 12;
   ctx.save();
   ctx.globalAlpha = alpha;
-  drawSeal(ctx, cx, cy, r * 0.85, 1);
+  if (reComposeP > 0) {
+    // the two halves separate about the crack line
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - r * 1.2, cy - r * 1.2, r * 1.2, r * 2.4);
+    ctx.clip();
+    ctx.translate(-shear, reComposeP * 2);
+    drawSeal(ctx, cx, cy, r * 0.85, 1);
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx, cy - r * 1.2, r * 1.2, r * 2.4);
+    ctx.clip();
+    ctx.translate(shear, reComposeP * 3.2);
+    drawSeal(ctx, cx, cy, r * 0.85, 1);
+    ctx.restore();
+  } else {
+    drawSeal(ctx, cx, cy, r * 0.85, 1);
+  }
   ctx.restore();
+  // the fragment falls to the desk AND STAYS — the second state's
+  // persistent element, at its own full alpha (a settled object on the
+  // desk reads through the room, the seal's dim does not apply)
+  if (reComposeP > 0) {
+    const fall = easeOutCubic(clamp01(reComposeP * 1.6));
+    const fragY = cy + r * 0.55 + fall * r * 1.55;
+    ctx.save();
+    ctx.fillStyle = rgba('#01040A', 0.34);
+    ctx.beginPath();
+    ctx.ellipse(cx + r * 0.22, fragY + r * 0.26, r * 0.24, r * 0.06, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba(PALETTE.gold, 0.95);
+    ctx.beginPath();
+    ctx.moveTo(cx + r * 0.16, fragY);
+    ctx.lineTo(cx + r * 0.34, fragY + r * 0.16);
+    ctx.lineTo(cx + r * 0.1, fragY + r * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.goldDeep, 0.85);
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx + r * 0.16, fragY);
+    ctx.lineTo(cx + r * 0.34, fragY + r * 0.16);
+    ctx.stroke();
+    ctx.restore();
+  }
   // the ledger line across the seal — and its crack
   // (UPGRADE-R9 round-3 / FIX-F09) THE BREAK READS AT ANY SIZE. The old
   // crack was a 3-4px jag running through the seal's ENGRAVING band — at
@@ -330,15 +382,17 @@ export function statementSeal(
   ctx.moveTo(cx - r, crackY);
   if (crackP > 0) {
     // the break — the left segment shears down, the right shears up
-    ctx.lineTo(cx - r * 0.16, crackY);
-    ctx.lineTo(cx - r * 0.10, crackY + r * 0.14 * crackP);
-    ctx.moveTo(cx + r * 0.05, crackY - r * 0.12 * crackP);
+    // (FIX-V2) the second strike WIDENS the gap by the re-compose amount
+    const gap = reComposeP * 7;
+    ctx.lineTo(cx - r * 0.16 - gap, crackY);
+    ctx.lineTo(cx - r * 0.10 - gap, crackY + r * 0.14 * crackP);
+    ctx.moveTo(cx + r * 0.05 + gap, crackY - r * 0.12 * crackP);
     ctx.lineTo(cx + r, crackY - r * 0.05 * crackP);
     // the branch stub — the secondary fault, angled down from the break
     ctx.strokeStyle = rgba(PALETTE.gold, 0.60 - dimP * 0.15);
     ctx.lineWidth = 3;
-    ctx.moveTo(cx - r * 0.10, crackY + r * 0.14 * crackP);
-    ctx.lineTo(cx + r * 0.02, crackY + r * 0.30 * crackP);
+    ctx.moveTo(cx - r * 0.10 - gap, crackY + r * 0.14 * crackP);
+    ctx.lineTo(cx + r * 0.02 - gap * 0.4, crackY + r * 0.30 * crackP);
   } else {
     ctx.lineTo(cx + r, crackY);
   }

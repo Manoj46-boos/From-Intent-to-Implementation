@@ -21,7 +21,7 @@ import {
 import { drawParticles, emitterKindFor } from './particles';
 import { beatAt, chapterAt, type Timeline, type TimelineBeat, interruptTimes } from './timeline';
 import { setFrameContext, familyOf, resetOccupancy } from './composition';
-import { collisionGuard, resetGuard, collectViolations, setGuardCaptions } from './collision';
+import { collisionGuard, resetGuard, collectViolations, setGuardCaptions, setCameraMatrix } from './collision';
 import { figureHeadRegistry } from './stickman-v3';
 import { drawCaptions, drawChapterCard, drawProgressBar, drawChapterLabel } from './textfx';
 import { SceneCtx, PROMISE_DOC, PROMISE_ANCHOR_MS } from './scene-context';
@@ -541,13 +541,26 @@ export function drawFrame(
   cameraFor(ctx, gt, groupDur, sceneType, chapterIdx, groups.indexOf(group), isLastGroup, groupOnsets, t);
 
   // the cut punch — 1.5% strike right after each hard cut (statements 3%)
-  const punchAmp = sceneType === 'bigText' || sceneType === 'stampCard' ? 0.032 : 0.015;
+  // (VFX-REVIEW U-6) THE SEAM MUST REGISTER. The group seams are the
+  // film's only mid-beat re-cuts; at 1.5% the scale push is ~16px at
+  // 1080p — under the phone's change-perception threshold, so the 6.9s
+  // median shot rhythm was structurally present but imperceptible. The
+  // amp doubles (2.6% data / 4.2% statement ≈ 28-45px push), still under
+  // the statement family's old worst case and far from exposing an edge
+  // (bg bleeds 96px).
+  const punchAmp = sceneType === 'bigText' || sceneType === 'stampCard' ? 0.042 : 0.026;
   const punch = scalePunch(gt, 220, punchAmp);
   if (punch !== 1) {
     ctx.translate(960, 540);
     ctx.scale(punch, punch);
     ctx.translate(-960, -540);
   }
+
+  // (VFX-REVIEW U-8a) PUBLISH THE COMPOSED CAMERA — the guard's frame-edge
+  // gate maps every registered rect through THIS matrix (design scale ×
+  // camera × punch), so a plate legal in design space that exits the
+  // canvas at the live camera state flags before it ships.
+  setCameraMatrix(ctx.getTransform() as unknown as { a: number; b: number; c: number; d: number; e: number; f: number });
 
   // the scene drawer — (B22 FIX) during a chapter card's window the film
   // is BETWEEN chapters: the incoming scene's reveals, its wall furniture
@@ -579,6 +592,13 @@ export function drawFrame(
     // the accent springs never fired (portraitWall, auditCard). Beat-local
     // words restore speech sync; blocking continuity rides prevSentenceId.
     gWordTimes: wordTimes,
+    // (VFX-REVIEW F-17) THE BEAT'S FULL WORD CLOCK. Scenes that stage a
+    // physical beat against a FUTURE word (the tree carve striking when
+    // the VO names the generation) need the whole beat's word times, not
+    // just the words already spoken. Every word carries its beat-local
+    // ms — the same measured/estimated manifest times the mouth tracks.
+    sentenceWords: beat.sentences.map((sn) =>
+      sn.words.map((w) => ({ t: sn.startMs - beat.startMs + w.t, w: w.w }))),
     sentenceId: act?.lineId,
     prevSentenceId: prevActLineId,
     sentenceT: act ? t - act.startMs : undefined,
@@ -646,6 +666,7 @@ export function drawFrame(
             sentenceT: undefined,
             sentenceDurMs: undefined,
             sentenceOnsets: [],
+            sentenceWords: [],
             chapterIdx: cardNow.chapter,
           };
           ctx.save();
@@ -903,20 +924,29 @@ export function drawFrame(
       // draws RAW at its fitted size (the watch-next chip precedent) — the
       // setFont floor would clamp the fitted size up and overflow the card.
       estateCard(ctx, PX, PY, PW, PH, { tone: 'gold', rule: true });
-      const kSize = fitText(ctx, 'THE AUDIT \u00b7 FIVE QUESTIONS', PW - 64, FONT_UI, 20, 800, 16);
-      setFont(ctx, FONT_UI, kSize, 800, 'promise-kicker', { raw: true });
+      // (VFX-REVIEW F-06) THE 28PX FLOOR IS REAL. The old card fitted the
+      // kicker to 20px and the questions to 16-24px — the retention hook
+      // was the smallest reading text on screen. The enlarged card carries
+      // every line at the content floor: the kicker splits to two lines
+      // (the one-liner measures 388px > the 370px budget), the questions
+      // draw at 28px (the widest measures 361px, budget 370). Measured
+      // with the film's own bundled Manrope — not estimated.
+      const PROMISE_FLOOR = 28;
+      setFont(ctx, FONT_UI, PROMISE_FLOOR, 800, 'promise-kicker', { raw: true });
       ctx.fillStyle = rgba('#7A5C16', 0.95);
-      // plain fitted caps — drawSpaced's tracking adds ~75px the fit cannot carry
-      ctx.fillText('THE AUDIT \u00b7 FIVE QUESTIONS', PX + 30, PY + 52);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('THE AUDIT', PX + 28, PY + 46);
+      ctx.fillText('FIVE QUESTIONS', PX + 28, PY + 80);
       GHOST_QS.forEach((q, qi) => {
         const qp = clamp01((t - (wStart + 500 + qi * 420)) / 520);
-        drawOnReveal(ctx, PX + 24, PY + 74 + qi * 44, PW - 48, 36, qp, () => {
-          const qSize = fitText(ctx, q, PW - 64, FONT_UI, 24, 700, 18);
+        drawOnReveal(ctx, PX + 24, PY + 106 + qi * 44, PW - 48, 36, qp, () => {
+          const qSize = fitText(ctx, q, PW - 56, FONT_UI, PROMISE_FLOOR, 700, PROMISE_FLOOR);
           setFont(ctx, FONT_UI, qSize, 700, 'promise-q', { raw: true });
           ctx.fillStyle = rgba('#152238', 0.92);
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(q, PX + 30, PY + 94 + qi * 44);
+          ctx.fillText(q, PX + 28, PY + 126 + qi * 44);
         });
       });
       ctx.restore();

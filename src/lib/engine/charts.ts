@@ -202,11 +202,13 @@ export function barRow(
   // reserved column. The old cut drew the label at a fixed 250px column
   // with no wrap and no clip, so the bar track painted over its own
   // label tail — the film's thesis chart presented as unfinished.
-  setFont(ctx, FONT_UI, opts.big ? Math.max(28, LABEL_FLOOR) : Math.max(24, LABEL_FLOOR - 4), 700);
+  // (VFX-REVIEW F-18) the bar-row label clears the 28px content floor in
+  // both registers — the review's own audit called 24px "smeared at 480p".
+  setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR), 700);
   ctx.fillStyle = PALETTE.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const labelSize = opts.big ? Math.max(28, LABEL_FLOOR) : Math.max(24, LABEL_FLOOR - 4);
+  const labelSize = Math.max(28, LABEL_FLOOR); // (VFX-REVIEW F-18) one register, the 28px floor
   const lw = opts.labelW ?? 250;
   const fullW = ctx.measureText(label).width;
   let labelLines: string[];

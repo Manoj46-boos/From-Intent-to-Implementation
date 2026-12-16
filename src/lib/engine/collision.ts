@@ -51,6 +51,85 @@ export interface Violation {
 let REG: GuardRect[] = [];
 export const collisionGuard = { enabled: false };
 
+// ── (VFX-REVIEW U-8) THE QC GATE THAT CATCHES WHAT SHIPPED ───────────────
+// Two assertions the review demanded, wired into the offline sweep:
+// (a) FRAME-EDGE PROXIMITY — every registered rect must keep ≥ 24px of
+//     CANVAS margin under the frame's LIVE camera state (the director
+//     publishes the composed matrix; the gate maps each rect's corners
+//     through it). This is the F-03 class: a plate legal in design space
+//     that exits the frame at the pan/dolly/punch worst case.
+// (b) MEASURED-WITHOUT-TRACKING — plates that draw with letterSpacing
+//     assert their measured width against a re-measure under the LIVE
+//     tracking at draw time; a stale (untracked) measure drifts > 2px
+//     and flags. This is the F-23 class.
+export interface GateViolation {
+  id: string;
+  kind: 'frame-edge' | 'tracked-measure';
+  detail: Record<string, number | string>;
+}
+const GATE_HITS: GateViolation[] = [];
+export function resetGateViolations(): void {
+  GATE_HITS.length = 0;
+}
+export function gateViolations(): GateViolation[] {
+  return GATE_HITS.slice();
+}
+
+// the composed camera matrix (a, b, c, d, e, f) the director publishes
+// after the camera + the punch have been applied to the design grid
+let CAM: { a: number; b: number; c: number; d: number; e: number; f: number } | null = null;
+export function setCameraMatrix(m: { a: number; b: number; c: number; d: number; e: number; f: number }): void {
+  CAM = { a: m.a, b: m.b, c: m.c, d: m.d, e: m.e, f: m.f };
+}
+
+const EDGE_MARGIN = 24; // canvas px, the review's own frame-margin law
+
+function checkFrameEdge(id: string, x: number, y: number, w: number, h: number): void {
+  if (!CAM) return;
+  const corners = [
+    { x, y },
+    { x: x + w, y },
+    { x, y: y + h },
+    { x: x + w, y: y + h },
+  ];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const c of corners) {
+    const sx = CAM.a * c.x + CAM.c * c.y + CAM.e;
+    const sy = CAM.b * c.x + CAM.d * c.y + CAM.f;
+    if (sx < minX) minX = sx;
+    if (sx > maxX) maxX = sx;
+    if (sy < minY) minY = sy;
+    if (sy > maxY) maxY = sy;
+  }
+  const margins = { left: minX, top: minY, right: 1920 * CAM.a - maxX, bottom: 1080 * CAM.d - maxY };
+  const worst = Math.min(margins.left, margins.top, margins.right, margins.bottom);
+  if (worst < EDGE_MARGIN) {
+    GATE_HITS.push({ id, kind: 'frame-edge', detail: { worst_margin_px: Math.round(worst * 10) / 10, ...mapRound(margins) } });
+  }
+}
+
+function mapRound(m: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(m)) out[k] = Math.round(m[k] * 10) / 10;
+  return out;
+}
+
+export function assertTrackedDraw(
+  id: string,
+  text: string,
+  measuredWidth: number,
+  ctx: CanvasRenderingContext2D
+): void {
+  const actual = ctx.measureText(text).width; // under the LIVE tracking
+  if (Math.abs(actual - measuredWidth) > 2) {
+    GATE_HITS.push({
+      id,
+      kind: 'tracked-measure',
+      detail: { measured: Math.round(measuredWidth * 10) / 10, drawn: Math.round(actual * 10) / 10 },
+    });
+  }
+}
+
 /** Whether this render carries captions (the director sets it per frame). */
 let CAPTIONS_ON = true;
 export function setGuardCaptions(on: boolean): void {
@@ -63,6 +142,8 @@ export function resetGuard(context = ''): void {
   void context;
   NO_OVERLAP_SITES.length = 0;
   WORK_ZONES.length = 0;
+  GATE_HITS.length = 0; // (U-8) the gate list is per-frame like the guard
+  CAM = null;
 }
 
 export function registerRect(r: GuardRect): void {
@@ -98,6 +179,10 @@ export function registerText(id: string, x: number, y: number, w: number, h: num
   // contact point ≤ pad + the seat's own variance); anything deeper —
   // the old 40px-in palm, the body on the paper — fails the sweep.
   registerRect({ id, kind: 'content', x, y, w, h, depth, z } as GuardRect & { z: number });
+  // (VFX-REVIEW U-8a) THE FRAME-EDGE PROXIMITY RULE — every registered
+  // rect maps through the frame's live camera matrix; a rect that would
+  // sit under 24px of canvas margin at this camera state flags the gate.
+  checkFrameEdge(id, x, y, w, h);
 }
 
 /** (U8 / S-09) THE INTENT PAD — the guard learns PRESENTING from OCCLUDING.

@@ -37,6 +37,10 @@ export interface SceneCtx {
   sentenceDurMs?: number;
   /** (D3) this beat's sentence onsets, beat-local ms — the staging clock */
   sentenceOnsets?: number[];
+  /** (VFX-REVIEW F-17) the beat's FULL word clock — every sentence's words
+   *  with beat-local ms, so a staged physical beat can key to a FUTURE
+   *  word (the tree fist strikes when the VO names the generation). */
+  sentenceWords?: { t: number; w: string }[][];
   channelName: string;
   nextVideoTitle: string;
   /** the beat's chapter index */
@@ -59,7 +63,17 @@ export interface SceneCtx {
 //   (the seat the report itself names), sized to sit inside the junction
 //   presenter's ~257px reach envelope so the presenting palm lands honest
 //   and the caption reserve band (0.74H+) stays clear.
-export const PROMISE_DOC = { x: 58, y: 437, w: 300, h: 306 };
+// (VFX-REVIEW F-06) THE CARD GROWS TO ITS 28PX FLOOR. The old 300px box
+// fitted the five questions to 16-24px raw type (fitText floors 16/18) —
+// the retention hook was the smallest reading text in the film. The card
+// enlarges to carry every line at the 28px content floor: 426px wide
+// (budget 370 ≥ the measured 361px of the widest question, Manrope 700),
+// re-seated to the TOP-LEFT wall seat (30, 110) — the only left-lane seat
+// where the enlarged box stays clear of the presenter's face (head left
+// edge ≈ 470), the salon hang (0.315W), the engraved wall caption (~697)
+// and the $100M hero (0.42W) — with the presenting palm ON its right edge
+// (446, mid-card) inside the honest reach envelope. Design px (1920×1080).
+export const PROMISE_DOC = { x: 30, y: 110, w: 426, h: 330 };
 
 // (UPG-3) the promise's narration anchor — the caption line covering this
 // film-ms owns the document's display window (rides measured TTS drift).

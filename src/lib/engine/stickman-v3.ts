@@ -1227,6 +1227,32 @@ function drawHead(
 
 // ── shoes ───────────────────────────────────────────────────────────────────
 /**
+ * drawTrouserCuff (VFX-REVIEW FIX-K2 / F-22) — the trouser hem seats over
+ * the ankle before the shoe draws: the shin's tapered end lands inside the
+ * cuff, the shoe's collar inside the cuff. The hem-to-shoe junction shows
+ * no gaps at any rig or stride angle, and the cuff's own edge keeps the
+ * trouser mass reading as tailoring to the last line.
+ */
+function drawTrouserCuff(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, scale: number,
+  tone: string
+): void {
+  ctx.save();
+  ctx.fillStyle = tone;
+  ctx.beginPath();
+  ctx.ellipse(x, y - 3.2 * scale, 5.4 * scale, 4.6 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // the cuff's hem line — the tailored break above the shoe
+  ctx.strokeStyle = rgba('#060B14', 0.55);
+  ctx.lineWidth = Math.max(1.1, 1.5 * scale);
+  ctx.beginPath();
+  ctx.ellipse(x, y - 1.6 * scale, 5.0 * scale, 3.4 * scale, 0, Math.PI * 0.08, Math.PI * 0.92);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/*
  * drawShoe (B8) — the shorter dress shoe with a heel notch: the foot now
  * reads as a foot with a heel and a toe, not a 50px ski paddle.
  */
@@ -1960,12 +1986,19 @@ export function drawStickmanV3(
   // hipX±14·scale spanning ~18·scale below the hip line: the hollow
   // crotch between the two thigh strokes fills with trouser, not with
   // the room
+  // (VFX-REVIEW FIX-K2 / F-22) THE TROUSER MASS TAPERS AT THE HEM. The
+  // block flared through a bulging bottom curve (±12.4 at 24·scale deep)
+  // BELOW the coat's tailored hem — at thumbnail scale the mass read as
+  // an A-line skirt (the review: "the trouser mass tapers at the hem — no
+  // A-line skirt read"). The block now runs a tailored fall of its own:
+  // ±14 at the hip line narrowing to ±9.6 at the hem, inside the two
+  // thigh strokes' width — the banker's trouser line, legs below.
   ctx.fillStyle = spec.trousers;
   ctx.beginPath();
   ctx.moveTo(pelvisX - 14 * scale * bulk, pelvisY - 5 * scale);
   ctx.lineTo(pelvisX + 14 * scale * bulk, pelvisY - 5 * scale);
-  ctx.lineTo(pelvisX + 12.4 * scale, pelvisY + 18 * scale);
-  ctx.quadraticCurveTo(pelvisX, pelvisY + 24 * scale, pelvisX - 12.4 * scale, pelvisY + 18 * scale);
+  ctx.lineTo(pelvisX + 9.6 * scale, pelvisY + 18 * scale);
+  ctx.lineTo(pelvisX - 9.6 * scale, pelvisY + 18 * scale);
   ctx.closePath();
   ctx.fill();
   // (FIX-R1) THE TWO LEGS MUST BE THE SAME SPECIES. The far leg drew at
@@ -1993,6 +2026,11 @@ export function drawStickmanV3(
   // as cloth on the #41547F leg family.
   jointCap(ctx, farLeg.kx, farLeg.ky, Math.min(4.4 * scale, 9.4 * scale * 0.5), hexMix(FAR_INK, spec.trousers, 0.35));
   jointBridge(ctx, farLeg.kx, farLeg.ky, o.flip ? hipRX : hipLX, o.flip ? hipRY : hipLY, farLeg.ax, farLeg.ay, 9.4 * scale, 7.9 * scale, hexMix(FAR_INK, spec.trousers, 0.35));
+  // (VFX-REVIEW FIX-K2 / F-22) THE HEM-TO-SHOE JUNCTION SHOWS NO GAPS —
+  // the trouser cuff seats over the ankle before the shoe draws: the
+  // shin's tapered end lands INSIDE the cuff, the shoe's collar inside
+  // the cuff. No air between hem and shoe at any rig or stride angle.
+  drawTrouserCuff(ctx, farLeg.ax, farLeg.ay, scale, legFarTone);
   drawShoe(ctx, farLeg.ax, farLeg.ay, scale, o.flip ? pose.rToe : pose.lToe, o.flip ? -1 : 1);
   bbTouch(farLeg.ax, farLeg.ay, 9);
 
@@ -2370,12 +2408,24 @@ export function drawStickmanV3(
     // glyph. The prop obeys gravity by construction at every pose the
     // film stages — walk included: a carried cane's tip rides the stride.
     const caneSide = -flipS;
-    const gripX = farArm.hx;
-    const gripY = farArm.hy;
+    // (VFX-REVIEW U-1) THE CANE NEVER POLES. The wrist-hung draw assumed
+    // the far arm stays low; in every raised-far-arm pose (presentL,
+    // openArms, shock, the gesture banks' reach variants) the shaft ran
+    // from a SHOULDER-HEIGHT hand to the ground — a ~300px gold diagonal
+    // that reads as a carried bat (pixel-verified on citeCollapse,
+    // failureBars, contrastColumns, statCards, h51Lock). When the far arm
+    // is up and the figure is standing, the cane plants at the hip
+    // instead — head at wrist height beside the pelvis, shaft on the
+    // ground with its own contact shadow, the "professor sets the cane
+    // down and gestures" beat. The hanging grip (caneGrip) and the walk
+    // carry keep the wrist draw verbatim.
+    const planted = !caneGrip && !walk;
+    const gripX = planted ? pelvisX + caneSide * 15 * scale : farArm.hx;
+    const gripY = planted ? pelvisY : farArm.hy;
     const plantY = groundY0;
     const leanCane = cadence * 0.030 * caneSide;
     const headX_c = gripX + leanCane * 40 * scale;
-    const headY_c = gripY + 5.5 * scale;   // the head under the palm's heel — a hand ON the knob
+    const headY_c = planted ? gripY - 20 * scale : gripY + 5.5 * scale;   // the head under the palm's heel — a hand ON the knob
     // near-vertical shaft — the hanging grip keeps the stick against the
     // thigh line, a held cane, never a leaning pole
     const tipX = gripX + caneSide * 6 * scale + leanCane * 16 * scale;
@@ -2518,6 +2568,8 @@ export function drawStickmanV3(
   // as a joint, not a faint circle in a dark mass.
   jointCap(ctx, nearLeg.kx, nearLeg.ky, kneeR, kneeTone, rgba(spec.limbRim, 0.28));
   jointBridge(ctx, nearLeg.kx, nearLeg.ky, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, kneeTone);
+  // (VFX-REVIEW FIX-K2 / F-22) the near leg's cuff closes the junction too
+  drawTrouserCuff(ctx, nearLeg.ax, nearLeg.ay, scale, legCalfTone);
   // (P2.2) the near foot takes the heel-first toe roll through its
   // 120ms landing window, then hands back to the pose's own toe
   drawShoe(ctx, nearLeg.ax, nearLeg.ay, scale, toeRollDeg ?? (o.flip ? pose.lToe : pose.rToe), o.flip ? -1 : 1);

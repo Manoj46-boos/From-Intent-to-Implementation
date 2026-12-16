@@ -43,7 +43,15 @@ import { deskPresenter, statementSeal } from './scenes-cast'; // (U-P4) the stat
 // glyphs, breaking the film's own staging law (the body never covers
 // the data). 0.44W keeps a 0.22W walk spread (≈2.3 strides at the
 // boardroom cap) with 30px of clear air to the type column.
-const BLOCKS = [0.22, 0.40, 0.44];
+// (VFX-REVIEW U-3) THE WALK BLOCKS STAY CLEAR OF THE TYPE COLUMN. Blocks
+// 0.40/0.44 put the presenter's head + raised palm inside the headline's
+// left edge (0.475W): "Two warnings.", "The rigor stops at the balance
+// sheet." and "Governance failure doesn't kill the asset." all rendered
+// their first word THROUGH the figure (render-verified). The blocks pull
+// left and the type column opens at 0.52W — ~170px of air between the
+// palm strip and the first glyph, the headline untouchable on every host
+// beat. The palm's edge target follows the new column.
+const BLOCKS = [0.20, 0.335, 0.37];
 /** the block-to-block move: walk (or tween) the gap in this window (B3)
  *  (P3.4) 1200ms — the new block spread (0.18W ≈ 345px) walks at the
  *  boardroom cap 0.29 px/ms in ~1190ms: the stride never sprints */
@@ -227,7 +235,19 @@ export function hostScene(g: SceneCtx): void {
     // figure, the palm dims it — the reckoning-style statement the
     // report prescribes, from the beat's own copy.
     subjectHalo(ctx, W * 0.85, H * 0.44, W * 0.16, 1.1);
-    const sealSt = statementSeal(g, W * 0.735, H * 0.265, 72);
+    // (VFX-REVIEW FIX-V2 / F-15) THE HOLD RE-COMPOSES PAST 12s. The
+    // statement beat held ONE composition for 23.2s — the seal dimmed and
+    // cracked at 1.9s, then only captions, motes and the cadence pulse
+    // moved (the review: "the highest-stakes line of the film is its
+    // least re-composed hold"). Past 55% of the beat (≥ 12s) the
+    // composition lands its SECOND STATE: the seal's break WIDENS — the
+    // two halves shear apart and a fragment falls to the desk and settles
+    // (the film's own impact grammar) — and a gold rule inks on under the
+    // thesis line. The same beat reads as two compositions.
+    const s12Dur = g.beatP > 0.001 ? g.t / g.beatP : g.d;
+    const reT0 = Math.max(12000, s12Dur * 0.55);
+    const reP = easeOutCubic(clamp01((t - reT0) / 620));
+    const sealSt = statementSeal(g, W * 0.735, H * 0.265, 72, reP);
     const flat = headline.replace(/\n/g, ' ');
     const stLines = flat.split(' — ');
     let stSize = 84;
@@ -252,6 +272,11 @@ export function hostScene(g: SceneCtx): void {
       setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 600);
       ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
       ctx.fillText(sub, W * 0.115, H * 0.44 + stLines.length * stSize * 1.18 + 34);
+      // (VFX-REVIEW FIX-V2 / F-15) the second state's rule inks on under
+      // the thesis line at the re-compose instant
+      if (reP > 0) {
+        drawRule(ctx, W * 0.115, H * 0.44 + stLines.length * stSize * 1.18 + 62, W * 0.2 * reP, 0.7 * reP);
+      }
     }
     ctx.restore();
     registerText('statement-block', W * 0.115 - 20, H * 0.44 - stSize * 0.85, W * 0.58, stLines.length * stSize * 1.18 + 90);
@@ -365,7 +390,7 @@ export function hostScene(g: SceneCtx): void {
   const presentational = pose.rHand === 'point' || pose.rHand === 'palm'
     || pose.lHand === 'point' || pose.lHand === 'palm';
   const pointAt = presentational && walkPhase === undefined
-    ? edgeTarget({ x: W * 0.475, y: H * 0.24, w: W * 0.44, h: H * 0.42 }, hx)
+    ? edgeTarget({ x: W * 0.52, y: H * 0.24, w: W * 0.40, h: H * 0.42 }, hx)
     : undefined;
   drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking, walkPhase, landAt, pointAt });
 
@@ -401,12 +426,24 @@ export function hostScene(g: SceneCtx): void {
       const bh2 = 96;
       // the cover — one visible bang: the left cover rotates open over
       // the first 220ms while the right page seats flat
+      // (VFX-REVIEW F-14) THE COVER JOINS THE MATERIAL WORLD. The cover
+      // filled #191309 — a near-black slab at full opacity against the
+      // navy room and the walnut desk, the one prop outside the film's
+      // warm walnut/ivory/gold material world (the review: "the recurring
+      // act-start bit flashes a black slab"). The cover now wears the
+      // palette's own goldWash — the warm dark-leather register the
+      // ledger's gilded hardware already lives in — with the gold edge
+      // hairline it always carried.
       const flipP = clamp01((t - 40) / 220);
       ctx.save();
       ctx.rotate((1 - easeOutBack(flipP)) * -0.5);
-      ctx.fillStyle = '#191309';
+      ctx.fillStyle = rgba(PALETTE.goldWash, 0.98);
       roundRect(ctx, -bw2 - 9, -bh2 / 2 - 8, bw2 * 2 + 18, bh2 + 16, 11);
       ctx.fill();
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
+      ctx.lineWidth = 2;
+      roundRect(ctx, -bw2 - 9, -bh2 / 2 - 8, bw2 * 2 + 18, bh2 + 16, 11);
+      ctx.stroke();
       ctx.restore();
       // the pages — settle bounce keyed to the slam instant
       const settle = 1 + (t >= slamAt && t < slamAt + 200 ? Math.sin(clamp01((t - slamAt) / 200) * Math.PI) * 0.03 : 0);
@@ -430,8 +467,8 @@ export function hostScene(g: SceneCtx): void {
   }
 
   // ── the type block — the right two-thirds ──
-  const tx = W * 0.475;
-  const tw = W * 0.44;
+  const tx = W * 0.52;   // (VFX-REVIEW U-3) clear of the walked blocks
+  const tw = W * 0.40;
   // (UX-6b / F4 THE HOST REGISTER NEVER OPENS ON A DARK ROOM) the block
   // faded in from a 0.3 base alpha — the first ~1.5s of EVERY host beat
   // was the dimmest stretch in the film (QA sweep flagged 40-46s /
@@ -458,7 +495,14 @@ export function hostScene(g: SceneCtx): void {
   lines.forEach((ln, i) => {
     const pop = clamp01((t - 220 - i * 140) / 620);
     ctx.save();
-    ctx.globalAlpha = inP * pop;
+    // (VFX-REVIEW F-07) THE HEADLINE PRE-SEATS WITH THE CUT. The lines
+    // inked on from 220ms — ~1s of empty headline zone after every host
+    // cut (the review measured the 0:41.1 cut open on an empty type
+    // column: "~100ms after a host cut the display headline must already
+    // be present"). The display line now rides the same pre-seat law the
+    // kicker chip and the sub already own — readable alpha from the cut's
+    // first frame, the 220ms ink-on stagger kept as the settling ease.
+    ctx.globalAlpha = Math.max(inP, clamp01(t / 220)) * (0.6 + 0.4 * pop);
     ctx.fillStyle = i === lines.length - 1 ? PALETTE.goldDisplay : PALETTE.ivory;
     ctx.fillText(ln, tx, H * 0.30 + i * hSize * 1.16);
     ctx.restore();
@@ -979,8 +1023,15 @@ export function duoCounselScene(g: SceneCtx): void {
       const side = spX < cx ? -1 : 1;
       const x0 = cx + side * cw * 0.18;
       const y0 = cy + ch;
-      const tx = dampHead ? dampHead.x + side * (dampHead.r + 18) : spX + side * 46;
-      const ty = dampHead ? dampHead.y + dampHead.r * 0.25 : groundY - 234 * spRig * 0.795;
+      // (VFX-REVIEW F-08) THE CHEVRON SEATS ABOVE THE CREST. The anchor
+      // sat at the head's cheek line (y + r*0.25, x + r + 18) — on the
+      // two-value face the gold chevron printed ON the cheek/jaw read as
+      // a stray mark on the speaker's face. The tail now lands just
+      // ABOVE the hair crest (y − r − 16), beside the head's x — the
+      // chevron points DOWN at the speaker's head, the line is owned and
+      // the face stays untouched.
+      const tx = dampHead ? dampHead.x + side * (dampHead.r + 12) : spX + side * 46;
+      const ty = dampHead ? dampHead.y - dampHead.r - 16 : groundY - 234 * spRig * 0.795 - 60;
       const x1 = lerp(cx, tx, tailP);
       const y1 = lerp(y0 + 30, ty, tailP);
       ctx.save();
@@ -991,12 +1042,13 @@ export function duoCounselScene(g: SceneCtx): void {
       ctx.moveTo(x0, y0);
       ctx.quadraticCurveTo(x0 + side * 40, y0 + (y1 - y0) * 0.5, x1, y1);
       ctx.stroke();
-      // the chevron at the speaker's end
+      // the chevron at the speaker's end — a down-pointing wedge aimed at
+      // the head below it
       ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);
       ctx.beginPath();
-      ctx.moveTo(x1, y1 + 12);
-      ctx.lineTo(x1 - 9 * side, y1);
-      ctx.lineTo(x1, y1 - 12);
+      ctx.moveTo(x1 - 9, y1 - 11);
+      ctx.lineTo(x1 + 9, y1 - 11);
+      ctx.lineTo(x1, y1 + 7);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -1201,7 +1253,11 @@ export function commentPromptScene(g: SceneCtx): void {
   ctx.globalAlpha = inP;
   const pw = W * 0.56;
   const ph = H * 0.36;
-  const px = W * 0.29 - pw / 2;
+  // (VFX-REVIEW U-8a) THE FRAME-EDGE GATE'S OWN FINDING — the plate's raw
+  // seat sat 19.2px from the design edge, under the gate's 24px canvas
+  // margin at the live camera state (the sweep flagged 1527.2s). The seat
+  // clamps to a 60px design margin — post-camera ≥ 24px at every state.
+  const px = Math.max(60, W * 0.29 - pw / 2);
   const py = H * 0.185 + (1 - easeOutExpo(inP)) * 26;
   // (FRAME-AUDIT FLAW-27) THE DEBATE PLATE LEAVES THE VOID CLASS. The
   // #0A1322 glass at 0.9 alpha measured ~1.2:1 on the wall — a navy void
@@ -1355,11 +1411,20 @@ export function commentPromptScene(g: SceneCtx): void {
     // (drives the lean) and the contact seat pins the hand to the same
     // height with the grip glyph — the shoulder→hand line stays shallow and
     // the elbow law keeps the joint under it.
+    // (VFX-REVIEW U-2) THE CONTACT DROPS BELOW THE SHOULDER. At 0.49/0.55
+    // of the plate the touch seat sat AT shoulder height on the far side
+    // of the body — the two-bone IK's only legal solve arced the elbow
+    // UP and OVER the shoulder→hand line: a ~600px gold banana hooking
+    // over the plate (render-verified at 78.8s). Both seats drop into the
+    // below-shoulder band (0.62 band center / 0.70 contact, beside the
+    // ask row the beat is actually about): the shoulder→hand line now
+    // descends shallowly, the elbow law owns the joint, the arm reads as
+    // a present, not a loop.
     pointAt: t > 950
-      ? { x: px + pw + 6, y: py + ph * 0.49, w: 14, h: ph * 0.12, hand: 'palm' as const }
+      ? { x: px + pw + 6, y: py + ph * 0.62, w: 14, h: ph * 0.12, hand: 'palm' as const }
       : undefined,
     contact: t > 950
-      ? { x: px + pw + 6, y: py + ph * 0.55, hand: 'grip' }
+      ? { x: px + pw + 6, y: py + ph * 0.70, hand: 'grip' }
       : undefined,
   });
 
@@ -1474,7 +1539,7 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.globalAlpha = inP * aPop;
     estateCard(ctx, ax, ay, aw, ah, { tone: 'ivory', rule: false, shadow: 0.5 });
     cornerTicks(ctx, ax + 14, ay + 14, aw - 28, ah - 28, 18, 0.55);
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 8), 800);
+    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 800); // (VFX-REVIEW F-18) the audit kicker clears the 28px floor
     ctx.fillStyle = PANEL_INK.bronze;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -1487,13 +1552,13 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.moveTo(ax + 36, ay + 66);
     ctx.lineTo(ax + 36 + 150, ay + 66);
     ctx.stroke();
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 10), 700);
+    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 700); // (VFX-REVIEW F-18)
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.85);
     ctx.fillText('Run it at the next family meeting. Or dinner.', ax + 36, ay + 94);
     let qy = ay + 132;
     AUDIT_QUESTIONS.forEach((q, qi) => {
       const rowH2 = (ah - 160) / AUDIT_QUESTIONS.length;
-      setFont(ctx, FONT_UI, Math.max(18, LABEL_FLOOR - 12), 800);
+      setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 800); // (VFX-REVIEW F-18) the audit kicker clears the 28px floor
       ctx.fillStyle = PANEL_INK.bronze;
       ctx.fillText(`${qi + 1} \u00b7 ${q.kicker}`, ax + 36, qy);
       // (VFX-REVIEW FIX-G) MEASURE AT THE DRAWN SIZE. The question drew

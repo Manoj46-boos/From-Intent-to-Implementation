@@ -143,7 +143,17 @@ export function bigTextScene(g: SceneCtx): void {
   // r·0.85 ≈ 63px — a small coin beside the line the palm dimmed
   // invisibly. The seat grows to r=110 (drawn ≈94px): the staged
   // metaphor finally has pixels on the phone.
-  const seal = statementSeal(g, W * (alt ? 0.265 : 0.735), H * 0.27, 110); // (UPG-F08) the seal rides the parity side
+  // (VFX-REVIEW FIX-V2 / F-15) THE SECOND STATE LANDS PAST 12s. The
+  // pivot's first-half events (the 1.9s crack, the ~7s underline) left
+  // the back half of a 23.2s hold to captions only — the review: "the
+  // highest-stakes line of the film is its least re-composed hold". Past
+  // 55% of the beat (≥12s) the seal's break WIDENS — the halves shear
+  // apart, a fragment falls to the desk and settles, the seal drops to
+  // its relic register — the hold reads as two compositions.
+  const s12Dur = g.beatP > 0.001 ? g.t / g.beatP : g.d;
+  const reT0 = Math.max(12000, s12Dur * 0.55);
+  const reP = easeOutCubic(clamp01((t - reT0) / 620));
+  const seal = statementSeal(g, W * (alt ? 0.265 : 0.735), H * 0.27, 110, reP); // (UPG-F08) the seal rides the parity side
   {
     const rig = 2.6; // (U9) the scale floor
     const ground = stageGroundY(H); // (C1)
@@ -795,8 +805,8 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.55);
     ctx.textBaseline = 'middle';
     ctx.fillText(String(gi + 1), px + 44, gy + rowH * 0.34);
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
-    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.26); // (UPG-F07) the ghost kicker whispers — geometry reads, words do not
+    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 800);
+    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.26); // (UPG-F07) the ghost kicker whispers — geometry reads, words do not // (VFX-REVIEW F-18) lifted to the 28px content floor
     ctx.letterSpacing = '3px';
     ctx.fillText(questions[gi].kicker, px + 92, gy + 14);
     ctx.letterSpacing = '0px';
@@ -868,7 +878,10 @@ export function auditCardScene(g: SceneCtx): void {
     // kicker and question printed as one interleaved garble on the film's
     // save artifact. The kicker caps at ry+14; the question block starts
     // at ry+48, so the two registers never share a scanline.
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+    // (VFX-REVIEW F-18) THE AUDIT KICKER CLEARS THE 28PX CONTENT FLOOR —
+    // the engine's own audit called 24px "smeared at 480p"; the film's
+    // save artifact no longer ships in that class.
+    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.letterSpacing = '3px';
     ctx.fillText(q.kicker, px + 92, ry + 14);
