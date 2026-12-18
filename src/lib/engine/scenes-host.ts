@@ -1278,7 +1278,7 @@ export function commentPromptScene(g: SceneCtx): void {
   roundRect(ctx, px + 1, py + 1, pw - 2, ph - 2, 20);
   ctx.stroke();
   drawSeal(ctx, px + 76, py + ph * 0.26, 40, 1);
-  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 800);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 800);
   ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.98);
   ctx.textBaseline = 'middle';
   drawSpaced(ctx, 'THE COMMENT DEBATE', px + 128, py + ph * 0.26, 4, 'left'); // (TEXT-03) drawSpaced
@@ -1315,7 +1315,7 @@ export function commentPromptScene(g: SceneCtx): void {
   const act2 = clamp01((t - 12000) / 700);
   const act2E = easeOutCubic(act2);
   const stakesY = py + ph * 0.78;
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 700);
   const rowBase = 'THE ROCKEFELLERS  \u00b7  THE VANDERBILTS';
   const rowAsk = '  \u00b7  YOUR FAMILY?';
   const rowBaseW = ctx.measureText(rowBase).width;
@@ -1323,7 +1323,7 @@ export function commentPromptScene(g: SceneCtx): void {
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92 - 0.37 * act2E);
   ctx.fillText(rowBase, px + 70, stakesY);
   // "YOUR FAMILY?" lifts: gold, heavier, 6px rise
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8) + 1, 800);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8) + 1, 800);
   ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.62 + 0.38 * act2E);
   ctx.fillText(rowAsk, px + 70 + rowBaseW, stakesY - 6 * act2E);
   // the underline sweeps under the ask once the flip starts
@@ -1336,7 +1336,7 @@ export function commentPromptScene(g: SceneCtx): void {
     ctx.lineTo(px + 70 + rowBaseW + 2 + (askW - 4) * act2E, stakesY + 13);
     ctx.stroke();
   }
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 700);
   // the gold kicker rule — the plate's value accent (gate 7)
   ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.95);
   ctx.lineWidth = 3.2;
@@ -1609,7 +1609,7 @@ export function endScreenScene(g: SceneCtx): void {
   ctx.fillStyle = PALETTE.ivory;
   ctx.fillText(nextTitle, halfCx, cy + H * 0.095);
   drawRule(ctx, halfCx, cy + H * 0.14, W * 0.14, 0.8);
-  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 600);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
   ctx.fillText('Sources for every figure are in the description \u2014 check my footnotes.', halfCx, cy + H * 0.175);
   ctx.restore();
@@ -1660,7 +1660,7 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.lineTo(chx - 12, chy + 15);
     ctx.closePath();
     ctx.fill();
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.92);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -1687,7 +1687,7 @@ export function endScreenScene(g: SceneCtx): void {
     // the duration chip — (FIX-F19) lifted off the 15px sub-floor: chips
     // at 15-17px raw die at 480p compression, the exact fate the floor
     // law exists to prevent. (D18) the chip floor steps to 24px.
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
     ctx.fillText(n.dur, px + 74, py + wnH * 0.82);
     ctx.restore();

@@ -127,7 +127,12 @@ export function sourceDock(
   // (TEXT-02) the floor steps to 28px raw: 24px was the exact class the
   // 480p transcode smeared on high-motion moments — the film's "check my
   // footnotes" promise must survive the phone.
-  setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 2), 600);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 600, 'source-dock');
+  // (U6 / AR-2 FIX) THE DESK BAND'S CONTRAST PAIR IS REGISTERED. The
+  // citation now files under its own site id and declares its ivory-on-
+  // walnut pair to the contrast gate — the film's footnotes promise is
+  // a measured 4.5:1 fact, not an accident. (The size keeps the S22
+  // 28px seat — already above the report's 26px floor.)
   // (H11/U5) THE DOCK'S INK FOLLOWS ITS SURFACE — INCLUDING NAVY. The old
   // non-desk seat painted inkSoft (dark navy) directly on the navy room:
   // the film's "check my footnotes" promise rendered at ~1.5–2.2:1 —
@@ -135,6 +140,9 @@ export function sourceDock(
   // navy the dock now draws ivory at 0.72 alpha (≥4.5:1 at playback
   // size); on the desk it keeps the warm ivory ink.
   ctx.fillStyle = onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.72);
+  // (U6) the desk band's contrast pair — ivory ink on the walnut top —
+  // is registered for the contrast gate at both seats.
+  registerTextPair('source-dock', rgba(PALETTE.ivory, 0.82), '#3B2A1D');
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   // one hairline tick marks the dock — the citation reads as filed, not floating

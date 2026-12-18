@@ -68,7 +68,7 @@ globalThis.OffscreenCanvas = class {
   constructor(w, h) { return createCanvas(w, h); }
 };
 
-const { SCRIPT } = require(path.join(BUILD, 'script-data.js'));
+const { SCRIPT, FIRST_UPLOAD_CUT } = require(path.join(BUILD, 'script-data.js'));
 const { splitSentences } = require(path.join(BUILD, 'easing.js'));
 const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
 const { drawFrame } = require(path.join(BUILD, 'director.js'));
@@ -110,7 +110,14 @@ if (manifestPath) {
     });
   });
 }
-const tl = buildTimeline(manifest, 30);
+// (U1 QA PAIRING) the measured manifest schema is the PRODUCTION path's
+// own dump (kaggle-render builds it from the debut cut's chapter list),
+// so a --manifest run MUST build its timeline from the matching cut —
+// the old hard-wired SCRIPT mis-mapped the line ids and the QA probe
+// judged a timeline the production render never made. --cut first|full
+// selects the chapter list; a --manifest run defaults to `first`.
+const CUT_NAME = arg('cut', manifestPath ? 'first' : 'full');
+const tl = buildTimeline(manifest, 30, CUT_NAME === 'first' ? FIRST_UPLOAD_CUT : SCRIPT);
 const OPTS = {
   captions: 'karaoke',
   channelName: 'The Estate Ledger',
@@ -156,6 +163,35 @@ function beatTime(type, nth = 0, frac = 0.55) {
   return b.startMs + (b.endMs - b.startMs) * frac;
 }
 
+// (U1 / QC-1) THUMBNAILS KEY TO THE BEAT'S OWN IDENTITY. The old variant
+// table matched by scene TYPE, and type 'h51Lock' beat 0 is c2-gap-ring
+// — the 33% Citi readiness ring — while the kicker promised the Hermès
+// 50.2% ring (beat 1). The packaging lied about its own number.
+// Variants now name the beat's sceneKey (unique per beat) and the
+// kicker's number is DERIVED-CHECKED against the beat's own scene data
+// before the pill draws: a mismatched thumbnail fails the render.
+function beatByKey(key, frac) {
+  const b = tl.beats.find((x) => String(x.beat.scene.sceneKey) === key);
+  if (!b) throw new Error('no beat with sceneKey ' + key);
+  return b.startMs + (b.endMs - b.startMs) * frac;
+}
+function assertKickerMatches(kicker, beat, key) {
+  const m = kicker.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return; // no number in the kicker — nothing to check
+  const sceneJson = JSON.stringify(beat.beat.scene);
+  if (sceneJson.includes(m[1])) return;
+  // the gap class: a kicker may name the DIFFERENCE of two numbers the
+  // beat owns (78 vs 26 → "52-POINT") — the frame shows both operands
+  const nums = (sceneJson.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  const target = Number(m[1]);
+  for (let i = 0; i < nums.length; i++) {
+    for (let j = 0; j < nums.length; j++) {
+      if (i !== j && Math.abs(nums[i] - nums[j]) === target) return;
+    }
+  }
+  throw new Error('THUMB KICKER MISMATCH: "' + m[1] + '" not in beat ' + key + ' — fix the variant table');
+}
+
 // ── modes ───────────────────────────────────────────────────────────────────
 if (flag('thumb')) {
   // (P4.2) THUMBNAIL CANDIDATES FROM THE ENGINE — the film's own frames
@@ -171,23 +207,23 @@ if (flag('thumb')) {
   // only (the film's staged rigs are untouched).
   globalThis.__ESTATE_THUMB__ = true;
   const { registerFont: rf2 } = await import('canvas');
-  // (UPG-10a / THE MONEY SHOT PACKAGED) the DEFAULT thumbnail candidate is
-  // the audit's strongest composed frame — the h51Lock 50.2% ring with the
-  // presenter touching the arc, kicker THE 50% RING (the engine's own
-  // candidate table already named it strongest; A/B against the statCards
-  // 90% remains available at v1). The rest of the table keeps its A/B order.
+  // (UPG-10a / U1 REWRITE) THE DEFAULT THUMBNAIL IS TRUTHFUL. Variant 0
+  // keys to the c3-lock beat by sceneKey — the Hermès 50.2% ring — and
+  // the kicker's number is asserted against the beat's own scene data
+  // before the pill draws (assertKickerMatches). The rest of the table
+  // keeps its A/B order.
   const variants = [
-    { scene: 'h51Lock', nth: 0, frac: 0.75, kicker: 'THE 50% RING' },
-    { scene: 'statCards', nth: 0, frac: 0.62, kicker: 'THE WEALTH BURNS' },
-    { scene: 'wealthRiver', nth: 0, frac: 0.55, kicker: 'THE GREAT TRANSFER' },
-    { scene: 'gapBars', nth: 0, frac: 0.62, kicker: 'NOBODY IS READY' },
-    { scene: 'statCards', nth: 1, frac: 0.60, kicker: 'THE LINE BREAKS' },
-    { scene: 'statCards', nth: 5, frac: 0.58, kicker: 'HEIRS WANT OUT' },
-    { scene: 'statCards', nth: 7, frac: 0.58, kicker: 'THEATER IS EXPENSIVE' },
+    { key: 'c3-lock', frac: 0.75, kicker: 'THE 50.2% LOCK' },     // Hermès ring — the number lives on the frame
+    { key: 'c1-claim', frac: 0.62, kicker: 'THE 70% FABLE' },     // the 70% / 90% hero pair
+    { key: 'c2-gap-ring', frac: 0.75, kicker: '1 IN 5 FEEL READY' }, // the readiness ring — kicker matches the chip
+    { key: 'c2-asia', frac: 0.62, kicker: 'THE 52-POINT GAP' },   // 78% vs 26% pair — the gap is the story
   ];
   const v = variants[Math.min(Number(arg('thumb', 0)) | 0, variants.length - 1)] ?? variants[0];
+  const beatObj = tl.beats.find((x) => String(x.beat.scene.sceneKey) === v.key);
+  if (!beatObj) throw new Error('no beat with sceneKey ' + v.key);
+  assertKickerMatches(v.kicker, beatObj, v.key);
   const TW = 1280, TH = 720;
-  const tThumb = beatTime(v.scene, v.nth, v.frac);
+  const tThumb = beatByKey(v.key, v.frac);
   collision.resetGuard('thumb');
   collision.resetContrastPairs();
   drawFrame(ctx, tl, tThumb, { ...OPTS, captions: 'off', watermark: false, progressBar: false });
@@ -202,8 +238,13 @@ if (flag('thumb')) {
   // of the thumbnail width (the report's "one-third" is its own
   // approximation); pushing to a true 0.33 crops the scene's term chip —
   // the packaging text wins that trade. --cropx overrides for A/B.
-  const cropX = Number(arg('cropx', 320)), cropY = 90;
-  tc.drawImage(canvas, cropX, cropY, 1600, 900, 0, 0, TW, TH);
+  // (U1) THE CROP KEEPS EVERY WORD WHOLE. The 120px re-frame kept the
+  // source dock but clipped the heirs column mid-word ("generati",
+  // "togeth") — a panel-bounce on the film's own packaging. The default
+  // is now the FULL design frame scaled to 1280×720 (same 16:9, nothing
+  // cut); --cropx still re-frames for the tighter A/B set.
+  const cropX = Number(arg('cropx', 0)), cropY = 0;
+  tc.drawImage(canvas, cropX, cropY, 1920, 1080, 0, 0, TW, TH);
   // the three-word kicker — the film's own gold kicker register
   tc.save();
   rf2(path.join(REPO, 'public', 'fonts', 'Manrope-800.ttf'), { family: 'ManropeX', weight: '800' });
@@ -228,7 +269,7 @@ if (flag('thumb')) {
   tc.restore();
   fs.mkdirSync(path.dirname(arg('out', 'public/thumbnail.png')), { recursive: true });
   fs.writeFileSync(arg('out', 'public/thumbnail.png'), thumb.toBuffer('image/png'));
-  console.log(`thumbnail v${arg('thumb', 0)} → ${arg('out', 'public/thumbnail.png')}  (beat ${v.scene}#${v.nth} @ ${Math.round(tThumb)}ms, kicker "${v.kicker}")`);
+  console.log(`thumbnail v${arg('thumb', 0)} → ${arg('out', 'public/thumbnail.png')}  (beat ${v.key} @ ${Math.round(tThumb)}ms, kicker "${v.kicker}")`);
 } else if (flag('strip')) {
   // a strip of absolute times → evidence dir
   const times = arg('strip').split(',').map(Number);

@@ -274,7 +274,7 @@ export function youtubeChapters(tl: Timeline): string {
  * director overlays it on the current beat's clock), so the film's total
  * duration never changes.
  */
-export function interruptTimes(tl: Timeline, everyMs = 90000): number[] {
+export function interruptTimes(tl: Timeline, everyMs = 90000, deepSceneMs = 40000): number[] {
   const out: number[] = [];
   // (VFX-REVIEW FIX-M / F-13) THE T=0 ARTIFACT IS GONE AND THE ROTATION
   // FIRES MID-FILM. Three bugs made the 90s register rotation inert on
@@ -292,15 +292,46 @@ export function interruptTimes(tl: Timeline, everyMs = 90000): number[] {
   // host it), and a beat that opens right on a chapter card re-anchors
   // the clock — the card is itself the register change, so the film
   // never stacks a letterbox on a silk wipe.
+  //
+  // (U7a / AD-1) THE ROTATION FIRES INSIDE LONG SINGLE-LAYOUT HOLDS. The
+  // review's longest scene (c3-gucci, 45.8s) opens its chapter — the
+  // card re-anchors the clock — so a 90s (or 60s) cadence measured from
+  // the beat's start could never land inside it and the hold rode four
+  // camera caps with no register change. Two laws close that hole:
+  // (1) the report's deepening — a beat longer than deepSceneMs (40s)
+  // earns the 0.67× cadence (≈60s); (2) the in-hold re-cut — when that
+  // cadence cannot expire inside the hold (its remainder exceeds the
+  // beat's life), the letterbox lands at the hold's MIDPOINT, kept ≥8s
+  // from both edges and ≥⅓·step since the last register change. The
+  // film's longest hold gets its re-cut; the scheduler stays in-beat
+  // (consumed by director.ts on the current clock), so the film's total
+  // duration never changes.
   const EXCLUDED = new Set(['host', 'endScreen', 'commentPrompt', 'bigText', 'quoteCard', 'stampCard', 'purposeSentence', 'reckoning', 'tailChart']);
   let last = tl.beats.length ? tl.beats[0].startMs : 0;
   for (const b of tl.beats) {
     const type = String(b.beat.scene.type);
-    // a beat that opens on a fresh chapter card: the card WAS the re-cut
+    // a beat that opens on a fresh chapter card: the card WAS the re-cut —
+    // the clock re-anchors. (U7a) the beat itself still evaluates for the
+    // in-hold re-cut below: the review's longest scene (c3-gucci) opens
+    // its chapter, and skipping it here would leave the film's longest
+    // hold without a register change forever.
     const ch = tl.chapters.find((c) => b.startMs >= c.startMs && b.startMs < c.endMs);
-    if (ch && b.startMs - ch.startMs <= 3000) { last = b.startMs; continue; }
+    const onCard = ch && b.startMs - ch.startMs <= 3000;
+    if (onCard) last = b.startMs;
     if (EXCLUDED.has(type) || type.startsWith('big')) continue;
-    if (b.startMs - last >= everyMs) { out.push(b.startMs); last = b.startMs; }
+    const sceneLen = b.endMs - b.startMs;
+    const step = sceneLen > deepSceneMs ? Math.round(everyMs * 0.67) : everyMs; // 60s inside 40s+ scenes
+    if (!onCard && b.startMs - last >= step) { out.push(b.startMs); last = b.startMs; }
+    else if (sceneLen > deepSceneMs) {
+      const fireAt = b.startMs + (step - (b.startMs - last)); // when the 60s clock expires inside the hold
+      if (fireAt < b.endMs - 4000 && fireAt - b.startMs > 8000) { out.push(Math.round(fireAt)); last = fireAt; }
+      else {
+        const mid = b.startMs + Math.round(sceneLen / 2);
+        if (mid - last >= Math.round(step * 0.34) && mid - b.startMs > 8000 && b.endMs - mid > 8000) {
+          out.push(mid); last = mid;
+        }
+      }
+    }
   }
   return out;
 }

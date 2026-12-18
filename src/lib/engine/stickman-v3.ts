@@ -18,7 +18,7 @@ import { PALETTE, rgba, hexMix, drawDeskFootwell, snapshotDeskBand } from './the
 import {
   type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt, walkPoseAt,
 } from './stickman';
-import { registerFigureArea } from './composition';
+import { registerFigureArea, frameContext } from './composition';
 import { registerFigureZone, registerFigureSegment, liveContentRects, registerGuardIntent } from './collision';
 import { camState, cadenceWeightShift } from './effects';
 
@@ -1388,6 +1388,29 @@ export function resetInteractionLedger(): void {
 // draws, keyed by figureTag.
 export const figureHeadRegistry = new Map<string, { x: number; y: number; r: number }>();
 
+// ── (U3 / CD-1 / CM-2) FACE LIFE — the rig's performing-face layer ──────────
+// The review's verdict on the signature character: "a strong wardrobe
+// identity on a static face — no blink, no mouth life". Three systems,
+// all keyed to clocks the engine already owns, hung off the figureTag
+// so every staged figure inherits them with zero scene changes:
+// (a) BLINK SCHEDULER — 140ms closure, pseudo-random 2.4-5.6s apart
+//     (the report's exact band) via the existing hash01;
+// (b) BROW RAISE keyed to the karaoke word strikes the caption system
+//     computes — the same word-boundary clock the film already trusts;
+// (c) TWO-SHAPE MOUTH — the rig's own closed-line/viseme-ellipse pair
+//     gains a strike floor: a stressed syllable opens the mouth even
+//     between the measured viseme windows.
+// faceStrike() stays exported as the external trigger API (the caption
+// loop can call it); the rig derives strikes from its own word clock so
+// multi-figure scenes never double-fire.
+export const faceLife = new Map<string, { nextBlink: number; blinkT: number; brow: number; mouth: number }>();
+
+export function faceStrike(id: string, energy = 1): void {
+  const s = faceLife.get(id); if (!s) return;
+  s.brow = Math.min(1, s.brow + 0.5 * energy);
+  s.mouth = Math.min(1, 0.35 + 0.65 * energy);
+}
+
 /**
  * drawStickmanV3 — the Principal in full. cx is the figure's center line
  * at the ground; groundY is the floor line.
@@ -1619,6 +1642,15 @@ export function drawStickmanV3(
     : Math.sin((t / 5200) * Math.PI * 2 + 1.2) + followSpring * 0.35 * flipS;
   const hemSwayX = Math.sin(hemClock * 1.2 * D2R) * RIG.spineLen * scale * 0.42;
   const px = cx0;
+  // (CM-2 / U3) THE WORD-STRIKE BODY ACCENT. The captions strike words
+  // exactly on the audio; the figure's body now lands on the same clock:
+  // a ~2px forward lean into the figure's own facing on each stressed
+  // word boundary (accentPulse is the caption system's own strike
+  // envelope). The hand is no longer mid-hold while the voice stresses
+  // the number it points at — the body ticks with the voice.
+  if (acc > 0 && !walk) {
+    pose = { ...pose, lean: pose.lean + 1.2 * acc * flipS };
+  }
   // (B25) the feet STAY PLANTED on the ground line through the squash —
   // the old `land * 5 * scale` root drop sank the shoes below the floor
   // while the pelvis never moved; the pelvis now sinks instead (below).
@@ -1636,7 +1668,23 @@ export function drawStickmanV3(
   const pelvisAllowance = walk
     ? RIG.upperLeg + RIG.lowerLeg - 4
     : clamp(Math.max(reachL, reachR), 78, 96) - land * 14;   // (B25) the pelvis sinks to the planted feet
-  const pelvisY = py - pelvisAllowance * scale;
+  // (U4b / RG-2) THE WALK BOB — weight, not cartoon. The review measured
+  // the walk-in with the pelvis at constant height ("marionette walk").
+  // A 4px sinusoidal pelvis bob at the stride frequency, phased a
+  // quarter-cycle after the stride — the report's exact law — plus a
+  // 1.5° torso lean riding the stride (below, leanRad): the walk gains
+  // vertical weight without breaking the film's slow-silk gait law.
+  // (U4b ITER) FULL SINUSOID AT THE WALK FREQUENCY. The report's prose
+  // says "a 4px sinusoidal pelvis bob at the walk frequency"; its sketch's
+  // max(0, sin) half-wave lands the lift in the walk's entry/exit slivers
+  // under this engine's distance-derived phase (walkIn eases the ground
+  // curve), leaving the visible mid-stride flat — the flaw the review
+  // measured. The bob is the full sinusoid (up AND down = weight, no
+  // marionette rail), amplitude tuned so the RENDERED lift is the review's
+  // own 3-5px band at the film's staged rigs (1.6px at rig scale 1 ×
+  // rig 2.8 ≈ 4.5px on screen). The stride lean below rides the same law.
+  const walkBob = walk ? 1.6 * Math.sin(((o.walkPhase ?? 0) + 0.25) * Math.PI * 2) : 0;
+  const pelvisY = py - pelvisAllowance * scale - walkBob * scale;
   const pelvisX = px;
   // (B8) the variant's build — the Skeptic stands wider at the hips
   const bulk = spec.build;
@@ -1661,7 +1709,9 @@ export function drawStickmanV3(
   const legL = legSolve(hipLX, hipLY, pose.lLU, pose.lLL, pose.lLift);
   const legR = legSolve(hipRX, hipRY, pose.rLU, pose.rLL, pose.rLift);
   // the spine — pelvis → neck, leaning by `lean`
-  const leanRad = pose.lean * D2R;
+  // (U4b / RG-2) the stride adds its 1.5° lean over the base pose —
+  // weight leaning into the gait, on the report's exact formula.
+  const leanRad = (pose.lean + (walk ? 1.5 * Math.sin((o.walkPhase ?? 0) * Math.PI * 2) : 0)) * D2R;
   let neckX = pelvisX + Math.sin(leanRad) * RIG.spineLen * scale;
   let neckY = pelvisY - Math.cos(leanRad) * RIG.spineLen * scale;
 
@@ -1760,6 +1810,12 @@ export function drawStickmanV3(
     // its bend sign so the forearm RISES to the hand; the 130° cap keeps
     // the mirrored reach inside a human elbow's range.
     const bend = clamp(elbowDeg, -130, 130);
+    // (U4a / RG-1) THE MINIMUM-BEND CLAMP — a staged reach may extend,
+    // never rod-straight: the elbow's interior angle caps at 165°
+    // (|bend| ≥ 15°). The review caught the cold-open reach and the 28%
+    // point rendering as a single straight gold rod — the classic
+    // stiff-limb tell, exactly at the figure-touches-data moments.
+    const bendC = Math.abs(bend) < 15 ? (bend >= 0 ? 15 : -15) : bend;
     const solve = (bd: number) => {
       const a = upperDeg * D2R;
       const ex2 = sx + Math.sin(a) * RIG.upperArm * scale * flipS;
@@ -1769,12 +1825,12 @@ export function drawStickmanV3(
       const hy2 = ey2 + Math.cos(b) * RIG.lowerArm * scale;
       return { ex: ex2, ey: ey2, hx: hx2, hy: hy2, handA: upperDeg + bd };
     };
-    const first = solve(bend);
+    const first = solve(bendC);
     if (elbowUnderHandLine(sx, sy, first.ex, first.ey, first.hx, first.hy)) {
       return first;
     }
     // the crane mirror — flip the bend sign for the raised reach
-    const mirrored = solve(-bend);
+    const mirrored = solve(-bendC);
     return elbowUnderHandLine(sx, sy, mirrored.ex, mirrored.ey, mirrored.hx, mirrored.hy)
       ? mirrored : first;
   };
@@ -1888,6 +1944,27 @@ export function drawStickmanV3(
       if (Math.abs(dxL) >= 6) {
         const lineYat = nearShoulderY + ((tgtY - nearShoulderY) / dxL) * (jf.jx - nearShoulder);
         jf = { ...jf, jy: Math.max(jf.jy, lineYat + 5) };
+      }
+    }
+    // (U4a / RG-1) THE 165° INTERIOR CLAMP ON SOLVED REACHES. The IK path
+    // lands the hand at max extension (0.985 of the bone sum — an interior
+    // angle past 167°): the rod-straight reach the review flagged on the
+    // 28% point and the ring touch. When the solved elbow straightens
+    // past 165°, the hand pulls 6% toward the shoulder along the reach
+    // and the elbow re-solves ONCE with the shortened reach — the touch
+    // keeps its target lane and the joint stays a joint.
+    {
+      const v1x = nearShoulder - jf.jx, v1y = nearShoulderY - jf.jy;
+      const v2x = tgtX - jf.jx, v2y = tgtY - jf.jy;
+      const vDot = v1x * v2x + v1y * v2y;
+      const interiorDeg = Math.acos(clamp(vDot / Math.max(1e-3, Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y)), -1, 1)) * 180 / Math.PI;
+      if (interiorDeg > 165) {
+        tgtX = nearShoulder + (tgtX - nearShoulder) * 0.94;
+        tgtY = nearShoulderY + (tgtY - nearShoulderY) * 0.94;
+        const j4 = solveIK(nearShoulder, nearShoulderY, tgtX, tgtY, RIG.upperArm * scale, RIG.lowerArm * scale, -flipS);
+        jf = elbowUnderHandLine(nearShoulder, nearShoulderY, j4.jx, j4.jy, tgtX, tgtY)
+          ? j4
+          : solveIK(nearShoulder, nearShoulderY, tgtX, tgtY, RIG.upperArm * scale, RIG.lowerArm * scale, flipS);
       }
     }
     // (R2) the elbow a body would choose: blend the pose elbow toward IK
@@ -2717,6 +2794,19 @@ export function drawStickmanV3(
   // (FIG-03) the forearm joins the gilded limb; the Skeptic's rolled
   // sleeve keeps its shirt-ivory read, now shaded like cloth.
   taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), sleeveTone ? { ink: false, tone: sleeveTone, rim: true } : { ink: false, gild: spec.gild, rim: true });
+  // (U4c / CD-2) GOLD-ON-GOLD INSURANCE. On gold-dominant frames — the
+  // 50.2% ring, the readiness ring — the reaching arm, the arc and the
+  // hand knob share one champagne register and the hand silhouette
+  // dissolves into the prop for fractions of a second. The limb now
+  // carries the coat's ink hairline at 35% alpha along its whole length:
+  // the arm stays silhouetted on the film's own gold props.
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.35);
+  ctx.lineWidth = 1.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(nsx, nsy);
+  ctx.quadraticCurveTo(nearArm.ex, nearArm.ey, strikeEndX, strikeEndY);
+  ctx.stroke();
   // (B4) the near elbow cap — gilded, with the rim sliver
   // (U11d) + the normal bridge across the two segment normals
   // (UPG-F19 / R10a) the elbow cap and bridge join the sleeve material —
@@ -2847,7 +2937,7 @@ export function drawStickmanV3(
   // on word onsets, closing between them. Scenes without word times
   // fall back to a damped constant, never 1.
   const talkFlag = (o.talk ?? 0) > 0.02;
-  const talkEnv = talkFlag
+  let talkEnv = talkFlag
     ? (o.wordTimes && o.wordTimes.length
         ? talkAt(o.beatT ?? t, o.wordTimes, o.wordTexts)
         : 0.38)
@@ -2855,6 +2945,30 @@ export function drawStickmanV3(
   const viseme = o.beatT !== undefined && o.wordTexts && o.wordTimes
     ? visemeAt(o.beatT, o.wordTimes, o.wordTexts)
     : 'X';
+  // ── (U3 / CD-1 / CM-2) FACE LIFE — the performing-face layer ──────────
+  // Every figureTag gets the blink scheduler, the strike-keyed brow and
+  // the strike-keyed mouth floor. Zero scene changes: the state hangs
+  // off the tag, the clocks are the rig's own. The blink clock runs on
+  // FILM time (frameContext) — the rig's own t is beat-local and would
+  // reset the schedule at every beat boundary.
+  if (o.figureTag) {
+    const filmNow = frameContext().t;
+    let fl = faceLife.get(o.figureTag);
+    if (!fl) {
+      fl = { nextBlink: filmNow + 1800 + hash01(seed * 977 + 31) * 3800, blinkT: -1, brow: 0, mouth: 0 };
+      faceLife.set(o.figureTag, fl);
+    }
+    if (filmNow >= fl.nextBlink) { fl.blinkT = filmNow; fl.nextBlink = filmNow + 2400 + hash01(filmNow * 0.017 + seed) * 3200; }
+    if (talkFlag && o.wordTimes && o.wordTimes.length && o.beatT !== undefined) {
+      faceStrike(o.figureTag, accentPulse(o.beatT, o.wordTimes));
+    }
+    fl.brow = Math.max(0, fl.brow - 0.02);
+    fl.mouth = Math.max(0, fl.mouth - 0.045);
+    const blinkP = fl.blinkT >= 0 ? 1 - easeOutCubic(clamp01((filmNow - fl.blinkT) / 140)) : 0;
+    if (blinkP > 0) pose = { ...pose, blinkT: blinkP };       // (U3a) the 140ms lid closure
+    if (fl.brow > 0) pose = { ...pose, browRaise: Math.max(pose.browRaise ?? 0, Math.min(1, fl.brow)) }; // (U3b) the strike brow
+    if (fl.mouth > 0.05) talkEnv = Math.max(talkEnv, 0.32 * fl.mouth); // (U3c) the strike mouth
+  }
   const lookTarget = contactTarget
     ? { x: contactTarget.x, y: contactTarget.y }
     : o.pointAt

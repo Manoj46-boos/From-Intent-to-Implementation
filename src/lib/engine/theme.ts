@@ -159,6 +159,16 @@ export function typeFloorWarn(site: string, size: number): void {
   }
 }
 
+// (U6 / AR-2 / QC-2) THE FLOOR BECOMES LAW. The dev warning the engine
+// already prints is now the enforcement signal: with ESTATE_STRICT=1
+// (the QA render mode) any text that ASKS for a sub-26px size fails the
+// render instead of logging — the same way the collision guard fails
+// it. The soft path (experiments) keeps the warn.
+export function typeFloorEnforce(site: string, size: number): void {
+  if (size < 26 && process.env.ESTATE_STRICT) { throw new Error('TYPE_FLOOR breach at ' + site + ': ' + size + 'px'); }
+  else typeFloorWarn(site, size);
+}
+
 // ── Fonts ───────────────────────────────────────────────────────────────────
 // The estate register: CORMORANT GARAMOND (an engraved high-contrast serif)
 // for display, MANROPE (a precise geometric sans) for labels and numerals.
@@ -277,7 +287,11 @@ export function setFont(
   const s = Math.max(size, floor);
   if (s !== size) {
     const key = site || font;
-    if (!floorWarned.has(key)) {
+    if (process.env.ESTATE_STRICT) {
+      // (U6) STRICT QA: every breach fails, never deduped — the first
+      // throw kills the render with the site's name in the message.
+      typeFloorEnforce(key, size);
+    } else if (!floorWarned.has(key)) {
       floorWarned.add(key);
       typeFloorWarn(key, size);
     }
@@ -1306,7 +1320,11 @@ export function drawSeal(
   ctx.fillStyle = rgba(PALETTE.gold, 0.92);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  setFont(ctx, FONT_DISPLAY, r * 0.95, 600);
+  // (U6) the seal's serif monogram is a PROP GLYPH scaled with the seal
+  // itself (the film's own law: the floors protect reading text, not
+  // prop engravings — the doc-prop precedent). It rides the raw path
+  // under its own site id, so the strict gate never polices it.
+  setFont(ctx, FONT_DISPLAY, r * 0.95, 600, 'seal-glyph', { raw: true });
   ctx.fillText('F', cx, cy + r * 0.05);
   ctx.restore();
 }
@@ -1336,7 +1354,7 @@ export function sealWatermark(
   ctx.globalAlpha = 0.9 * alphaK;
   ctx.fillStyle = PALETTE.ivorySoft;
   ctx.textBaseline = 'middle';
-  setFont(ctx, FONT_UI, 22, 600);
+  setFont(ctx, FONT_UI, 26, 600); // (U6) the wordmark rides the 26px strict floor (the clamp already drew 32)
   // (M12) the wordmark letter-spaces through the shared helper — the
   // harness and the browser paint the same lockup width
   const nameW = drawSpaced(ctx, channelName.toUpperCase(), x - s - 14, y, 3, 'right');

@@ -303,7 +303,7 @@ export function drawChapterCard(
   ctx.fillStyle = PALETTE.ivory;
   ctx.fillText(title, cx, py + ch * 0.62);
   // the channel line
-  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 700);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 700);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
   ctx.fillText(channelName.toUpperCase(), cx, py + ch * 0.78);
   ctx.restore();
@@ -379,7 +379,7 @@ export function drawChapterLabel(
   if (alpha <= 0.01) return;
   ctx.save();
   ctx.globalAlpha = alpha;
-  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 700);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 700);
   ctx.fillStyle = rgba(PALETTE.gold, 0.9);
   ctx.textBaseline = 'middle';
   // (M12) letter-spacing draws through the shared helper — identical on
@@ -407,7 +407,7 @@ export function drawEndScreen(
   ctx.globalAlpha = alpha;
   const cy = H * 0.42;
   drawSeal(ctx, W / 2, cy - H * 0.16, H * 0.11, 1);
-  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 800);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -418,7 +418,7 @@ export function drawEndScreen(
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
   ctx.fillStyle = PALETTE.ivory;
   ctx.fillText(nextTitle, W / 2, cy + H * 0.10);
-  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 600);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
   ctx.fillText('Sources for every figure are in the description — check my footnotes.', W / 2, cy + H * 0.17);
   ctx.restore();

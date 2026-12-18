@@ -63,7 +63,7 @@ export function bigTextScene(g: SceneCtx): void {
   const cy = H * 0.47 + (1 - easeOutExpo(inP)) * 30;
   // the kicker — (U4) seated from t=0, its gold rule with it
   if (kicker) {
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 800);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.95);
     ctx.textBaseline = 'middle';
     // (TEXT-03 / M12) spacing through drawSpaced — identical pixels on
@@ -318,7 +318,7 @@ export function quoteCardScene(g: SceneCtx): void {
     setFont(ctx, FONT_DISPLAY, Math.max(qSizeSafe, TYPE_FLOOR), 600);
     let qMaxW2 = 0;
     for (const ln of qLines) qMaxW2 = Math.max(qMaxW2, ctx.measureText(ln).width);
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 700);
     const attrW = ctx.measureText(attribution.toUpperCase()).width;
     registerText('quote-plate', px + 66, qTopSafe - 30, Math.max(qMaxW2, attrW) + 68, qBlockH + 118, 0, 24);
   }
@@ -331,7 +331,7 @@ export function quoteCardScene(g: SceneCtx): void {
   // statement holds. The witness figure stays; the plate visibly
   // finishes assembling mid-hold.
   drawOnReveal(ctx, px + 66, py + plateH * 0.76, plateW - 150, plateH * 0.16, act2, () => {
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 700);
     ctx.fillStyle = PANEL_INK.bronze;
     drawSpaced(ctx, attribution.toUpperCase(), px + 90, py + plateH * 0.82, 3, 'left'); // (TEXT-03) drawSpaced
     // the gold kicker rule under the attribution — the frame's value accent
@@ -467,7 +467,7 @@ export function stampCardScene(g: SceneCtx): void {
   // opening of the beat is never an empty navy plate with a caption
   // (UX-6) the sub now reads as INK ON THE DOCUMENT
   if (sub) {
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 600);
     ctx.fillStyle = rgba(PALETTE.ink, 0.9);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -539,7 +539,7 @@ export function stampCardScene(g: SceneCtx): void {
       const dlY = plateY6 + 40;
       const dlW = 218;
       drawOnReveal(ctx, dlX - 10, dlY - 16, dlW + 12, 36, act2, () => {
-        setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 10), 700);
+        setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 10), 700);
         ctx.fillStyle = rgba(PALETTE.ink, 0.72);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -594,7 +594,7 @@ export function stampCardScene(g: SceneCtx): void {
     drawSpaced(ctx, text, 0, 0, 8, 'center'); // (TEXT-03) drawSpaced
     ctx.restore();
     if (sub) {
-      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 600);
       ctx.fillStyle = rgba(PALETTE.ink, 0.9 * pop); // (UX-6) ink on the document
       ctx.textAlign = 'center'; // (TEXT-03 fix) explicit — the slam's drawSpaced no longer leaves it
       ctx.textBaseline = 'middle';
@@ -768,7 +768,7 @@ export function auditCardScene(g: SceneCtx): void {
   cornerTicks(ctx, px + 16, py + 16, cardW - 32, cardH - 32, 26, 0.9);
   // the header — the seal + the title
   drawSeal(ctx, px + 74, py + 78, 34, 1);
-  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 2), 800);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 800);
   ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
   ctx.textBaseline = 'middle';
   drawSpaced(ctx, 'THE FIVE-QUESTION AUDIT', px + 128, py + 66, 5, 'left'); // (TEXT-03) drawSpaced

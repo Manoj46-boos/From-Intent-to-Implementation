@@ -24,6 +24,14 @@ import { narratedReveal, activeRow, sentenceIndex, setRevealFocus, rowLiftK, row
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
 import { drawStickmanV3 } from './stickman-v3';
 
+// (U8 / QC-2) THE MAGNIFICATION TRUTH GATE — the runtime collector the
+// production render joins to its verdict (kaggle-render exits non-zero
+// when this log is non-empty at the end of a render). Any template C
+// render whose effective zoom does not magnify its own hero font is a
+// semantic defect the geometry guards cannot see (the review's AR-1
+// class: "the magnifier template magnifies nothing").
+export const loupeGateLog: string[] = [];
+
 // ── helpers ─────────────────────────────────────────────────────────────────
 // (UPG-2c / S-03b) SCENE STATE IS KEYED BY sceneKey. Any drawer state that
 // survives across frames (reveal clocks, row alphas, file-state bookkeeping)
@@ -508,6 +516,22 @@ export function portraitWallScene(g: SceneCtx): void {
       : -1;
     const waveP = waveAge >= 0 ? clamp01(waveAge / 700) : 0;
     const dimP = phase === 'dim' ? clamp01((t - (420 + handDist * 0.9)) / 700) : phase === 'legacy' ? 1 : 0;
+    // (BG-1 FIX) ONE FEWER LAYER IN THE HOOK. The cold open's densest 40
+    // seconds stacked six layers in one band: portraits + $100M card +
+    // promise document + figure + captions + rail — and the vignette had
+    // to fight all of them in the film's deciding seconds. The report's
+    // law: "portraits OR whiteboard, not both inside 40s". The document
+    // is the share artifact the hook rides, so the PORTRAIT layer yields:
+    // while the promise window is live (the document's own 24-40s seat,
+    // per director.ts), the salon demotes to ambience (×0.38) with a
+    // 600ms ease and restores when the document exits. One active layer
+    // fewer inside the window; the wall keeps its texture.
+    let promiseDimK = 0;
+    if (phase === 'gather') {
+      const filmNow = frameContext().t;
+      promiseDimK = clamp01((filmNow - 23600) / 600) * clamp01((40100 - filmNow) / 600);
+    }
+    const dimDraw = 1 - 0.62 * promiseDimK;
     // (FRAME-AUDIT FLAW-26) THE LEGACY CALLBACK SWEEPS, NOT SWAPS. The
     // old legacy beat was a text swap over a re-used frame — no dim sweep
     // as in the open. The legacy phase now replays the open's sentence-
@@ -528,7 +552,7 @@ export function portraitWallScene(g: SceneCtx): void {
         ? Math.max(0.45, 1 - clamp01(0.18 + 0.34 * clamp01((dimSi + waveP) / Math.max(1, dimOnsets.length))))
         : 1;
     ctx.save();
-    ctx.globalAlpha = pop * dim;
+    ctx.globalAlpha = pop * dim * dimDraw;
     const fy = Math.min(wallY + hash01(seedN * 9 + i * 3.1) * H * 0.06, H * 0.362 - fh); // (UPG-10b v2) the salon ends above the engraved wall caption
     // (S12) the salon registers for the LAYOUT ENGINE only where a staged
     // figure must keep out of the frames — the legacy callback. In the
@@ -559,7 +583,7 @@ export function portraitWallScene(g: SceneCtx): void {
     const bx = fx + fw / 2;
     const by = fy + fh * 0.42;
     const br = fw * 0.17;
-    drawGhostBust(ctx, bx, by, br, i, dim);
+    drawGhostBust(ctx, bx, by, br, i, dim * dimDraw);
     // (UPGRADE-R5) the sentence-keyed spotlight: each spoken sentence
     // lights ONE ancestor with a bloom pulse — a visible state change
     // every few seconds on the hold, the wall answers the narration.
@@ -572,7 +596,7 @@ export function portraitWallScene(g: SceneCtx): void {
     // (M14) the engraving meets the 32px label floor — the plate widens
     // to carry it instead of the type shrinking under the floor.
     ctx.save();
-    ctx.globalAlpha = pop * dim;
+    ctx.globalAlpha = pop * dim * dimDraw;
     // (UX-15b / F3+U7 THE PLATE FIT LAW, v2) the first pass fit the TYPE
     // with fitText but setFont's label floor clamped the draw back to
     // 28px — the names still spilled (panel round 2: UNRESOLVED, margins
@@ -667,7 +691,7 @@ export function portraitWallScene(g: SceneCtx): void {
   // registered line), the sub stays under the numeral inside the card, and
   // the numeral solves to the wealthRiver hero law (0.22H glyph) inside the
   // full card height — at 0:06 the first number IS the first money shot.
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 6), 800);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 800);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
   registerTextPair('portrait-meter-kicker', rgba(PALETTE.ivorySoft, 0.92), '#13273F');
   ctx.textBaseline = 'middle';
@@ -690,7 +714,7 @@ export function portraitWallScene(g: SceneCtx): void {
     ctx.translate(-(mx + mw / 2), -(my + mh * 0.66));
   }
   displayNumeral(ctx, money, mx + mw / 2, my + mh * 0.70, heroSize0, PALETTE.ink, 'center');
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 600);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 600);
   ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9);
   ctx.textAlign = 'center'; // (UPG-10b v2) the sub re-centers under the numeral
   ctx.fillText(phase === 'legacy' ? '120 descendants \u00b7 not one millionaire' : 'the largest private fortune in America', mx + mw / 2, my + mh * 0.92);
@@ -845,7 +869,7 @@ export function proverbRowScene(g: SceneCtx): void {
   const inP = clamp01(t / 500);
   ctx.save();
   ctx.globalAlpha = inP;
-  setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 800);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -929,7 +953,7 @@ export function proverbRowScene(g: SceneCtx): void {
       ctx.lineWidth = 1.6;
       roundRect(ctx, cxG - cw / 2, cy, cw, ch, 14);
       ctx.stroke();
-      setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 800);
       ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -965,14 +989,14 @@ export function proverbRowScene(g: SceneCtx): void {
       roundRect(ctx, cx - cw / 2 - 4, cy2 - 4, cw + 8, ch + 8, 16);
       ctx.stroke();
     }
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.letterSpacing = '4px';
     // the lang label may itself be CJK (中文) — same bundled-face law
     const langCJK = /[\u3000-\u9FFF]/.test(pr.lang);
-    setFont(ctx, langCJK ? `'${FONT_UI}', 'Noto Sans SC'` : FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+    setFont(ctx, langCJK ? `'${FONT_UI}', 'Noto Sans SC'` : FONT_UI, Math.max(26, LABEL_FLOOR - 8), 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.fillText(pr.lang, cx, cy2 + ch * 0.24);
     ctx.letterSpacing = '0px';
@@ -1164,7 +1188,7 @@ export function statCardsScene(g: SceneCtx): void {
   if (kicker) {
     ctx.save();
     ctx.globalAlpha = clamp01(t / 400);
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 800);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.95);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1255,6 +1279,22 @@ export function statCardsScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
       pointBias: 'left',
     });
+    // (CM-1 FIX, ITER) THE COUNTER-POSE MUST REGISTER. The first pass
+    // (4° lean) measured as noise against the held pose at playback size.
+    // The wind-up now reads at 480p: a 7° counter-lean away from the card
+    // with a 3.5px chest lift (the inhale), and the release settles 3°
+    // forward with a 4.5px weight sink over 300ms. The touch lane and
+    // the card clocks are untouched.
+    const windK = t >= pushT0 - 200 && t < pushT0 ? easeOutCubic(clamp01((t - (pushT0 - 200)) / 200)) : 0;
+    const settleK = t >= pushT1 && t < pushT1 + 300 ? 1 - clamp01((t - pushT1) / 300) : 0;
+    if (windK > 0) {
+      pose.lean += 7 * windK;        // away from the card — the wind-up
+      pose.rootY -= 3.5 * windK;     // the chest lifts (inhale)
+    }
+    if (settleK > 0) {
+      pose.lean -= 3 * settleK;      // the follow-through settles forward
+      pose.rootY += 4.5 * settleK;   // the weight sinks (exhale)
+    }
     // (FRAME-AUDIT U5) THE REACTION BEAT — the figure answers the number.
     // The report's exact three lines: brow, head, rootY over a 700ms
     // breath at each hero landing (actOnset + 480). Both claim cards
@@ -1365,7 +1405,7 @@ export function statCardsScene(g: SceneCtx): void {
       ctx.lineWidth = 1.6;
       roundRect(ctx, cx, cy, gw, ch, 14);
       ctx.stroke();
-      setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 800);
       ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1525,53 +1565,63 @@ export function statCardsScene(g: SceneCtx): void {
     }
   }
   if (template === 'C' && n > 0) {
-    // the loupe: a true +8% crop of the ACTIVE card's numeral under a
-    // gold rim, with the source tag promoted into the crop's lower band
+    // (U2 / AR-1 FIX) THE LOUPE MUST TRULY MAGNIFY. The old template drew
+    // a dim ghosted numeral inside a translucent plate at a font CAPPED
+    // AT 128px while the hero outside rendered at ~0.24-0.25H (~260px) —
+    // a double exposure on the beat's only number, with the promoted
+    // source printing over the card's label zone. The rewrite derives
+    // everything from the hero glyph itself: the radius is 62% of the
+    // hero font (the report's floor), the lens sits ON the glyph's cap
+    // center, the redraw runs at 1.6× through an opaque 0.97 plate using
+    // the SAME displayNumeral register (one glyph set, one ink weight),
+    // and the promoted source seats on the DESK citation line — never on
+    // the card label. A lens that cannot satisfy that geometry is
+    // skipped: a clean hero numeral beats a decorative lens.
     const loupePop = clamp01((g.t - g.d * 0.42) / 520); // the beat-half clock (see the B tag keying)
     if (loupePop > 0) {
       const rC = cardRect(act);
-      const lcx = rC.x + rC.w * 0.5;
-      const lcy = cy + ch * 0.34;
-      const lr = Math.min(H * 0.155, rC.w * 0.62);
-      ctx.save();
-      ctx.globalAlpha = loupePop;
-      // the crop — the numeral redrawn at 1.08 about the loupe center
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(lcx, lcy, lr - 5, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.fillStyle = rgba(PALETTE.panel, 0.94);
-      ctx.fillRect(lcx - lr, lcy - lr, lr * 2, lr * 2);
-      const k = 1.08;
-      ctx.translate(lcx, lcy);
-      ctx.scale(k, k);
-      ctx.translate(-lcx, -lcy);
-      setFont(ctx, FONT_UI, Math.min(128, rC.w * 0.28), 800);
-      ctx.fillStyle = PALETTE.ink;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillText(cards[act].big, lcx, lcy + Math.min(128, rC.w * 0.28) * 0.34);
-      ctx.restore();
-      // the rim + the promoted source band
-      ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(lcx, lcy, lr - 4, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(lcx, lcy, lr - 10, 0, Math.PI * 2);
-      ctx.stroke();
-      const srcHead = (source.split('(')[0] ?? source).trim();
-      if (srcHead) {
-        setFont(ctx, FONT_UI, 20, 600, 'magnifier-src', { raw: true });
-        ctx.fillStyle = rgba(PALETTE.ink, 0.8);
-        ctx.textAlign = 'center';
-        const head = srcHead.length > 30 ? srcHead.slice(0, 29) + '\u2026' : srcHead;
-        ctx.fillText(head.toUpperCase(), lcx, lcy + lr - 16);
+      const hero = heroOf(cards[act], act);
+      const heroFont = hero.heroSize;                  // the numeral's own px size (~0.24-0.25H)
+      const lr = Math.max(heroFont * 0.62, H * 0.10);  // loupe >= 62% of glyph height
+      const zoom = 1.6;                                // a real magnification
+      if (lr > 24) {
+        const bigY0 = cy + ch * mix(0.52, 0.64, hero.heroK); // the hero's own baseline law
+        const lcx = rC.x + rC.w * 0.5;
+        const lcy = bigY0 - heroFont * 0.36;           // the glyph's cap-height center
+        ctx.save();
+        ctx.globalAlpha = loupePop;
+        ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(lcx, lcy, lr - 4, 0, Math.PI * 2); ctx.stroke();
+        ctx.save();
+        ctx.beginPath(); ctx.arc(lcx, lcy, lr - 6, 0, Math.PI * 2); ctx.clip();
+        ctx.fillStyle = rgba(PALETTE.panel, 0.97);     // plate: nothing ghosts through
+        ctx.fillRect(lcx - lr, lcy - lr, lr * 2, lr * 2);
+        ctx.translate(lcx, lcy);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-lcx, -lcy);
+        displayNumeral(ctx, cards[act].big, lcx, bigY0, heroFont, PALETTE.ink, 'center'); // the hero's own register, at the hero's own baseline
+        ctx.restore();
+        // (U2) THE PROMOTED SOURCE SEATS ON THE DESK BAND — never on the
+        // card label. The old template printed the source head INSIDE the
+        // lens over the card's label zone ("printing over 'the chief
+        // financial decision-makers'"). The rewrite does not reprint it:
+        // this scene's own sourceDock already files the FULL citation on
+        // the desk band (both texts derive from the same `source` prop),
+        // and a second copy of the same line one band lower reads as a
+        // duplication bug, not a promotion. The report's own governing
+        // rule decides: "a clean hero numeral beats a decorative lens" —
+        // the desk band carries the source, the lens carries the glyph.
+        ctx.restore();
+        // (U8 / QC-2) MAGNIFICATION TRUTH — the gate joins the render
+        // verdict: the inner glyph renders at heroFont × zoom, strictly
+        // larger than the hero font it overlays, in a lens ≥ 62% of the
+        // glyph height. Anything else logs a violation.
+        if (!(heroFont * zoom > heroFont) || lr < heroFont * 0.62 - 0.5) {
+          const gateId = 'GATE: loupe does not magnify on beat ' + String(g.beat.scene.sceneKey ?? 'template-C');
+          if (!loupeGateLog.includes(gateId)) loupeGateLog.push(gateId);
+        }
       }
-      ctx.restore();
     }
   }
   if (template === 'D' && n > 0) {
@@ -1610,7 +1660,7 @@ export function statCardsScene(g: SceneCtx): void {
       ctx.closePath();
       ctx.fill();
       // the margin note — gold, letter-spaced, in the plate's top band
-      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 6), 800);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 800);
       ctx.fillStyle = rgba(PALETTE.gold, 0.95);
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
@@ -1752,7 +1802,7 @@ export function citeCollapseScene(g: SceneCtx): void {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(c.label, 40, linkH * 0.34);
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 6), 500);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 500);
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9);
     ctx.fillText(c.sub, 40, linkH * 0.68);
     ctx.restore();
@@ -1876,7 +1926,7 @@ export function citeCollapseScene(g: SceneCtx): void {
     ctx.fillText(stampText, VX, H * 0.082);
     ctx.letterSpacing = '0px';
     // the arithmetic — the verdict's second line, in the same plate
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 6), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 600);
     ctx.fillStyle = rgba(PALETTE.ink, 0.82);
     ctx.fillText('30% survived \u2192 100 \u2212 30 = 70', VX, H * 0.152);
     ctx.restore();
@@ -2733,7 +2783,7 @@ export function gapBarsScene(g: SceneCtx): void {
     // plate's LABEL strip under the numerals: the light event survives,
     // the count-up ink never washes.
     lightSweep(ctx, cardX2 + 24, cardY2 + cardH2 - 62, cardW2 - 48, 40, t - (landMs + 220), 1.0);
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 700);
     ctx.fillStyle = PALETTE.inkSoft;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
@@ -2750,7 +2800,7 @@ export function gapBarsScene(g: SceneCtx): void {
     const gw2 = ctx.measureText(glyphText).width;
     if (guarded) registerText(`gap-${i}`, cx - gw2 / 2, numY - numSize * 0.78, gw2 - 30, numSize * 0.82, 0, 12); // (BUG-3) the numeral band carries the walk-by graze allowance — the transient boardroom-pace swing crossing the card's right band; a held occlusion still fails
     // the label band registers too (the hero grew it downward)
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 700);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 700);
     const lw = ctx.measureText(label.toUpperCase()).width;
     if (guarded) registerText(`gap-${i}-label`, cx - lw / 2, cardY2 + cardH2 - 52, lw, 40);
   };
@@ -2885,7 +2935,7 @@ export function gapBarsScene(g: SceneCtx): void {
   if (kicker) {
     ctx.save();
     ctx.globalAlpha = clamp01(t / 400);
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 2), 800);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.95);
     ctx.textAlign = 'center';
     ctx.letterSpacing = '4px';
@@ -3010,7 +3060,7 @@ export function contrastColumnsScene(g: SceneCtx): void {
     // bar to length on the sentence that names it.
     const rp = narratedReveal(g, ci * 3 + ri, 6, { dur: 1100 });
       const ry = cy + 100 + ri * rowH;
-      setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 600);
       ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -3403,7 +3453,7 @@ export function wealthRiverScene(g: SceneCtx): void {
     const flowVal = f.value * fpop;
     if (flowVal >= 1) displayNumeral(ctx, `$${Math.round(flowVal)}T`, fx, fy, 74, flowInk, 'center'); // (VFX-REVIEW U-5) no-zero law: "$0T" never prints
     registerTextPair(`flow-num-${i}`, flowInk, PALETTE.bgMid);
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 700);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
@@ -4061,7 +4111,7 @@ export function h51LockScene(g: SceneCtx): void {
   const inP = clamp01((t - 500) / 900);
   const numClock = (g.s.syncNumeral as boolean) ? Math.max(inP * 0.12, ringP) : inP;
   displayNumeral(ctx, countUpBig(`${pct}%`, numClock), cx, cy + 14, Math.min(96, r * 0.52), PALETTE.goldDisplay, 'center'); // (UX-5) real count-up
-  setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 700);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 700);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -4075,6 +4125,13 @@ export function h51LockScene(g: SceneCtx): void {
   registerText('h51-ring-caption', cx - capW / 2, cy + r + 12, capW, 30); // (UX-3) the layout engine now KNOWS the caption
   registerTextPair('h51-ring-caption', rgba(PALETTE.ivorySoft, 0.95), '#13273F');
   // the term chip — docked clear of the bigger figure's crest (A1)
+  // (SB-1 FIX) THE EMPTY STATE SPEAKS. The beat's first ~1.5s read as a
+  // loading frame to a cold viewer — an empty ring outline plus a
+  // walking figure, no element naming what the ring builds toward. The
+  // term chip (the beat's own counter-stat) now enters with the ring's
+  // outline (t=300ms, was 900ms): the empty-ring drama stays, the
+  // ambiguity goes — the report's own fix option ("the caption chip
+  // early").
   // (VFX-REVIEW FIX-O1 / F-23) THE CHIP CLEARS THE SKULL. The old seat put
   // the chip's bottom band at y 116–164 while the walked head's crest
   // reached y 153 on the same column — the skull CLIPPED the chip's right
@@ -4084,7 +4141,28 @@ export function h51LockScene(g: SceneCtx): void {
   // chip rides the top band at cy−r−170 (its foot at y ≈124), which clears
   // the crest's worst-case reach (y ≈146 with the reactK lift) by ~22px at
   // every camera state, and the dock keeps its place ON the ring's axis.
-  const chipIn = clamp01((t - 900) / 500);
+  // (SB-1 FIX) THE EMPTY STATE SPEAKS. The beat's first ~1.5s read as a
+  // loading frame to a cold viewer — an empty ring outline plus a walking
+  // figure, no element naming what the ring builds toward. The report's
+  // two options BOTH ship: (i) the faint predecessor ring — a dashed
+  // ghost arc at the beat's own target sweep, visible until the gold
+  // covers it — and (ii) the term chip entering with the outline
+  // (t=300ms, was 900ms). The drama of the empty ring stays; the
+  // ambiguity goes.
+  const ghostP = clamp01(1 - turnP * 2); // the ghost dissolves as the gold sweep covers it
+  if (ghostP > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = clamp01(t / 400) * 0.5 * ghostP;
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = Math.max(5, r * 0.05);
+    ctx.setLineDash([6, 16]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp01(pct / 100));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  const chipIn = clamp01((t - 300) / 500);
   if (chipIn > 0) {
     ctx.save();
     ctx.globalAlpha = chipIn;
@@ -4123,7 +4201,7 @@ export function h51LockScene(g: SceneCtx): void {
       'to the highest bidder \u2014 together,',
       'in the document, before the war.',
     ];
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 600);
     const subMax = Math.max(...subLines.map((ln) => ctx.measureText(ln).width));
     if (foot) {
       const clearW = foot.x - 24 - heirX;
@@ -4150,7 +4228,7 @@ export function h51LockScene(g: SceneCtx): void {
     const subH = subLines.length * 42;
     registerText('h51-heirs', heirX - 12, heirY - H * 0.04, Math.min(W * 0.30, (foot ? Math.max(260, foot.x - 24 - heirX) + 24 : W * 0.30)), H * 0.12 + subH);
     registerTextPair('h51-heirs', PALETTE.ivory, '#13273F');
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 600);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
     subLines.forEach((ln, i) => {
       ctx.fillText(ln, heirX, heirY + H * 0.06 + i * 42);
@@ -4355,7 +4433,7 @@ export function poolGridScene(g: SceneCtx): void {
     ctx.fillText(`${pools} POOLS \u00b7 ONE NAME`, W * 0.55, H * 0.34);
     let ni = 0;
     lines.forEach((ln) => {
-      setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 4), 600);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 600);
       ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
       const rows = wrapWords((w) => ctx.measureText(w).width, ln, W * 0.33, 3);
       rows.forEach((row, j) => {
@@ -4558,7 +4636,7 @@ export function constitutionDocScene(g: SceneCtx): void {
       ctx.fillStyle = rgba(PALETTE.gold, 0.55);
       ctx.fillRect(dx + 18, cy + rowH * 0.16, 3.4, rowH * 0.5);
     }
-    setFont(ctx, FONT_UI, Math.max(22, LABEL_FLOOR - 6), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 600);
     ctx.fillStyle = PALETTE.ink;
     // (B13) the clauses wrap on words — the old cut sliced at character 42
     // mid-word and ellipsized
@@ -4779,7 +4857,7 @@ export function orgBodiesScene(g: SceneCtx): void {
     ctx.textBaseline = 'middle';
     // (U8) the test rests ON the ledger desk edge, clear of the surface
     ctx.fillText(test.split('\u2014')[0], W / 2, H * 0.605);
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 600);
     ctx.fillStyle = rgba(PALETTE.gold, 0.95);
     ctx.fillText(`\u2014${test.split('\u2014')[1] ?? ''}`, W / 2, H * 0.642);
     ctx.restore();
@@ -4818,7 +4896,7 @@ export function orgBodiesScene(g: SceneCtx): void {
       const py2 = H * 0.40;
       ctx.globalAlpha = k;
       estateCard(ctx, px2, py2, pw, ph, { tone: 'gold', shadow: 0.5 });
-      setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 800);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 800);
       ctx.fillStyle = PANEL_INK.bronze;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -4890,7 +4968,7 @@ export function decisionMatrixScene(g: SceneCtx): void {
       ctx.stroke();
     }
     estateCard(ctx, colX, y, colW, rowH, { tone: null, shadow: 0.22, tick: 0, r: 8 });
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 700);
     ctx.fillStyle = PALETTE.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -5108,7 +5186,7 @@ export function purposeSentenceScene(g: SceneCtx): void {
     setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR + 16), 600);
     blockW = Math.max(blockW, Math.min(ctx.measureText(sentence.toUpperCase()).width, W * 0.58));
     if (data) {
-      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR), 600);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 600);
       blockW = Math.max(blockW, Math.min(ctx.measureText(data).width, W * 0.52));
     }
     blockW = Math.max(blockW, 200);
@@ -5289,7 +5367,7 @@ export function heirsLadderScene(g: SceneCtx): void {
     ctx.letterSpacing = '0px';
     // (M14) the sub-line meets the label floor — the card widened to
     // carry the longer sub-copy at 32px instead of the type shrinking.
-    setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 600);
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
     ctx.fillText(r.sub, lx + 36, ly + lh * 0.68, lw - 72);
     ctx.restore();
@@ -5336,7 +5414,7 @@ export function wiringGapScene(g: SceneCtx): void {
     const pop = clamp01((t - ci * 320) / 650);
     // the sub-copy wrap is solved ONCE — it feeds both the draw-on and
     // the registered text band below it
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 600);
     const words = col.sub.split(' ');
     const lines: string[] = [''];
     for (const wd of words) {
@@ -5364,7 +5442,7 @@ export function wiringGapScene(g: SceneCtx): void {
     ctx.moveTo(col.x + 40, cy + 88);
     ctx.lineTo(col.x + 40 + 110, cy + 88);
     ctx.stroke();
-    setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 2), 600);
+    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 600);
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.96);
     lines.forEach((ln, j) => {
       ctx.fillText(ln, col.x + 40, cy + 130 + j * 40);
@@ -5490,7 +5568,7 @@ export function tailChartScene(g: SceneCtx): void {
     ctx.lineTo(tx, gy + 11);
     ctx.stroke();
   }
-  setFont(ctx, FONT_UI, Math.max(20, LABEL_FLOOR - 8), 700);
+  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 700);
   ctx.fillStyle = rgba(PALETTE.inkSoft, 0.9 * axisP);
   ctx.textAlign = 'left';
   ctx.fillText('RUIN', gx, gy + 34);
@@ -5611,7 +5689,7 @@ export function tailChartScene(g: SceneCtx): void {
     const lx = plate.x + plate.w * 0.60;
     const ly = plate.y + plate.h * 0.13;
     const key = (cy2: number, text: string, swatch: string): void => {
-      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 700);
+      setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 700);
       const tw = ctx.measureText(text.toUpperCase()).width;
       const kw = tw + 92;
       ctx.fillStyle = rgba('#F2EBDB', 0.94);

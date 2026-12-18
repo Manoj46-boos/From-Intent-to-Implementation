@@ -295,7 +295,8 @@ function cameraFor(
   groupIdx: number,
   isLast: boolean,
   onsets: number[] = [],
-  filmT = 0
+  filmT = 0,
+  beatMidMs = -1
 ): void {
   const p = clamp01(gt / Math.max(1, groupDur));
   const h = hash01(groupIdx * 17.3 + chapter);
@@ -304,6 +305,15 @@ function cameraFor(
   for (const o of onsets) {
     const a = revealPush(gt, o);
     if (a > push) push = a;
+  }
+  // (U7b / AN-1) THE MIDPOINT DOCUMENT INSERT — computed once for BOTH
+  // camera branches: duoCounsel renders through the HOST branch (it is in
+  // HOST_FAMILY_TYPES), so the insert must apply there; the data branch
+  // keeps it for any future duo-class data staging.
+  let docPush = 0;
+  if (sceneType === 'duoCounsel' && beatMidMs >= 0) {
+    const age = filmT - beatMidMs;
+    if (age >= -600 && age <= 600) docPush = easeInOutSine(clamp01(1 - Math.abs(age) / 600));
   }
   ctx.save();
   if (isLast) {
@@ -339,8 +349,14 @@ function cameraFor(
       if (o <= gt && o > latestOnset) latestOnset = o;
     }
     const reactWin = latestOnset >= 0 ? revealPush(gt, latestOnset) : 0;
-    const breath = (1 + Math.sin((gt / 7000) * Math.PI * 2) * 0.007 + push * 0.016) * (1 + 0.060 * reactWin);
-    ctx.translate(960, 540);
+    // (U7b / AN-1) the insert rides the host breath: a 5% push about the
+    // frame center — the held document rests at ~0.53W/0.49H, the frame's
+    // center mass, so the lens commits to it — plus a small pivot drift
+    // toward the document's seat.
+    const breath = (1 + Math.sin((gt / 7000) * Math.PI * 2) * 0.007 + push * 0.016) * (1 + 0.060 * reactWin) * (1 + 0.050 * docPush);
+    const docOx = 56 * docPush;
+    const docOy = -11 * docPush;
+    ctx.translate(960 + docOx, 540 + docOy);
     ctx.scale(breath, breath);
     ctx.translate(-960, -540);
     ctx.translate(Math.sin((gt / 9000) * Math.PI * 2 + h * 6) * 15, Math.cos((gt / 11000) * Math.PI * 2) * 11);
@@ -360,7 +376,13 @@ function cameraFor(
     const fw = foc.age >= 0 && foc.age < 1200
       ? 1 - easeOutCubic(clamp01(foc.age / 1200))
       : 0;
-    const s = (1 + push * 0.024) * (1 + 0.012 * p) * (1 + 0.020 * fw);
+    // (U7b / AN-1) the insert (hoisted above) also commits the data
+    // branch's lens — the same 5% push, capped with the branch's other
+    // camera events.
+    const s = Math.min(
+      (1 + push * 0.024) * (1 + 0.012 * p) * (1 + 0.020 * fw) * (1 + 0.050 * docPush),
+      1.085
+    );
     const fdx = foc.x - 960;
     const fdy = foc.y - 540;
     const flen = Math.max(1, Math.hypot(fdx, fdy));
@@ -538,7 +560,7 @@ export function drawFrame(
       for (const gs of gb.sentences) groupOnsets.push(gs.startMs - group.startMs);
     }
   }
-  cameraFor(ctx, gt, groupDur, sceneType, chapterIdx, groups.indexOf(group), isLastGroup, groupOnsets, t);
+  cameraFor(ctx, gt, groupDur, sceneType, chapterIdx, groups.indexOf(group), isLastGroup, groupOnsets, t, beat.startMs + beatDur / 2);
 
   // the cut punch — 1.5% strike right after each hard cut (statements 3%)
   // (VFX-REVIEW U-6) THE SEAM MUST REGISTER. The group seams are the
@@ -688,6 +710,11 @@ export function drawFrame(
       drawer(g);
     }
   } catch (err) {
+    // (U6) STRICT QA: a TYPE_FLOOR breach thrown inside a scene drawer
+    // must fail the RUN, not degrade the frame — under ESTATE_STRICT the
+    // error propagates out of drawFrame (kaggle-render/frame-dump exit
+    // non-zero with the site's name), the same way a guard failure does.
+    if (process.env.ESTATE_STRICT) throw err;
     const sceneId = `ch${chapterIdx + 1}\u00b7${sceneType}@${(t / 1000).toFixed(1)}s`;
     if (!sceneRenderErrors.some((e) => e.scene === sceneId)) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -736,11 +763,18 @@ export function drawFrame(
   // (P2.5) THE NAVY DIP — the 120ms before a chapter cut dips the frame
   // toward a 6% navy veil: the outgoing scene exhales before the silk
   // wipes it. Cheap, felt, and it gives the cut a downbeat.
+  // (CO-1 FIX) THE PRE-DIM IS DEEP ENOUGH TO HOLD THE DUSK MOOD. The 6%
+  // veil left the wipe's first frames as the film's largest luminance
+  // step — the incoming chapter's bright panels hit full panel luminance
+  // against the dusk register for a frame-band (the review's 0:28
+  // evidence). The dip now runs the report's 200-300ms pre-dim: 280ms,
+  // easing to a 32% navy veil — the outgoing frame visibly exhales, the
+  // wipe lands without the spike.
   {
-    const nextCut = tl.chapterCards.find((c) => t < c.startMs && c.startMs - t <= 120);
+    const nextCut = tl.chapterCards.find((c) => t < c.startMs && c.startMs - t <= 280);
     if (nextCut) {
-      const dip = clamp01((t - (nextCut.startMs - 120)) / 120);
-      ctx.fillStyle = rgba('#0C1830', 0.06 * (dip * dip));
+      const dip = clamp01((t - (nextCut.startMs - 280)) / 280);
+      ctx.fillStyle = rgba('#0C1830', 0.32 * (dip * dip));
       ctx.fillRect(0, 0, 1920, 1080); // (U1/S-01) design dims inside the design-grid save
     }
   }

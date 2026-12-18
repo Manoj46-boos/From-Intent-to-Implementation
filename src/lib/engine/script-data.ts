@@ -772,7 +772,12 @@ export const SCRIPT: ChapterSpec[] = [
       },
       {
         vo: 'If you failed two or more, you don\u2019t have a wealth problem. You have a governance problem wearing a wealth problem\u2019s clothes.',
-        pauseAfter: 600,
+        // (U7c / AD-2 FIX) THE AUDIT RECAP TAIL TRIMS. The verdict beat
+        // re-drew the completed card for its whole tail after the red
+        // band had already landed — a static recap plate on the film's
+        // best save-artifact. The pauseAfter drops to 200ms, handing the
+        // reclaimed seconds to the end screen's 14s hold instead.
+        pauseAfter: 200,
         dropOut: true,
         voStyle: 'reveal',
         scene: P('auditCard', 'c8-audit', { mode: 'verdict', questions: AUDIT_QUESTIONS }),

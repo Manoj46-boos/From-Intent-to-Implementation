@@ -228,6 +228,17 @@ console.log(`packaging title: ${FILM_TITLE}`);
 // so the default 10-minute cut rendered a mismatched timeline (chapters
 // 4-7 at ~460ms each, the audit close crushed to ~11s, 38/63 beats mute).
 const tl = buildTimeline(manifest, FPS, arg('cut') === 'full' ? SCRIPT : FIRST_UPLOAD_CUT);
+// (U8 / QC-2) PACKAGING TRUTH GATE. The thumbnail variant table (U1) keys
+// to these four beats; packaging built from a cut that lacks any of them
+// is a lie about the film's own A/B set. The gate runs on every
+// production render, before a frame is drawn.
+{
+  const thumbBeats = ['c3-lock', 'c1-claim', 'c2-gap-ring', 'c2-asia'];
+  for (const key of thumbBeats) {
+    const b = tl.beats.find((x) => String(x.beat.scene.sceneKey) === key);
+    if (!b) { console.error('GATE: packaging beat missing: ' + key); process.exit(1); }
+  }
+}
 // (U12 / S-12c) THE LENGTH PROBE GATE. The film's advertised length drifted
 // with the word clock (estimator 12.98 min vs measured-TTS ~9.7 min) — the
 // packaging (title, chapters, thumbnails) is cut-length-dependent, so the
@@ -314,6 +325,24 @@ if (guardFails.length) {
 } else {
   console.log('GUARD: clean — 0 figure-over-content frames in this render');
 }
+// (U8 / QC-2) THE SEMANTIC GATES JOIN THE VERDICT. The collision guard
+// fails the render on geometry; these gates fail it on MEANING — the
+// two High findings of the review (a thumbnail kicker lying about its
+// own numeral, a loupe that magnifies nothing) were invisible to every
+// geometry check. The magnification-truth collector fills during
+// template C renders; a non-empty log exits non-zero exactly like the
+// guard.
+{
+  const { loupeGateLog } = require(path.join(BUILD, 'scenes-data.js'));
+  const semantic = [...new Set(Array.isArray(loupeGateLog) ? loupeGateLog : [])];
+  if (semantic.length) {
+    console.error('SEMANTIC GATE FAILURES: ' + semantic.length);
+    for (const g of semantic.slice(0, 10)) console.error(' ' + g);
+    process.exitCode = 1;
+  } else {
+    console.log('SEMANTIC GATES: clean — magnification truth holds in this render');
+  }
+}
 
 /** (U1 FIX) pipe backpressure — the old loop wrote every frame into the
  *  ffmpeg stdin without waiting for drain, so a long run buffered the
@@ -333,51 +362,84 @@ function onceDrain(stream) {
 if (process.env.EDGE_TTS) {
   console.log('mixing the estate score (beds, room tone, duck law, voice)…');
   const SR = 48000;
-  const totalSamples = Math.ceil((tl.durationMs / 1000) * SR);
+  // (CO-2 FIX) THE MIX IS WINDOW-SCOPED. The mix arrays were sized by the
+  // FULL timeline and every event placed at its ABSOLUTE startMs, so a
+  // --from/--to preview muxed the film's OPENING audio against mid-film
+  // visuals (-shortest trimmed the full-film bed to the window) — every
+  // A/B preview this tool cut was silently invalidated. The mix now
+  // renders the WINDOW: buffers sized (to-from), every event shifted by
+  // fromMs, events before the window skipped. Full renders (from 0) are
+  // bit-identical to the old path.
+  const mixFrom = fromMs;
+  const mixTo = Math.min(toMs, tl.durationMs);
+  const mixShift = (absMs) => Math.round((absMs - mixFrom) / 1000 * SR);
+  const totalSamples = Math.max(1, Math.ceil(((mixTo - mixFrom) / 1000) * SR));
   const mixL = new Float32Array(totalSamples);
   const mixR = new Float32Array(totalSamples);
   // beds per chapter (tiled), the theme over the cold open
+  // (CO-2) the slice keeps the CHAPTER's own fade geometry: the fades key
+  // to the chapter's original edges (mapped into the window), never to
+  // the clipped slice — a window starting mid-chapter gets the chapter's
+  // natural bed level, bit-consistent with the full mix.
   tl.chapters.forEach((ch, ci) => {
     const mood = scoreDsp.CHAPTER_MOODS[Math.min(ci, scoreDsp.CHAPTER_MOODS.length - 1)];
     const loop = audio.renderMoodLoopDsp(mood, ci % 2, 0.85);
-    const from = Math.max(0, Math.floor(ch.startMs / 1000 * SR));
-    const to = Math.min(totalSamples, Math.ceil(ch.endMs / 1000 * SR));
+    const chFromAbs = Math.max(ch.startMs, mixFrom);
+    const chToAbs = Math.min(ch.endMs, mixTo);
+    const from = Math.max(0, mixShift(chFromAbs));
+    const to = Math.min(totalSamples, Math.ceil((chToAbs - mixFrom) / 1000 * SR));
+    if (to <= from) return;
     const fadeLen = Math.round(0.7 * SR);
+    const inPos = Math.round((chFromAbs - ch.startMs) / 1000 * SR);        // where the window opens inside the chapter
+    const outPos = Math.round((ch.endMs - chToAbs) / 1000 * SR);           // samples from the slice's true end
     for (let i = from; i < to; i++) {
       const li = i % loop.L.length;
       let g = 1;
-      if (i - from < fadeLen) g *= (i - from) / fadeLen;
-      if (to - i < fadeLen) g *= (to - i) / fadeLen;
+      const pIn = inPos + (i - from);
+      const pOut = outPos + (to - i);
+      if (pIn < fadeLen) g *= pIn / fadeLen;
+      if (pOut < fadeLen) g *= pOut / fadeLen;
       mixL[i] += loop.L[li] * g;
       mixR[i] += loop.R[li] * g;
     }
   });
   for (const n of scoreDsp.themeScore()) {
-    audio.VOICE_FN[n.voice](mixL, SR, n.t, n.d, n.midi, n.g * 0.9);
-    audio.VOICE_FN[n.voice](mixR, SR, n.t, n.d, n.midi, n.g * 0.86);
+    // (CO-2) VOICE_FN takes MILLISECONDS — pass the window-relative ms,
+    // not a sample index (a sample-index pass landed the theme 48x late
+    // and silently dropped the whole theme score from windowed mixes).
+    const atMs = n.t - mixFrom;
+    if (atMs < 0 || atMs >= mixTo - mixFrom) continue;
+    audio.VOICE_FN[n.voice](mixL, SR, atMs, n.d, n.midi, n.g * 0.9);
+    audio.VOICE_FN[n.voice](mixR, SR, atMs, n.d, n.midi, n.g * 0.86);
   }
   // room tone + the duck law (mirrors audio.ts / L8)
+  // (SD-2 FIX) THE ROOM TONE IS BAND-LIMITED. One-pole 0.045 at 48kHz is
+  // effectively full-band hiss — a flat noise shelf to ~19.7kHz behind
+  // every sentence, the floor that reads as "digital" on headphones.
+  // 0.012 puts the one-pole cutoff near 5-6kHz — the air stays, the
+  // shelf dies. (CO-2) the tone spans the render WINDOW.
   {
     let lpL = 0, lpR = 0;
     for (let i = 0; i < totalSamples; i++) {
       const wL = (Math.sin(i * 12.9898) * 43758.5453) % 1;
       const wR = (Math.sin(i * 78.233) * 12543.1234) % 1;
-      lpL += (wL - lpL) * 0.045;
-      lpR += (wR - lpR) * 0.045;
+      lpL += (wL - lpL) * 0.012;
+      lpR += (wR - lpR) * 0.012;
       mixL[i] += lpL * 0.05;
       mixR[i] += lpR * 0.05;
     }
   }
   for (const sw of tl.silenceWindows) {
-    const s0 = Math.max(0, Math.floor(sw.start / 1000 * SR));
-    const s1 = Math.min(totalSamples, Math.ceil(sw.end / 1000 * SR));
+    const s0 = Math.max(0, mixShift(sw.start));
+    const s1 = Math.min(totalSamples, Math.ceil((sw.end - mixFrom) / 1000 * SR));
     for (let i = s0; i < s1; i++) {
       const p = (i - s0) / Math.max(1, s1 - s0);
       const duck = 0.35 + 0.65 * p * p;
       mixL[i] *= duck;
       mixR[i] *= duck;
     }
-    audio.addWhoosh(mixL, mixR, SR, Math.max(0, sw.end - 700), 1, 0.14);
+    const wAt = Math.max(0, sw.end - 700) - mixFrom;
+    if (wAt >= 0) audio.addWhoosh(mixL, mixR, SR, wAt, 1, 0.14);
   }
   // the voice — each measured line decoded to PCM and placed at its start
   const allSent = tl.beats.flatMap((b) => b.sentences);
@@ -385,10 +447,11 @@ if (process.env.EDGE_TTS) {
   for (const s of allSent) {
     const mp3 = path.join(voiceCache, s.lineId + '.mp3');
     if (!fs.existsSync(mp3)) continue;
+    const at = mixShift(s.startMs);
+    if (at < 0 || at >= totalSamples) continue; // (CO-2) outside this window
     const raw = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', mp3, '-f', 's16le', '-ar', String(SR), '-ac', '2', '-'], { encoding: 'buffer', maxBuffer: 1 << 26 });
     if (!raw.stdout || !raw.stdout.length) continue;
     const pcm = new Int16Array(raw.stdout.buffer, raw.stdout.byteOffset, Math.floor(raw.stdout.length / 2));
-    const at = Math.round(s.startMs / 1000 * SR);
     const n = Math.min(pcm.length >> 1, Math.max(0, totalSamples - at));
     for (let i = 0; i < n; i++) {
       mixL[at + i] += (pcm[i * 2] / 32768) * 0.62;
@@ -396,8 +459,24 @@ if (process.env.EDGE_TTS) {
     }
   }
   // SFX: silk at the cuts, glass at the data dings
-  for (const cut of tl.cutTimes) audio.addWhoosh(mixL, mixR, SR, cut, 1, 0.34);
-  for (const d of tl.dataDingTimes) audio.addDing(mixL, mixR, SR, d, 0.20);
+  // (SD-1 / U5 FIX) THE COMPOSED DIEGESIS IS WIRED. audio.ts exports four
+  // SFX generators; the mix wired two — the RETIRE IT stamp scene landed
+  // without a stamp and the five-question audit (a pen-and-paper
+  // artifact) ticked without a pen. The other two generators now fire
+  // where the visuals already do: the stamp as the stampCard seats, one
+  // pen tick per audit question. (CO-2) every event shifts into the
+  // render window.
+  for (const cut of tl.cutTimes) { const at = cut - mixFrom; if (at >= 0 && at < mixTo - mixFrom) audio.addWhoosh(mixL, mixR, SR, at, 1, 0.34); }
+  for (const d of tl.dataDingTimes) { const at = d - mixFrom; if (at >= 0 && at < mixTo - mixFrom) audio.addDing(mixL, mixR, SR, at, 0.20); }
+  const stampTimes = tl.beats
+    .filter((b) => String(b.beat.scene.type) === 'stampCard')
+    .map((b) => b.startMs + 1200);                              // stamp lands as the card seats
+  const penTimes = tl.beats
+    .filter((b) => String(b.beat.scene.type) === 'auditCard')
+    .flatMap((b) => b.sentences.map((s) => s.startMs + 240));   // one pen tick per audit question
+  const winLenMs = mixTo - mixFrom;
+  for (const t of stampTimes) { const at = t - mixFrom; if (at >= 0 && at < winLenMs) audio.addStamp(mixL, mixR, SR, at, 0.30); }
+  for (const t of penTimes)    { const at = t - mixFrom; if (at >= 0 && at < winLenMs) audio.addPenTick(mixL, mixR, SR, at, 0.16); }
   // the soft-knee limiter, then write the WAV
   for (let i = 0; i < totalSamples; i++) {
     for (let c = 0; c < 2; c++) {
