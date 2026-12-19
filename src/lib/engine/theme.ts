@@ -213,6 +213,30 @@ export function inkStroke(
 
 export const LINE_WEIGHTS = { hairline: 2, fine: 3, mid: 5, bold: 8 };
 
+/**
+ * (U11 — the rendered-evidence review) THE STYLE SYSTEM AS CONTRACT.
+ * The style system existed as convention (palette, type floors, panel
+ * ink, line weights); the review's ask is to promote it to DATA so a
+ * second engineer can reproduce the film's look and the sweeps can
+ * ENFORCE it. One exported object carries the law; tools/qa-sweep.mjs
+ * reads the gold-mass budget and the dock contrast from here.
+ */
+export const STYLE_LAW = {
+  /** nothing the viewer must read renders below this (design px) */
+  typeFloor: TYPE_FLOOR,
+  /** kickers, axis tags, source tags, chip labels */
+  labelFloor: LABEL_FLOOR,
+  /** the four stroke weights the film is allowed */
+  lineWeights: LINE_WEIGHTS,
+  /** ONE bright mass per frame: the gold hardware share of a 1920x1080
+   *  frame may not exceed 16% of its pixels (the "one hero" law) */
+  goldMassBudgetPx: 0.16 * 1920 * 1080,
+  /** reading ink on the ivory document (gate-4 palette, >= 4.5:1) */
+  panelInk: PANEL_INK,
+  /** the dock's ink alpha on its two seats (>= 4.5:1 on both) */
+  dockInk: { onPanel: 0.78, onDesk: 0.82 },
+} as const;
+
 // ── Primitives ──────────────────────────────────────────────────────────────
 export function roundRect(
   ctx: CanvasRenderingContext2D,
@@ -623,6 +647,30 @@ export function chapterFamilyFor(chapterIdx: number): ChapterFamily {
 let washChapter = 0;
 export function setWashChapter(i: number): void { washChapter = i; }
 
+/**
+ * (U5) ghostPass — THE NEVER-EMPTY-STAGE LAW, one helper any plate can
+ * call. A data beat must never OPEN on an empty room: from the group's
+ * first frame the plate renders a 30%-alpha GHOST of its full layout
+ * (geometry present, numerals withheld) so the eye reads the document
+ * before its content counts up. `drawContent` runs under the ghost
+ * alpha; the scene's own reveal clock draws the real content on top.
+ */
+export function ghostPass(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  alpha: number,
+  drawContent: () => void
+): void {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.globalAlpha = Math.min(ctx.globalAlpha, alpha);
+  drawContent();
+  ctx.restore();
+}
+
 // ── Light ───────────────────────────────────────────────────────────────────
 /**
  * glowPool — a soft radial pool of warm light. THE core lighting
@@ -665,12 +713,21 @@ export function deskPlate(
 ): void {
   const { main, soft } = TONE(tone);
   const y0 = H * 0.10;
-  const y1 = H * 0.92;
+  // (AR-2 — the rendered-evidence review) THE TINT STOPS AT THE DESK.
+  // The band used to run to 0.92H — the tone wash painted OVER the desk's
+  // top and front face and stopped at a hard 0.92H edge, so every case-
+  // chapter beat shipped sharp-edged maroon rectangles on the desk front
+  // (604.0s zoom, ~644s): unexplained artifacts that read as render
+  // errors. The desk owns its own walnut below the gold edge; the plate
+  // tint now fades out INTO the desk edge (0.66H) and never touches the
+  // front face.
+  const y1 = H * 0.66;
   ctx.save();
   const g = ctx.createLinearGradient(0, y0, 0, y1);
   g.addColorStop(0, rgba(soft, 0.0));
   g.addColorStop(0.5, rgba(soft, 0.42 * strength));
-  g.addColorStop(1, rgba(soft, 0.1));
+  g.addColorStop(0.86, rgba(soft, 0.30 * strength));
+  g.addColorStop(1, rgba(soft, 0.0));
   ctx.fillStyle = g;
   ctx.fillRect(0, y0, W, y1 - y0);
   // the document desk's top edge — one gold hairline with end dots
@@ -685,9 +742,9 @@ export function deskPlate(
   ctx.arc(W * 0.05, y0, 3.2, 0, Math.PI * 2);
   ctx.arc(W * 0.95, y0, 3.2, 0, Math.PI * 2);
   ctx.fill();
-  // the tone's accent pool — light from the data side (C3: lifted into
-  // the perceptible band)
-  glowPool(ctx, W * 0.82, y0 + H * 0.16, W * 0.42, main, 0.14 * strength);
+  // the tone's accent pool — light from the data side, kept ABOVE the
+  // desk edge (the pool's lower falloff never paints the walnut)
+  glowPool(ctx, W * 0.82, y0 + H * 0.14, W * 0.42, main, 0.14 * strength);
   ctx.restore();
 }
 
@@ -715,9 +772,9 @@ export function scenePlate(
   tone: RoomTone,
   strength: number,
   family: ChapterFamily,
-  opts: { furniture?: boolean; seed?: string | number; seatX?: number } = {}
+  opts: { furniture?: boolean; seed?: string | number; seatX?: number; t?: number } = {}
 ): void {
-  const { furniture = true, seed, seatX: seatXOverride } = opts;
+  const { furniture = true, seed, seatX: seatXOverride, t: plateT } = opts;
   deskPlate(ctx, W, H, tone, strength);
   if (!furniture || !family) return;
   ctx.save();
@@ -739,6 +796,14 @@ export function scenePlate(
   const h1 = hashStr(String(seed ?? family));
   const h2 = hashStr(String(seed ?? family) + '\u00b7y');
   const h3 = hashStr(String(seed ?? family) + '\u00b7s');
+  // (BP-1) THE ROOM GETS ITS SECOND LIGHT. One key pool lit every chapter
+  // room; the review measured the room's depth with a ceiling — "no
+  // second light source, no depth dressing beyond the hang". A low warm
+  // floor pool on the far wall (opposite the key, chapter-toned) gives
+  // every room a second source, and (below, after the hang draws) the
+  // canvas breathes under a slow 11s sheen — furniture that moves, at
+  // lamplight cadence.
+  glowPool(ctx, W * 0.14, H * 0.72, W * 0.30, TONE(tone).main, 0.10 * strength);
   const seatX = seatXOverride ?? [0.845, 0.825, 0.865][Math.floor(h1 * 3) % 3];
   const seatY = 0.185 + (h2 - 0.5) * 0.06;
   const scaleK = 0.9 + h3 * 0.3;
@@ -935,6 +1000,25 @@ export function scenePlate(
       ctx.arc(cx + ww * dx, cy + wh * dy - 4, ww * 0.075, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+  // (BP-1) THE HANG BREATHES. A slow 11s sheen sweeps the canvas —
+  // lamplight moving over the estate's art — so the wall furniture is
+  // never a static sticker (the review's "furniture never animates").
+  // Deterministic in the caller's scene clock; inert when no t is passed.
+  if (plateT !== undefined) {
+    const sheenP = ((plateT / 11000) % 1);
+    const sx0 = wx - ww * 0.35 + sheenP * ww * 1.7;
+    const sg = ctx.createLinearGradient(sx0 - ww * 0.35, wy, sx0 + ww * 0.35, wy + wh);
+    sg.addColorStop(0, rgba('#F2D99A', 0.0));
+    sg.addColorStop(0.5, rgba('#F2D99A', 0.18));
+    sg.addColorStop(1, rgba('#F2D99A', 0.0));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(wx - 4, wy - 4, ww + 8, wh + 8);
+    ctx.clip();
+    ctx.fillStyle = sg;
+    ctx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+    ctx.restore();
   }
   // the engraved brass caption plaque — the piece is LABELLED architecture
   const plaqueW = ww * 0.62;

@@ -50,13 +50,20 @@ export type HandGlyph =
 const POSE = (p: Partial<Pose>): Pose => ({
   rootY: 0, lean: 0, headTilt: 0, headYaw: 0,
   lAU: 10, lAL: 8, rAU: 14, rAL: 6,
-  // (B8) the resting stance: legs rest at 6-10° from vertical with one
-  // visible knee break per leg — a standing man, not a fence post.
-  lLU: 7, lLL: 9, rLU: 10, rLL: 7,
+  // (B8 + RG-3/U8, round 2) THE RESTING STANCE STAGGERS FORWARD. Round 1
+  // swung the legs OPPOSITE ways — the angle convention swings BOTH legs
+  // toward +x from hips on either side of the pelvis, so opposite signs
+  // CROSS at the shin (the duo hold read as an X). The split that reads
+  // as a stance is a FORWARD STAGGER: one leg a clear step ahead of the
+  // other, both never crossing the body's midline, toes split.
+  // (RG-3 round 3) THE FEET MUST SEPARATE. At 12/4 the ankles landed one
+  // trouser-width apart and the wide tapers + the skeptic's cane shaft
+  // read as crossed shins; 16/1 puts a clear step between the feet.
+  lLU: 16, lLL: 8, rLU: 1, rLL: 0,
   browRaise: 0, browAngle: 0, smile: 0,
   eyeL: 1, eyeR: 1, shoulderDrop: 0,
   pelvisTilt: 0, shoulderTilt: 0,
-  lLift: 0, rLift: 0, lToe: 0, rToe: 0,
+  lLift: 0, rLift: 0, lToe: 6, rToe: -4,
   lHand: 'rest', rHand: 'rest',
   ...p,
 });
@@ -615,6 +622,24 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   pose.shoulderDrop += Math.sin((t / 4400) * Math.PI * 2) * 3.2 * (breath - 0.5);
   pose.headTilt += Math.sin((t / 6100) * Math.PI * 2) * 1.1;
   if (!speaking) pose.lean += Math.sin((t / 8600) * Math.PI * 2) * 2.6;
+  // (CA-2 / U8) THE LOWER BODY RE-WEIGHTS IN LONG HOLDS. The idle ran on
+  // root-and-lean only — the legs stood mannequin-still for 20-40 s
+  // stretches (44-51s, 188-228s strips): weight that never arrives reads
+  // as a puppet. A slow 9 s shift now walks the stance: the carrying leg
+  // straightens and re-toes, the resting knee softens, the pelvis lists
+  // a step — the same grammar the walk uses, at idle cadence. 3-5° at
+  // the knee is ~8-13px at the data rigs: visible, still a stance.
+  {
+    const shift = Math.sin((t / 9000) * Math.PI * 2);
+    const carry = Math.max(0, shift);   // the forward leg carries on the positive half
+    const restK = Math.max(0, -shift);  // the rear knee softens on the negative half
+    pose.lLL += -2.6 * carry;
+    pose.lToe += 3.2 * carry;
+    pose.rLL += 4.2 * restK;
+    pose.rToe += -3.0 * restK;
+    pose.pelvisTilt += 2.6 * shift;
+    pose.rLift += 1.4 * restK;
+  }
   return pose;
 }
 

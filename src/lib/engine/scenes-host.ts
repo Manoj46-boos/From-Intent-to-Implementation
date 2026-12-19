@@ -12,7 +12,7 @@
  * commentPrompt / endScreen — the engagement plates.
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, easeOutBack, hashStr, lerp, drift, wrapWords } from './easing';
+import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, easeOutBack, hashStr, lerp, drift, wrapWords, landPulse } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip, cornerTicks,
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
@@ -150,6 +150,7 @@ function drawHost(
     pose: Pose; faceScale?: number; prop?: 'document' | 'pen'; talking?: boolean;
     walkPhase?: number; landAt?: number;
     pointAt?: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' };
+    register?: 'neutral' | 'wry' | 'warm' | 'grave';
   }
 ): void {
   const { ctx, W, H, t } = g;
@@ -168,6 +169,7 @@ function drawHost(
     walkPhase: opts.walkPhase,
     landAt: opts.landAt,
     pointAt: opts.pointAt,
+    register: opts.register, // (U8/CD-1) the chapter's face register
   });
   void W;
 }
@@ -215,7 +217,7 @@ export function hostScene(g: SceneCtx): void {
   // key to. The two entries now match it: one wall grammar per chapter.
   const HOST_PLATE_FAMILIES = ['estate', 'ledger', 'case', 'heirs', 'system', 'court', 'heirs', 'court', 'heirs'];
   const hostFamily = HOST_PLATE_FAMILIES[Math.min(g.chapterIdx, HOST_PLATE_FAMILIES.length - 1)] ?? 'estate';
-  scenePlate(ctx, W, H, g.chapterTone, 1, hostFamily as any, { seed: String(`${g.chapterIdx}-${g.beat.scene.sceneKey ?? 'host'}`) });
+  scenePlate(ctx, W, H, g.chapterTone, 1, hostFamily as any, { seed: String(`${g.chapterIdx}-${g.beat.scene.sceneKey ?? 'host'}`), t });
   // the faint editorial column rules
   ctx.save();
   ctx.strokeStyle = rgba(PALETTE.ivory, 0.05);
@@ -227,6 +229,70 @@ export function hostScene(g: SceneCtx): void {
     ctx.stroke();
   });
   ctx.restore();
+
+  // (SB-2 / U9) THE METAPHOR BECOMES OBJECTS. "Two warnings." presented
+  // two warnings as text only — a drawable metaphor left unused on the
+  // film's first act pivot. When the beat carries `tokens`, one gold
+  // token per warning drops onto the desk as its word lands ("First:"
+  // / "Second:"), numbered I and II, with the desk-settle contact
+  // shadow. The tokens persist through the hold: the two warnings sit
+  // on the desk in front of the banker for the whole beat.
+  const tokens = (s.tokens as string[] | undefined) ?? null;
+  if (tokens && tokens.length) {
+    const beatWords = (g.sentenceWords ?? []).flat();
+    const deskTop9 = H * 0.66;
+    tokens.forEach((tok, i) => {
+      const keyRe = i === 0 ? /^first/i : /^second/i;
+      const wHit = beatWords.find((w) => keyRe.test(w.w));
+      const onset = wHit ? wHit.t : 3200 + i * 3800;
+      // (SB-2 round 2) A PHYSICAL CLINK, NOT A HOVER. The first pass read
+      // the token mid-air for its whole 480ms window and the shadow faded
+      // as it landed — the panel read "floating medallions". The fall now
+      // runs gravity (easeIn quad, 420ms), rebounds 14px once, and seats
+      // ON the desk surface with a shadow that GROWS as the token drops.
+      const age9 = g.t - onset;
+      if (age9 <= 0) return;
+      const fallP = clamp01(age9 / 420);
+      const air = (1 - fallP * fallP) - (fallP >= 1 && age9 < 580 ? Math.sin(clamp01((age9 - 420) / 160) * Math.PI) * 0.14 : 0);
+      const tx9 = W * 0.615 + i * 190;
+      const ty9 = deskTop9 + 26 - Math.max(0, air) * 96;
+      ctx.save();
+      ctx.globalAlpha = clamp01(age9 / 120);
+      // the contact shadow — grows as the token approaches the desk,
+      // full strength at rest (the token OWNS its seat on the walnut)
+      ctx.fillStyle = rgba('#02050B', 0.38 * (1 - 0.55 * Math.max(0, air)));
+      ctx.beginPath();
+      ctx.ellipse(tx9, deskTop9 + 30, 30 * (0.55 + 0.45 * (1 - Math.max(0, air))), 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // the token — a gold estate seal disc with the numeral
+      const grad9 = ctx.createLinearGradient(tx9, ty9 - 26, tx9, ty9 + 26);
+      grad9.addColorStop(0, PALETTE.goldDisplay);
+      grad9.addColorStop(1, '#A9822C');
+      ctx.fillStyle = grad9;
+      ctx.beginPath();
+      ctx.arc(tx9, ty9, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba('#7A5C16', 0.8);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(tx9, ty9, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(PALETTE.ivory, 0.5);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(tx9, ty9, 20, 0, Math.PI * 2);
+      ctx.stroke();
+      setFont(ctx, FONT_UI, 24, 800);
+      ctx.fillStyle = '#1B2438';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tok, tx9, ty9 + 1);
+      ctx.restore();
+      // the landing strike — one ring at the touch instant
+      if (age9 >= 420 && age9 < 640) impactRing(ctx, tx9, deskTop9 + 26, age9 - 420, 40, 260);
+      registerText(`warning-token-${i}`, tx9 - 30, ty9 - 30, 60, 60, 0, 12);
+    });
+  }
 
   if (statement) {
     // ── (U-P4) THE STATEMENT COMPOSITION ──
@@ -392,7 +458,13 @@ export function hostScene(g: SceneCtx): void {
   const pointAt = presentational && walkPhase === undefined
     ? edgeTarget({ x: W * 0.52, y: H * 0.24, w: W * 0.40, h: H * 0.42 }, hx)
     : undefined;
-  drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking, walkPhase, landAt, pointAt });
+  // (U8/CD-1) THE FACE FOLLOWS THE CHAPTER'S REGISTER. The resting mouth
+  // was one fixed grin in every calm hold; the smile ladder now keys to
+  // the chapter's own register — the case against reads grave, the close
+  // reads warm, the case files wry. One map, deterministic per chapter.
+  const HOST_FACE_REGISTER: ('neutral' | 'wry' | 'warm' | 'grave')[] =
+    ['neutral', 'neutral', 'neutral', 'wry', 'wry', 'neutral', 'warm', 'grave', 'warm'];
+  drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking, walkPhase, landAt, pointAt, register: HOST_FACE_REGISTER[Math.min(g.chapterIdx, HOST_FACE_REGISTER.length - 1)] });
 
   // (P2.2d) THE LEDGER GAG — the book slams open ON the desk edge in
   // front of the host as the act starts: the pages settle, the ink rules
@@ -467,8 +539,19 @@ export function hostScene(g: SceneCtx): void {
   }
 
   // ── the type block — the right two-thirds ──
+  // (AR-3 — the rendered-evidence review) THE BLOCK RESPECTS THE PLATE
+  // KEEP-OUT. The engine publishes the wall hang's footprint (theme.ts
+  // plateFootprint) and the host block ignored it: the gold serif line
+  // ("that never happened.", 44.0s zoom) ran THROUGH the portrait
+  // frame's gold border — a visible untidy seam in the film's card
+  // register. The wrap width now clamps to the clear band left of the
+  // hang (24px air), so the headline, the rule and the sub all file
+  // BESIDE the art from one source of truth.
   const tx = W * 0.52;   // (VFX-REVIEW U-3) clear of the walked blocks
-  const tw = W * 0.40;
+  const plateFoot3 = plateFootprint();
+  const tw = plateFoot3
+    ? Math.max(W * 0.22, Math.min(W * 0.40, plateFoot3.x - 24 - tx))
+    : W * 0.40;
   // (UX-6b / F4 THE HOST REGISTER NEVER OPENS ON A DARK ROOM) the block
   // faded in from a 0.3 base alpha — the first ~1.5s of EVERY host beat
   // was the dimmest stretch in the film (QA sweep flagged 40-46s /
@@ -757,6 +840,7 @@ export function duoCounselScene(g: SceneCtx): void {
   subjectHalo(ctx, W * 0.30, H * 0.44, W * 0.2, speaker2 ? 0.8 : 1.25);
   drawStickmanV3(ctx, W * 0.285 + (mode === 'roles' && !speaker2 ? rolesStep : 0), groundY, hostRig, t, {
     pose: poseHost,
+    register: 'neutral', // (U8/CD-1) the duo host's resting face
     talk: talking && !speaker2 ? 1 : 0,
     wordTimes: g.gWordTimes,
     wordTexts: g.wordTexts,
@@ -826,6 +910,7 @@ export function duoCounselScene(g: SceneCtx): void {
     : (bWalk ? POSES.walkPose : poseB);
   drawStickmanV3(ctx, bWalk ? bWalk.x : (mode === 'roles' && speaker2 ? heirX - rolesStep : heirX), groundY, heirRigFinal, t + 600, {
     pose: heirPoseFinal,
+    register: 'wry', // (U8/CD-1) the Skeptic's dry resting face — the duo's casting read
     walkPhase: bWalk?.phase,
     variant: secondVariant,
     subject: true,
@@ -1620,8 +1705,8 @@ export function endScreenScene(g: SceneCtx): void {
   // frame the moment episode timings slip. The chips carry evergreen
   // labels instead (the tag shortens so it fits the floored label size).
   const wn = [
-    { title: 'The Trust Nobody Audits', tag: 'EPISODE 6', dur: 'NEXT FILM' },
-    { title: 'The Inheritance Trap', tag: 'EPISODE 4', dur: 'FULL FILM' },
+    { title: 'The Trust Nobody Audits', tag: 'NEXT FILM', dur: 'NEXT FILM' },
+    { title: 'The Inheritance Trap', tag: 'FULL FILM', dur: 'FULL FILM' },
   ];
   // (U-P7) the watch-next pair narrows and re-centers on the RIGHT half
   // (UPG-7 / S-11) THE HOLD STOPS BEING A STILL: each plate INKS ON at its

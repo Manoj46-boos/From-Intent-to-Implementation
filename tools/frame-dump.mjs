@@ -297,6 +297,20 @@ if (flag('thumb')) {
     if (i % 20 === 0) process.stdout.write(`  ${Math.round(t / 1000)}s…\n`);
   }
   console.log(`(timeline: ${(tl.durationMs / 60000).toFixed(1)} min)`);
+} else if (flag('key')) {
+  // (EVIDENCE PAIRS) address a beat by its sceneKey + frac — the evidence
+  // harness needs timeline-drift-proof addressing: a pacing fix shifts
+  // absolute ms, but a beat's sceneKey + 0..1 position is stable across
+  // before/after renders. `--key c3-lock --frac 0.5 --out f.png`.
+  const key = arg('key');
+  const frac = Number(arg('frac', 0.5));
+  const hits = tl.beats.filter((b) => String(b.beat.scene.sceneKey) === key);
+  if (!hits.length) throw new Error(`no beat with sceneKey ${key} — available: ${[...new Set(tl.beats.map((x) => String(x.beat.scene.sceneKey)))].join(', ')}`);
+  const b = hits[Math.min(Number(arg('nth', 0) | 0), hits.length - 1)];
+  const t = b.startMs + (b.endMs - b.startMs) * frac;
+  renderFrame(t);
+  save(arg('out', 'frame.png'));
+  console.log(`(key ${key} @ ${Math.round(t)}ms, beat ${Math.round(b.startMs)}-${Math.round(b.endMs)}ms, timeline ${(tl.durationMs / 60000).toFixed(2)} min)`);
 } else {
   const t = flag('at') ? Number(arg('at')) : beatTime(arg('scene', 'host'), Number(arg('nth', 0)), Number(arg('frac', 0.55)));
   renderFrame(t);

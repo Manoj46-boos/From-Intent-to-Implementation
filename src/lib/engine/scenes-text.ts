@@ -681,6 +681,7 @@ export function stampCardScene(g: SceneCtx): void {
       flip: true,
       walkPhase,
       landAt,
+      register: 'grave', // (U8/CD-1) the verdict witness reads grave
       // (U8) the intent publishes through the ARRIVAL — the palm's approach
       // graze passes under the intent pad, the seat stays honest.
       pointAt: t > 900 && age > 0
@@ -714,7 +715,7 @@ export function auditCardScene(g: SceneCtx): void {
   // (L-17) THE HANG LEAVES THE HEAD. The scene-keyed seat put the estate
   // wall hang directly behind the presenter's crest; the hang moves to the
   // pocket between the artifact and the figure lane.
-  scenePlate(ctx, W, H, g.chapterTone, 0.9, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'c8-audit'), seatX: 0.75 });
+  scenePlate(ctx, W, H, g.chapterTone, 0.9, 'estate', { seed: String(g.beat.scene.sceneKey ?? 'c8-audit'), seatX: 0.75, t });
   // (C4/U3) THE COMPLETION BAND IS RESERVED GEOMETRY: the card grows one
   // step and the last row's zone ends ABOVE a dedicated completion strip
   // — the foot rule and the AUDIT COMPLETE chip sit in their own band
@@ -801,7 +802,11 @@ export function auditCardScene(g: SceneCtx): void {
   const ghostRow = (gy: number, gi: number): void => {
     ctx.save();
     ctx.globalAlpha = inP;
-    setFont(ctx, FONT_DISPLAY, Math.max(40, rowH * 0.42), 700);
+    // (MG-4) THE NUMBERING IS LINING. Cormorant's old-style "1" read as
+    // Roman "I" beside the arabic 2-5 — the film's most screenshot asset
+    // carried a mixed numeral system at first glance. The rows number in
+    // Manrope (lining figures), the same face the values and the chip use.
+    setFont(ctx, FONT_UI, Math.max(36, rowH * 0.40), 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.55);
     ctx.textBaseline = 'middle';
     ctx.fillText(String(gi + 1), px + 44, gy + rowH * 0.34);
@@ -867,8 +872,9 @@ export function auditCardScene(g: SceneCtx): void {
       roundRect(ctx, px + 26, ry - 6, cardW - 52, rowH - 6, 10);
       ctx.stroke();
     }
-    // the numeral — gold display
-    setFont(ctx, FONT_DISPLAY, Math.max(40, rowH * 0.42), 700);
+    // the numeral — (MG-4) lining figures in Manrope, matching the ghost
+    // rows: one numeral system across the whole artifact
+    setFont(ctx, FONT_UI, Math.max(36, rowH * 0.40), 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, isActive ? 1 : 0.9);
     ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), px + 44, ry + rowH * 0.34);

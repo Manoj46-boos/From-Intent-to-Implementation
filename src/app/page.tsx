@@ -181,7 +181,7 @@ export default function Studio() {
             Family Governance &amp; Succession
           </h1>
           <p className="mt-2 text-muted-foreground">
-            Episode 5 · The Soft Side of Wealth · {TOTAL_WORDS.toLocaleString()} words · rendered frame by frame
+            The Soft Side of Wealth · {TOTAL_WORDS.toLocaleString()} words · rendered frame by frame
           </p>
         </header>
 

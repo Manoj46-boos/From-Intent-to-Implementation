@@ -70,10 +70,22 @@ for (const [f, family, weight] of [
 globalThis.document = { createElement: () => createCanvas(192, 192) };
 globalThis.OffscreenCanvas = class { constructor(w, h) { return createCanvas(w, h); } };
 
-const { SCRIPT, FILM_TITLE } = require(path.join(BUILD, 'script-data.js'));
+const { SCRIPT, FILM_TITLE, NEXT_VIDEO_TITLE } = require(path.join(BUILD, 'script-data.js'));
 const { splitSentences } = require(path.join(BUILD, 'easing.js'));
 const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
 const { drawFrame } = require(path.join(BUILD, 'director.js'));
+// (U6 / AD-3) THE BASE READ GAINS THE RATE. The measured debut cut ran
+// ~132.6 WPM — ~90 s of extra runtime in the 10-15 min band where only
+// the top quartile holds 41% viewed. Every style's rate delta lifts so
+// the read lands in the ~150 WPM explainer band (reveal/quote keep their
+// room at +4). The per-beat voStyle deltas already exist on the beat spec.
+const VO_STYLE_DELTAS = {
+  calm:    { rate: 8, pitch: -1 },   // +8% replaces the 0/-7 delta on every style
+  neutral: { rate: 8, pitch: 0 },
+  urgent:  { rate: 10, pitch: 1 },
+  reveal:  { rate: 4, pitch: 2 },    // reveal lines keep their room
+  quote:   { rate: 4, pitch: 0 },
+};
 // (U-P1.3 / U-P6) THE GUARD IS THE RENDER'S CO-SIGNER. The collision
 // guard used to run only behind an opt-in flag — the production render
 // shipped figure-over-data frames unguarded. It now runs on EVERY frame
@@ -118,9 +130,12 @@ async function buildManifest() {
     // ("tts exhausted retries: 4-6-0") on every fresh Kaggle session.
     // Empty text is skipped here: no line id, no synthesis, no crash —
     // the beat simply renders with its pause + hold.
+    // (U6) the line carries its beat's own vocal direction so the rate
+    // delta reaches the synthesis call (the browser path already did).
+    const style = VO_STYLE_DELTAS[beat.voStyle ?? 'neutral'] ?? VO_STYLE_DELTAS.neutral;
     splitSentences(beat.vo).forEach((text, si) => {
       if (!text || !text.trim()) return;
-      lines.push({ id: `${ci}-${bi}-${si}`, text });
+      lines.push({ id: `${ci}-${bi}-${si}`, text, rateDelta: style.rate, pitchDelta: style.pitch });
     });
   }));
   if (!process.env.EDGE_TTS) {
@@ -145,7 +160,7 @@ async function buildManifest() {
     // every rerun is free and every crash resumes where it died; (2) the
     // synthesize call retries 5 times with a quadratic backoff before the
     // run is allowed to fail.
-    const cache = path.join(REPO, 'tts-cache', l.id + '.mp3');
+    const cache = path.join(REPO, 'tts-cache', `${l.id}-r${l.rateDelta ?? 0}.mp3`); // (U6) the cache key carries the rate — a re-rate never replays stale audio
     let buf = null;
     if (fs.existsSync(cache)) {
       buf = fs.readFileSync(cache);
@@ -158,7 +173,12 @@ async function buildManifest() {
           // word timings; the neural stream carries true per-word offsets,
           // so the karaoke captions and the figure's word strikes land on
           // the actual syllables (offset/duration are 100ns ticks).
-          const res = await tts.generate(l.text, 'en-US-AndrewMultilingualNeural');
+          // (U6) the line's own rate/pitch deltas ride the generate call —
+          // the same options the browser /api/tts route passes.
+          const res = await tts.generate(l.text, 'en-US-AndrewMultilingualNeural', {
+            rate: l.rateDelta ?? 0,
+            pitch: l.pitchDelta ?? 0,
+          });
           buf = Buffer.from(res.audio);
           wordBoundariesOf.set(l.id, (res.wordBoundaries ?? []).map((w) => ({
             t: Math.round(w.offset / 1e4), d: Math.round(w.duration / 1e4), w: w.text,
@@ -253,8 +273,8 @@ const minutes = tl.durationMs / 60000;
 // is 13.36 min, so EVERY fresh production render exited at this gate and
 // the advertised length was false. The band re-centers on the measured
 // cut; update FILM_TITLE/packaging copy to the real length.
-if (arg('cut') !== 'full' && (minutes < 12.5 || minutes > 14.25)) {
-  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 12.5–14.25 packaging band. Re-measure the manifest before upload.`);
+if (arg('cut') !== 'full' && (minutes < 11.9 || minutes > 12.9)) {
+  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 11.9–12.9 packaging band. Re-measure the manifest before upload.`);
   if (!flag('allow-length-drift')) process.exit(1);
 }
 // (U1) --probe prints the cut's duration + frame count and exits — the
@@ -270,14 +290,22 @@ console.log(`film ${(tl.durationMs / 60000).toFixed(1)} min${arg('cut') === 'ful
   ` — rendering ${total} frames ${fromMs}→${toMs}ms @ ${W}x${H} ${FPS}fps`);
 
 const OUT = arg('out', 'clip.mp4');
+// (QC-1 / U10) THE VERDICT MOVES BEFORE THE MIX — A FAILED GUARD SAVES
+// NOTHING. The shipped render mixed, muxed and SAVED the MP4 first and
+// only then set exit code 1 (the review's own render shipped with the
+// logged 22.83 s violation because the file existed and the upload cell
+// does not check $?). The frames now stream into a .delivering file: a
+// guard failure deletes it before the audio mix can run, so a guard-
+// failed film can never reach --hf-upload.
+const DELIVERING = OUT.replace(/\.(mp4|mov|mkv)$/, '') + '.delivering.mp4';
 const ff = spawn('ffmpeg', [
   '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-r', String(FPS),
   '-i', '-', '-an',
   '-c:v', 'libx264', '-preset', arg('preset', 'medium'), '-crf', arg('crf', '18'), '-pix_fmt', 'yuv420p',
-  '-movflags', '+faststart', OUT,
+  '-movflags', '+faststart', DELIVERING,
 ], { stdio: ['pipe', 'inherit', 'inherit'] });
 
-const OPTS = { captions: 'karaoke', channelName: 'The Estate Ledger', nextVideoTitle: 'The Trust Nobody Audits · Episode 6', watermark: true, progressBar: true };
+const OPTS = { captions: 'karaoke', channelName: 'The Estate Ledger', nextVideoTitle: NEXT_VIDEO_TITLE, watermark: true, progressBar: true };
 const frameBytes = W * H * 4; // node-canvas toBuffer('raw') is premultiplied BGRA
 // (U-P6) THE EVIDENCE SHEET EXPORT — the QA harness this audit used rides
 // in the production render: every 4s a frame is written to --evidence-dir
@@ -312,19 +340,22 @@ for (let i = 0; i < total; i++) {
 }
 ff.stdin.end();
 await new Promise((res) => ff.on('close', res));
-console.log('saved', OUT, fs.statSync(OUT).size, 'bytes');
-// (U-P1.3) THE VERDICT — the render refuses to pass with guard failures:
-// the upload step (and any CI caller) sees a non-zero exit before
-// --finalize / --hf-upload can run.
+
+// (U-P1.3 / QC-1 / U10) THE VERDICT — the render refuses to pass with
+// guard failures BEFORE the mix and BEFORE the delivery file is kept:
+// the upload step (and any CI caller) sees a non-zero exit and NO MP4.
 if (guardFails.length) {
-  console.error(`GUARD FAILURES: ${guardFails.length}`);
+  console.error(`GUARD FAILURES: ${guardFails.length} — refusing to mix/save`);
   for (const f of guardFails.slice(0, 20)) {
     console.error(` @${f.t}ms ${f.v.map((x) => x.kind + ':' + x.id).join(', ')}`);
   }
-  process.exitCode = 1;
-} else {
-  console.log('GUARD: clean — 0 figure-over-content frames in this render');
+  fs.rmSync(DELIVERING, { force: true });
+  process.exit(1);
 }
+console.log('GUARD: clean — 0 figure-over-content frames in this render');
+// the delivery file becomes the render's output only once the guard passes
+fs.renameSync(DELIVERING, OUT);
+console.log('saved', OUT, fs.statSync(OUT).size, 'bytes');
 // (U8 / QC-2) THE SEMANTIC GATES JOIN THE VERDICT. The collision guard
 // fails the render on geometry; these gates fail it on MEANING — the
 // two High findings of the review (a thumbnail kicker lying about its
@@ -383,7 +414,11 @@ if (process.env.EDGE_TTS) {
   // natural bed level, bit-consistent with the full mix.
   tl.chapters.forEach((ch, ci) => {
     const mood = scoreDsp.CHAPTER_MOODS[Math.min(ci, scoreDsp.CHAPTER_MOODS.length - 1)];
-    const loop = audio.renderMoodLoopDsp(mood, ci % 2, 0.85);
+    // (U1 / SD-1) THE BEDS RENDER AT THE MIX RATE. The headless mix tiled
+    // a 24 kHz loop at the 48 kHz clock — the composed 66 BPM suite played
+    // at double speed and an octave up (measured loop period 14.55 s on
+    // the delivered film vs the intended 29.09 s). The rate passes through.
+    const loop = audio.renderMoodLoopDsp(mood, ci % 2, 0.85, SR);
     const chFromAbs = Math.max(ch.startMs, mixFrom);
     const chToAbs = Math.min(ch.endMs, mixTo);
     const from = Math.max(0, mixShift(chFromAbs));
@@ -418,6 +453,8 @@ if (process.env.EDGE_TTS) {
   // every sentence, the floor that reads as "digital" on headphones.
   // 0.012 puts the one-pole cutoff near 5-6kHz — the air stays, the
   // shelf dies. (CO-2) the tone spans the render WINDOW.
+  // (U6 / SD-2) THE DUCK DEEPENS, THE ROOM KEEPS BREATHING: floor
+  // 0.35 → 0.22, room tone 0.05 → 0.07 (mirrors audio.ts renderMix).
   {
     let lpL = 0, lpR = 0;
     for (let i = 0; i < totalSamples; i++) {
@@ -425,8 +462,8 @@ if (process.env.EDGE_TTS) {
       const wR = (Math.sin(i * 78.233) * 12543.1234) % 1;
       lpL += (wL - lpL) * 0.012;
       lpR += (wR - lpR) * 0.012;
-      mixL[i] += lpL * 0.05;
-      mixR[i] += lpR * 0.05;
+      mixL[i] += lpL * 0.07;
+      mixR[i] += lpR * 0.07;
     }
   }
   for (const sw of tl.silenceWindows) {
@@ -434,7 +471,7 @@ if (process.env.EDGE_TTS) {
     const s1 = Math.min(totalSamples, Math.ceil((sw.end - mixFrom) / 1000 * SR));
     for (let i = s0; i < s1; i++) {
       const p = (i - s0) / Math.max(1, s1 - s0);
-      const duck = 0.35 + 0.65 * p * p;
+      const duck = 0.22 + 0.78 * p * p;
       mixL[i] *= duck;
       mixR[i] *= duck;
     }
@@ -445,7 +482,14 @@ if (process.env.EDGE_TTS) {
   const allSent = tl.beats.flatMap((b) => b.sentences);
   const voiceCache = path.join(REPO, 'tts-cache');
   for (const s of allSent) {
-    const mp3 = path.join(voiceCache, s.lineId + '.mp3');
+    // (U6) the cache filename carries the line's rate delta — the same
+    // keying buildManifest uses, so the mix reads the re-rated audio.
+    const rateOf = (lineId) => {
+      const [, ci, bi, si] = lineId.split('-').map(Number);
+      const beat = (arg('cut') === 'full' ? SCRIPT : FIRST_UPLOAD_CUT)[ci]?.beats[bi];
+      return VO_STYLE_DELTAS[beat?.voStyle ?? 'neutral']?.rate ?? 8;
+    };
+    const mp3 = path.join(voiceCache, `${s.lineId}-r${rateOf(s.lineId)}.mp3`);
     if (!fs.existsSync(mp3)) continue;
     const at = mixShift(s.startMs);
     if (at < 0 || at >= totalSamples) continue; // (CO-2) outside this window
@@ -519,10 +563,15 @@ function writeWav(p, L, R, sr) {
 
 // ── 6) SAVE TO HUGGING FACE (U1) — `HF_TOKEN=hf_xxx node tools/kaggle-render.mjs … --hf-upload`
 // shells to tools/hf-upload.py (huggingface_hub), which Kaggle images carry.
-// (U7) --finalize runs the delivery pass first: the YouTube loudnorm
-// (-14 LUFS integrated, -1.5 dBTP, LRA 11) + a slow x264 at crf 18 with
-// faststart — the exact delivery command from the upgrade plan.
-if (flag('finalize')) {
+// (U10 / SD-3) THE MASTERING PASS IS THE DEFAULT PATH. The shipped mix
+// mastered at -18.8 LUFS integrated with the loudnorm pass as a separate
+// OPTIONAL runbook step — an un-finalized upload ships quiet and the SFX
+// grammar sinks under the voice. Every render now masters itself
+// (loudnorm I=-14 TP=-1.5 LRA=11 + slow x264 crf18 faststart) unless
+// --no-finalize is passed explicitly. --hf-upload runs ONLY behind a
+// passing guard (the verdict above exits before this line) and, with
+// --require-gates, behind the full gate suite too.
+if (flag('finalize') || !flag('no-finalize')) {
   const finalPath = OUT.replace(/\.(mp4|mov|mkv)$/, '') + '.final.mp4';
   console.log('finalizing (loudnorm I=-14 TP=-1.5 LRA=11, x264 slow crf18 faststart)…');
   const fin = spawnSync('ffmpeg', ['-y', '-loglevel', 'warning', '-i', OUT,
@@ -537,6 +586,13 @@ if (flag('finalize')) {
   }
 }
 if (flag('hf-upload')) {
+  // (U10) the upload is hard-chained to the gates when --require-gates is
+  // set: the runbook cell becomes `!node tools/kaggle-render.mjs --hf-upload --require-gates`
+  // and a failed gate can never spend the upload.
+  if (flag('require-gates')) {
+    const g = spawnSync('node', [path.join(REPO, 'tools', 'qa-sweep.mjs'), '--guard'], { stdio: 'inherit' });
+    if (g.status !== 0) { console.error('hf-upload refused: gates failed'); process.exit(1); }
+  }
   const repo = process.env.HF_REPO || 'Manoj46-boos/estate-ledger-renders';
   const py = spawnSync('python3', [path.join(REPO, 'tools', 'hf-upload.py'), OUT,
     '--repo', repo, '--path-in-repo', path.basename(OUT)], { stdio: 'inherit' });

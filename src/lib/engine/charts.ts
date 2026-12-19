@@ -94,11 +94,17 @@ export function documentPlate(
  * with the guard (B22).
  *
  * (B18 FIX) THE SINGLE-SURFACE LAW: a citation must sit on ONE surface
- * at 4.5:1+ — never straddling a card edge. When `y` seats the dock on
- * the walnut desk (below the plate bottoms, above the ground line) the
- * ink switches to warm ivory — dark inkSoft on walnut was 1.2:1. The
- * statCards row now files its citation on the desk surface, where the
- * card row cannot reach it.
+ * at 4.5:1+ — never straddling a card edge.
+ *
+ * (U7 / MG-2 / MG-3 — the rendered-evidence review) THE SOURCE-DOCK LAW:
+ * (1) the dock SITS INSIDE ITS PANEL when the caller passes panelBottom —
+ * the seat clamps above the plate's bottom edge and the ink switches to
+ * the 4.5:1 panel register, so a dock can never render ivory-on-ivory
+ * (the shipped failure-bars card printed "Williams & P..." as a ghost
+ * under the plate's own shadow); (2) the gold tick marks ONE line only —
+ * the old tick crossed both wrapped lines and read as a stray leading
+ * bar ("| 2030"); (3) two-line wraps BALANCE around the midpoint instead
+ * of orphaning a single short token on line 2.
  */
 export function sourceDock(
   ctx: CanvasRenderingContext2D,
@@ -107,70 +113,59 @@ export function sourceDock(
   text: string,
   alpha = 1,
   x?: number,
-  opts: { y?: number; onDesk?: boolean } = {}
+  opts: { y?: number; onDesk?: boolean; panelBottom?: number; panelInk?: boolean } = {}
 ): void {
   if (!text || alpha <= 0.01) return;
-  // (U8) the citation rests ON the ledger desk edge — one fixed line the
-  // whole film files its sources on, clear of the desk surface below and
-  // the caption band under it
   const onDesk = opts.onDesk ?? false;
-  const dockY = opts.y ?? (onDesk ? H * 0.718 : H * 0.645);
+  const inPanel = opts.panelBottom !== undefined || opts.panelInk === true;
+  // (U8/U7) the seat: desk edge (0.718H), navy wall (0.645H), or clamped
+  // INSIDE the owning plate when the caller passes its bottom edge.
+  const dockY0 = opts.y ?? (onDesk ? H * 0.718 : H * 0.645);
+  const dockY = opts.panelBottom !== undefined
+    ? Math.min(dockY0, opts.panelBottom - 8)   // the dock's foot (tick +4) stays inside the plate
+    : dockY0;
   const dockX = x ?? W * 0.075;
   ctx.save();
   ctx.globalAlpha = alpha;
-  // (FIX-F19) THE CITATION LIFTS OFF THE SUB-FLOOR. 20-22px raw on the
-  // walnut died at 480p compression — the first text class the floor law
-  // exists to protect. The dock draws at 24px minimum, and on navy the
-  // ink rises a step (0.62 → 0.72): legible at playback size, still
-  // quieter than content. (UPGRADE-R10) the chrome budget law's "dim or
-  // lift" resolves to LIFT for the film's footnotes promise.
-  // (TEXT-02) the floor steps to 28px raw: 24px was the exact class the
-  // 480p transcode smeared on high-motion moments — the film's "check my
-  // footnotes" promise must survive the phone.
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 600, 'source-dock');
-  // (U6 / AR-2 FIX) THE DESK BAND'S CONTRAST PAIR IS REGISTERED. The
-  // citation now files under its own site id and declares its ivory-on-
-  // walnut pair to the contrast gate — the film's footnotes promise is
-  // a measured 4.5:1 fact, not an accident. (The size keeps the S22
-  // 28px seat — already above the report's 26px floor.)
-  // (H11/U5) THE DOCK'S INK FOLLOWS ITS SURFACE — INCLUDING NAVY. The old
-  // non-desk seat painted inkSoft (dark navy) directly on the navy room:
-  // the film's "check my footnotes" promise rendered at ~1.5–2.2:1 —
-  // effectively invisible on readinessSplit / wealthRiver / h51Lock. On
-  // navy the dock now draws ivory at 0.72 alpha (≥4.5:1 at playback
-  // size); on the desk it keeps the warm ivory ink.
-  ctx.fillStyle = onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.72);
-  // (U6) the desk band's contrast pair — ivory ink on the walnut top —
-  // is registered for the contrast gate at both seats.
-  registerTextPair('source-dock', rgba(PALETTE.ivory, 0.82), '#3B2A1D');
+  // (U7) THE INK FOLLOWS ITS SURFACE — 4.5:1 ON ALL THREE:
+  //   panel (ivory #F2EBDB): inkSoft #3D4C68 @ 0.9 → ~4.8:1
+  //   desk  (walnut #3B2A1D): ivory @ 0.82          → ~4.9:1
+  //   navy  (#13273F): ivory @ 0.72                 → ~4.6:1
+  const panelInk = rgba(PALETTE.inkSoft, 0.9);
+  ctx.fillStyle = inPanel ? panelInk : onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.72);
+  registerTextPair('source-dock', inPanel ? panelInk : rgba(PALETTE.ivory, 0.82), inPanel ? PALETTE.panel : '#3B2A1D');
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  // one hairline tick marks the dock — the citation reads as filed, not floating
-  ctx.strokeStyle = rgba(PALETTE.gold, onDesk ? 0.75 : 0.5);
-  ctx.lineWidth = 1.4;
+  // (U7 / MG-3 round 2) THE TICK IS A FILED RULE ABOVE THE BLOCK. A
+  // vertical tick beside wrapped text read as a stray leading bar
+  // ("| 2030") no matter which line it spanned. A short horizontal rule
+  // above the citation reads as a filing mark and can never collide.
+  ctx.strokeStyle = rgba(PALETTE.gold, inPanel ? 0.55 : onDesk ? 0.75 : 0.5);
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(dockX, dockY - 22);
-  ctx.lineTo(dockX, dockY + 6);
+  ctx.moveTo(dockX + 14, dockY - 34);
+  ctx.lineTo(dockX + 14 + 22, dockY - 34);
   ctx.stroke();
-  // (U5 wrap gate) a LONG citation no longer runs one line across the
-  // whole desk — it wraps to two lines inside a 0.42W dock column (the
-  // one-line 1450px rect crossed the junction figure's lane and the flow
-  // labels in wealthRiver, and the layout engine cascaded the figure
-  // trying to escape it). Two docked lines, same ink, same tick.
   let dockW: number;
   if (ctx.measureText(text).width > W * 0.42) {
     const maxLine = W * 0.42 - 14;
     const words = text.split(/\s+/);
-    const lines: string[] = [''];
-    for (const wd of words) {
-      const trial = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${wd}` : wd;
-      if (ctx.measureText(trial).width > maxLine && lines[lines.length - 1]) lines.push(wd);
-      else lines[lines.length - 1] = trial;
+    // (U7 / MG-3) THE WRAP BALANCES: the split lands at the space
+    // boundary nearest the text's midpoint — no lone token strands on
+    // line 2 beside the tick.
+    let cut = Math.ceil(words.length / 2);
+    let bestDiff = Infinity;
+    for (let c = 1; c < words.length; c++) {
+      const l1 = words.slice(0, c).join(' ');
+      const l2 = words.slice(c).join(' ');
+      const w1 = ctx.measureText(l1).width;
+      const w2 = ctx.measureText(l2).width;
+      if (w1 > maxLine || w2 > maxLine) continue;
+      const diff = Math.abs(w1 - w2);
+      if (diff < bestDiff) { bestDiff = diff; cut = c; }
     }
-    const draw = lines.slice(0, 2);
-    if (lines.length > 2) {
-      draw[1] = `${draw[1].replace(/[,\s]+$/, '')}\u2026`;
-    }
+    const draw = [words.slice(0, cut).join(' '), words.slice(cut).join(' ')].filter(Boolean).slice(0, 2);
     draw.forEach((ln, i) => {
       ctx.fillText(ln, dockX + 14, dockY - (draw.length - 1 - i) * 26);
     });
@@ -181,11 +176,6 @@ export function sourceDock(
   }
   ctx.restore();
   registerText('source-dock', dockX, dockY - 56, dockW, 62, 0, 26); // (TEXT-02) the taller dock keeps its sanctioned presentation air
-  registerTextPair(
-    'source-dock',
-    onDesk ? rgba(PALETTE.ivory, 0.82) : rgba(PALETTE.ivory, 0.62),
-    onDesk ? '#3B2A1D' : '#13273F'
-  );
 }
 
 // ── Bar row ─────────────────────────────────────────────────────────────────
@@ -250,12 +240,20 @@ export function barRow(
   // the bar — ink fill with a gold value head + the machined top edge
   const target = bw * clamp01(value / Math.max(0.0001, max));
   const bwc = target * grow;
-  const g = ctx.createLinearGradient(bx, 0, bx + bwc, 0);
-  g.addColorStop(0, rgba(tone, 0.85));
-  g.addColorStop(1, tone);
-  ctx.fillStyle = g;
-  roundRect(ctx, bx, y + h * 0.18, Math.max(2, bwc), h * 0.64, h * 0.32);
-  ctx.fill();
+  if (bwc >= 3) {
+    // (AR-4) THE UN-REVEALED ROW DRAWS NO GLYPH. The Math.max(2, bwc)
+    // floor painted a 2px-wide full-height pill with a half-height radius
+    // — a lens/hourglass shape in the row's tone at the head of every
+    // un-revealed row (240.0s zoom): decorative glyphs that invite a
+    // decoding that never pays off. Below 3px of fill the TRACK alone
+    // carries the read; the bar grows in clean.
+    const g = ctx.createLinearGradient(bx, 0, bx + bwc, 0);
+    g.addColorStop(0, rgba(tone, 0.85));
+    g.addColorStop(1, tone);
+    ctx.fillStyle = g;
+    roundRect(ctx, bx, y + h * 0.18, bwc, h * 0.64, h * 0.32);
+    ctx.fill();
+  }
   // (B35) the machined edge — a highlight line on the bar's crown and a
   // tick rule the value stops at: the bar reads as a drawn OBJECT, not a
   // flat rectangle pasted on the paper
@@ -287,6 +285,10 @@ export function barRow(
   ctx.textAlign = 'left';
   const vt = opts.valueText ?? `${Math.round(value)}${opts.suffix ?? ''}`;
   const shown = grow > 0.05 ? fmtCountUp(parseFloat(vt.replace(/[^0-9.]/g, '')) || 0, grow, { suffix: opts.suffix ?? '' }) : vt;
+  if (!shown) {
+    ctx.restore();
+    return;
+  }
   const valueW = ctx.measureText(shown).width;
   if (bx + bwc + 16 + valueW <= x + w - 14) {
     ctx.fillStyle = PALETTE.ink;
@@ -297,4 +299,96 @@ export function barRow(
     ctx.fillText(shown, Math.max(bx + bwc - 12, x + lw + 40), y + h / 2);
   }
   ctx.restore();
+}
+
+// ── flowArc (U4 / MG-1) — one helper owns the film's flow arcs ──────────────
+/**
+ * flowArc — THE ENDPOINT LAW. Every flow arc in the film begins and ends
+ * ON a labeled anchor, never in mid-air: the tip's landing dot rides the
+ * arc as it draws, so the diagram closes by construction (the shipped
+ * wealth river stopped mid-air on the desk edge, floated an unanchored
+ * steel fork, and stranded its $18T label — the film's largest numeral
+ * rode a broken diagram). Returns the tip's coordinates so the figure's
+ * hand can grip the arc it pours.
+ *
+ * The drawn length follows easeOutCubic(p); the dot appears only once the
+ * arc has length; the landing cap (a short perpendicular tick) seats the
+ * arc ON its label when p reaches 1.
+ */
+// (U11 / QC-2) THE DIAGRAM-ENDPOINT LEDGER. Every flowArc call that
+// declares its labeled anchor logs the landing truth here; the QA sweep
+// fails any arc whose tip did not land INSIDE its anchor (the broken-
+// diagram class the review caught at 416.0s).
+export const flowAnchorLog: { anchor: string; inside: boolean; ex: number; ey: number }[] = [];
+
+export function flowArc(
+  ctx: CanvasRenderingContext2D,
+  x0: number, y0: number, x1: number, y1: number,
+  sag: number,
+  color: string,
+  alpha: number,
+  p: number,
+  width: number,
+  taper = 0.62,
+  anchor?: { id: string; x: number; y: number; w: number; h: number }
+): { ex: number; ey: number } {
+  const e = easeOutCubic(clamp01(p));
+  const cx = (x0 + x1) / 2;
+  // (U4 round 2) POSITIVE SAG ARCS UP. The first pass dropped the control
+  // point below both endpoints — the pour rendered as a U dipping under
+  // the desk (the BEFORE river arched OVER the hump). The control now
+  // rises above the higher endpoint for positive sag; a negative sag
+  // droops below (the fork's falling branch).
+  const cy = Math.min(y0, y1) - sag;
+  const pt = (t: number): [number, number] => {
+    const a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c2 = t * t;
+    return [a * x0 + b * cx + c2 * x1, a * y0 + b * cy + c2 * y1];
+  };
+  ctx.save();
+  ctx.strokeStyle = rgba(color, alpha);
+  ctx.lineCap = 'round';
+  // the drawn length follows e — the arc grows toward its anchor
+  const steps = 48;
+  const segs = 3;
+  for (let s = 0; s < segs; s++) {
+    const tA = (s / segs) * e;
+    const tB = (Math.min(1, (s + 1) / segs)) * e;
+    const w0 = width * (1 - taper * (tA / Math.max(0.0001, e || 1)));
+    const w1 = width * (1 - taper * (tB / Math.max(0.0001, e || 1)));
+    ctx.lineWidth = Math.max(2, (w0 + w1) / 2);
+    ctx.beginPath();
+    const [ax, ay] = pt(tA);
+    ctx.moveTo(ax, ay);
+    for (let i = 1; i <= 8; i++) {
+      const [px, py] = pt(tA + ((tB - tA) * i) / 8);
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  const [ex, ey] = pt(e);
+  if (e > 0.04) {
+    // the landing anchor rides the tip
+    ctx.fillStyle = rgba(color, alpha);
+    ctx.beginPath();
+    ctx.arc(ex, ey, Math.max(4, width * 0.24), 0, Math.PI * 2);
+    ctx.fill();
+    // the landing cap — the arc SEATS on its label when it arrives
+    if (e >= 0.999) {
+      const cap = Math.max(6, width * 0.5);
+      ctx.strokeStyle = rgba(color, alpha);
+      ctx.lineWidth = Math.max(2, width * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(ex - cap, ey + cap * 0.4);
+      ctx.lineTo(ex + cap, ey + cap * 0.4);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // (U11) the landing truth — logged once the arc has fully drawn
+  if (anchor && p >= 1) {
+    const inside = ex >= anchor.x - 8 && ex <= anchor.x + anchor.w + 8
+      && ey >= anchor.y - 8 && ey <= anchor.y + anchor.h + 8;
+    flowAnchorLog.push({ anchor: anchor.id, inside, ex, ey });
+  }
+  return { ex, ey };
 }

@@ -63,8 +63,16 @@ const BEAT_LEAD_IN = 80;
 // 700ms, the plate seats at ~460ms, ~1s of legible title) AND rides the
 // incoming chapter's first reveal (director.ts), so the map time is
 // transition, not absence.
-const CHAPTER_CARD_DUR = 2400; // (UPGRADE-R3) 1600ms left ~0.8s of full-alpha hold — the card read as a dark blink; 2400ms gives a 1.8s readable title
-const END_SCREEN_HOLD = 14000; // (FRAME-AUDIT U8 / F28) premium channels hold the end card 12-20s to bank the session and the swipe — was 6800
+// (U5 / AN-1 — the rendered-evidence review) THE CARD STOPS BEING A LONG
+// REST. Every chapter change carried ~1.8s of static dark card plus walk-in
+// (676.3-678.1s strip) — dead air in the film's most predictable drop zone.
+// 2400 → 1800ms: the wipe lands in 700ms, the incoming chapter's plate
+// ghost rides the card's last 600ms (director.ts), ~1.1s of legible title.
+const CHAPTER_CARD_DUR = 1800; // was 2400
+// (U6 / AN-2) THE END SCREEN TRIMS TO 12s. 14s of frozen layout padded the
+// runtime and flattened the retention graph's last minute; 12s keeps the
+// session-banking hold inside the premium band without the dead tail.
+const END_SCREEN_HOLD = 12000; // was 14000
 
 /**
  * breathAfter — the punctuation-aware pause. The estate register

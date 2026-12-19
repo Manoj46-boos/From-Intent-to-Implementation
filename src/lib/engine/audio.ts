@@ -9,7 +9,7 @@
  */
 
 import {
-  SR_BGM, BPM, BEAT, BAR, LOOP_BARS, LOOP_DUR, LOOP_LEN,
+  SR_BGM, BPM, BEAT, BAR, LOOP_BARS, LOOP_DUR, LOOP_LEN, loopLenAt,
   CHORDS, midiOf, moodScore, scaledScore, themeScore, themeCoda,
   gainFor, CHAPTER_MOODS, type Mood, type ScoreNote,
 } from './score';
@@ -140,13 +140,21 @@ export function reverbLoopCircular(loop: Loop, mixAmt = 0.22): void {
 
 const bedCache = new Map<string, Loop>();
 
-/** Renders one mood bed loop (cached — the beds tile the whole film). */
-export function renderMoodLoopDsp(mood: Mood, variant: number, vol: number): Loop {
-  const key = `${mood}-${variant}-${vol}`;
+/**
+ * Renders one mood bed loop (cached — the beds tile the whole film).
+ * (U1 / SD-1) THE BED RENDERS AT THE MIX RATE. The old signature rendered
+ * at SR_BGM unconditionally, so a 48 kHz mix tiled a 24 kHz loop at 2×
+ * speed / +1 octave — the delivered film's most expensive-sounding asset
+ * was its most amateurish. The rate is now a parameter (default keeps the
+ * 24 kHz browser-preview path bit-identical), the loop arrays, the voice
+ * DSP and the reverb all derive from it, and the cache key carries it.
+ */
+export function renderMoodLoopDsp(mood: Mood, variant: number, vol: number, sr: number = SR_BGM): Loop {
+  const key = `${mood}-${variant}-${vol}-${sr}`;      // the cache key gains the rate
   const hit = bedCache.get(key);
   if (hit) return hit;
-  const L = new Float32Array(LOOP_LEN);
-  const R = new Float32Array(LOOP_LEN);
+  const L = new Float32Array(loopLenAt(sr));          // was LOOP_LEN (24k samples)
+  const R = new Float32Array(loopLenAt(sr));
   const gain = gainFor(mood, vol);
   const notes = scaledScore(mood, variant, gain);
   for (const n of notes) {
@@ -157,10 +165,10 @@ export function renderMoodLoopDsp(mood: Mood, variant: number, vol: number): Loo
       : n.voice === 'pad' ? 0.14 : 0;
     const gl = Math.cos((pan + 1) * Math.PI / 4) * n.g;
     const gr = Math.sin((pan + 1) * Math.PI / 4) * n.g;
-    VOICE_FN[n.voice](L, SR_BGM, n.t, n.d, n.midi, gl);
-    VOICE_FN[n.voice](R, SR_BGM, n.t, n.d, n.midi, gr);
+    VOICE_FN[n.voice](L, sr, n.t, n.d, n.midi, gl);   // was SR_BGM
+    VOICE_FN[n.voice](R, sr, n.t, n.d, n.midi, gr);
   }
-  const loop: Loop = { L, R, sr: SR_BGM };
+  const loop: Loop = { L, R, sr };                    // reverb reads loop.sr
   reverbLoopCircular(loop, 0.2);
   bedCache.set(key, loop);
   return loop;
@@ -307,7 +315,7 @@ export async function renderMix(o: MixOptions): Promise<AudioBuffer> {
     const ch = chapters[ci];
     const mood = CHAPTER_MOODS[Math.min(ci, CHAPTER_MOODS.length - 1)];
     const variant = ci % 2;
-    const loop = renderMoodLoopDsp(mood, variant, o.bgmVolume);
+    const loop = renderMoodLoopDsp(mood, variant, o.bgmVolume, sr); // (U1) the mix rate, not SR_BGM
     const from = Math.max(0, Math.floor(ch.startMs / 1000 * sr));
     const to = Math.min(totalSamples, Math.ceil(ch.endMs / 1000 * sr));
     if (to <= from) continue;
@@ -339,9 +347,12 @@ export async function renderMix(o: MixOptions): Promise<AudioBuffer> {
   // noise bed runs under the whole mix: when the score ducks before a
   // payoff, the room keeps breathing (the audit measured 0.5–1.5s of
   // near-silence 11+ times on a 26.7-minute film — dead-air reads as a
-  // player fault, not tension). The duck now lands at 0.35 of the bed
-  // with the room tone under it, and a soft silk riser breathes INTO
-  // each payoff — contrast around the silence, as the upgrade calls for.
+  // player fault, not tension).
+  // (U6 / SD-2) THE DUCK DEEPENS, THE ROOM KEEPS BREATHING. The shipped
+  // mix measured a 2.4 LU loudness range — one flat register with no
+  // payoff contrast. The duck floor drops 0.35 → 0.22 (the payoff lines
+  // get a real drop before they land) and the room tone rises
+  // 0.05 → 0.07 so the silence still breathes instead of blacking out.
   {
     let lpL = 0;
     let lpR = 0;
@@ -350,8 +361,8 @@ export async function renderMix(o: MixOptions): Promise<AudioBuffer> {
       const wR = (Math.sin(i * 78.233) * 12543.1234) % 1;
       lpL += (wL - lpL) * 0.045;
       lpR += (wR - lpR) * 0.045;
-      mixL[i] += lpL * 0.05;
-      mixR[i] += lpR * 0.05;
+      mixL[i] += lpL * 0.07;
+      mixR[i] += lpR * 0.07;
     }
   }
   for (const sw of timeline.silenceWindows) {
@@ -359,9 +370,9 @@ export async function renderMix(o: MixOptions): Promise<AudioBuffer> {
     const s1 = Math.min(totalSamples, Math.ceil(sw.end / 1000 * sr));
     for (let i = s0; i < s1; i++) {
       const p = (i - s0) / Math.max(1, s1 - s0);
-      // (L8) the duck floors at 0.35 — a breath, not a blackout — and the
-      // rise eases the bed back under the payoff line
-      const duck = 0.35 + 0.65 * p * p;
+      // (U6) the duck floors at 0.22 — a real drop, not a blackout — and
+      // the rise eases the bed back under the payoff line
+      const duck = 0.22 + 0.78 * p * p;
       mixL[i] *= duck;
       mixR[i] *= duck;
     }

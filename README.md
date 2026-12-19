@@ -1,6 +1,6 @@
 # The Estate Ledger — Video Studio
 
-Renders the complete YouTube script — **“Family Governance & Succession: The Soft Side of Wealth”** (Episode 5) — as a premium, frame-by-frame explainer film, and outputs a YouTube-ready MP4.
+Renders the complete YouTube script — **“Family Governance & Succession: The Soft Side of Wealth”** (a standalone film) — as a premium, frame-by-frame explainer film, and outputs a YouTube-ready MP4.
 
 This is the successor studio to the K-Shaped Economy engine, rebuilt around a completely new visual identity:
 

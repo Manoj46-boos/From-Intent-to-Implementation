@@ -118,3 +118,6 @@ evidence/before/
 evidence/after/
 evidence/render/
 evidence/sweep/
+
+# per-session TTS synthesis cache (never ships)
+tts-cache/

@@ -18,6 +18,17 @@ export const LOOP_BARS = 8;
 export const LOOP_DUR = BAR * LOOP_BARS;           // ≈ 29.1s
 export const LOOP_LEN = Math.round(LOOP_DUR * SR_BGM);
 
+// (U1 / SD-1 — THE RENDERED-EVIDENCE REVIEW) THE LOOP IS RATE-AWARE.
+// The composed 66 BPM suite tiles every 29.09 s ONLY when the loop array,
+// the reverb delays and the tiling index all derive from ONE rate. The
+// shipped mix rendered the beds at SR_BGM (24 kHz) but consumed them at
+// the 48 kHz mix clock — the loop played at double speed and an octave
+// up (measured autocorrelation period 14.55 s on the delivered film).
+// Every consumer now derives its loop length from loopLenAt(rate).
+export function loopLenAt(sr: number): number {
+  return Math.round(LOOP_DUR * sr);
+}
+
 export function midiOf(note: string): number {
   const NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const m = /^([A-G])(#|b)?(-?\d)$/.exec(note);

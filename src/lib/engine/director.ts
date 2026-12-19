@@ -570,7 +570,7 @@ export function drawFrame(
   // amp doubles (2.6% data / 4.2% statement ≈ 28-45px push), still under
   // the statement family's old worst case and far from exposing an edge
   // (bg bleeds 96px).
-  const punchAmp = sceneType === 'bigText' || sceneType === 'stampCard' ? 0.042 : 0.026;
+  const punchAmp = sceneType === 'bigText' || sceneType === 'stampCard' ? 0.042 : 0.034; // (AN-3) the data seam's announcement rises to the felt band
   const punch = scalePunch(gt, 220, punchAmp);
   if (punch !== 1) {
     ctx.translate(960, 540);
@@ -700,7 +700,12 @@ export function drawFrame(
           // owns the dimming. Reads as an intentional "next chapter" plate.
           nextDrawer(gp);
           ctx.restore();
-          ctx.fillStyle = rgba('#0A1424', 0.45); // (UPG-2b/S-03a) the veil owns the dimming
+          // (AR-1 companion) THE VEIL HOLDS THE "NEVER BLACK" LAW. The 0.45
+          // navy veil over the full-strength preview crushed the card
+          // window to near-black (the 676.3-677.3s evidence); 0.34 keeps
+          // the incoming room readable behind the plate while the plate
+          // itself owns the focus.
+          ctx.fillStyle = rgba('#0A1424', 0.34); // (UPG-2b/S-03a + AR-1) the veil owns the dimming
           ctx.fillRect(0, 0, 1920, 1080);
           drew = true;
         }
@@ -881,7 +886,7 @@ export function drawFrame(
     drawChapterCard(ctx, 1920, 1080, card.chapter, card.title, wipeT, card.endMs - card.startMs, opts.channelName ?? 'The Estate Ledger'); // (U1/S-01)
   } else if (t < 2500 && tl.chapters.length && t < tl.chapters[0].startMs + 2500) {
     // the film's opening title — no card, just the kicker + the seal
-    drawChapterLabel(ctx, 1920, 1080, 'EPISODE 5 \u00b7 THE ESTATE LEDGER', t); // (U1/S-01)
+    drawChapterLabel(ctx, 1920, 1080, 'THE ESTATE LEDGER', t); // (U1/S-01) standalone film — no episode numbering
   }
 
   // the captions

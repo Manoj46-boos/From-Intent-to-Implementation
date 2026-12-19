@@ -42,6 +42,8 @@ export interface PresenterOpts {
   prop?: 'document' | 'pen';
   /** subject-halo strength */
   halo?: number;
+  /** (U8/CD-1) the face's register — the smile ladder keys on it */
+  register?: 'neutral' | 'wry' | 'warm' | 'grave';
   /** mirror the blocking (a right-side presenter faces left) */
   flip?: boolean;
   figureTag?: string;
@@ -268,6 +270,7 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
     pointAt,
     contact: deskRest,
     noNudge: o.noNudge,
+    register: o.register, // (U8/CD-1) the face register rides through
   });
 
   // the standing zone — declared to the guard so the sweep knows the

@@ -14,7 +14,7 @@
  */
 
 import { clamp, clamp01, lerp, mix, hash01, landPulse, springTo, easeOutCubic } from './easing';
-import { PALETTE, rgba, hexMix, drawDeskFootwell, snapshotDeskBand } from './theme';
+import { glowPool, PALETTE, rgba, hexMix, drawDeskFootwell, snapshotDeskBand } from './theme';
 import {
   type Pose, blendPose, talkAt, visemeAt, accentPulse, breatheAt, blinkAt, walkPoseAt,
 } from './stickman';
@@ -500,7 +500,7 @@ function drawHand(
   const inkEdge = far
     ? rgba(hexMix(spec.gild.bot, '#141F36', 0.45), 0.8)
     : smallRig
-      ? rgba(hexMix(spec.gild.bot, '#141F36', 0.45), 0.85)
+      ? rgba(hexMix(spec.gild.bot, '#141F36', 0.30), 0.55)   // (U3a) was 0.45 mix @ 0.85 alpha — the near-black edge swamped the palm's metal and the hand read as a dark mitten on the data (240s/416s/610s/688s zooms)
       : rgba('#141F36', 0.9);
   ctx.save();
   ctx.translate(x, y);
@@ -572,6 +572,13 @@ function drawHand(
     ctx.closePath();
     ctx.fillStyle = palmTop;
     ctx.fill();
+    // (U3b) THE FINGER GETS ITS OWN SILHOUETTE RIM. The wedge's only
+    // edge was the shared ink edge — at data rigs the dark line ate the
+    // wedge and a pointing hand read as a shapeless nub. A bright
+    // gild-rim stroke ahead of the ink edge keeps the finger a FINGER.
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.9);
+    ctx.lineWidth = Math.max(1.6, mw * 0.2);
+    ctx.stroke();
     ctx.strokeStyle = inkEdge;
     ctx.lineWidth = Math.max(1, mw * 0.13);
     ctx.stroke();
@@ -783,7 +790,7 @@ function drawHead(
   pose: Pose, t: number,
   opts: { talk: number; viseme: string; faceScale: number; skullScale?: number; variant?: string;
           lookDeg?: number; lookDX?: number; lookDY?: number; faceDir?: number;
-          sway?: number }
+          sway?: number; register?: 'neutral' | 'wry' | 'warm' | 'grave' }
 ): void {
   const variant = (opts.variant ?? 'principal') as FigureVariant;
   const spec = VARIANTS[variant];
@@ -1091,8 +1098,12 @@ function drawHead(
     ctx.stroke();
   };
   if (eyeOpen > 0.06) {
+    // (CD-2) THE ALMONDS RENDER SYMMETRIC. The right eye's hard-coded
+    // 1.08 width scale put one lid permanently lower — off-model at the
+    // duo rig (464.0s zoom), the film's only two-character scene. Acting
+    // asymmetry belongs to the pose (eyeL/eyeR), never to the draw.
     almond(-eyeGap, eyeOpen * (0.9 * pose.eyeL), 1);
-    almond(eyeGap, eyeOpen * (0.9 * pose.eyeR), 1.08);
+    almond(eyeGap, eyeOpen * (0.9 * pose.eyeR), 1);
   } else {
     ctx.strokeStyle = ink;
     ctx.lineWidth = Math.max(1.6, rx * 0.12);
@@ -1162,12 +1173,23 @@ function drawHead(
     // (VFX-REVIEW FIX-H2 / F-10) THE CLOSED TWO-LINE SMILE. The resting
     // mouth was one wide quadratic grin spanning half the face — at 1080p
     // it read as a bared-teeth smile arc and the "tailored estate counsel"
-    // read as a cartoon mascot. The resting mouth is now a CLOSED smile:
+    // read as a cartoon mascot. The resting mouth is a CLOSED smile:
     // a short lip line over a shallow smile curve (two strokes, a third
     // of the old width) — the mouth is quiet, the smile lives in the
     // cheeks/brows, exactly how the premium stick-man brands keep
     // expression out of the mouth.
-    const smileK = 0.5 + pose.smile * 1.6; // subtle depth, still scrub-safe
+    // (CD-1 / U8) THE SMILE LADDER — THE FACE PERFORMS IN CALM HOLDS.
+    // The resting curve was ONE fixed depth (pose.smile of the blended
+    // base) — every calm hold wore the same grin, the mascot risk the
+    // film keeps fixing. The depth now blends the pose's own smile with
+    // the beat's register key (neutral 0.10 / wry 0.22 / warm 0.34 /
+    // grave -0.08): a grave chapter reads grave, a warm close reads warm,
+    // and no two registers rest on the same mouth.
+    // (CD-1 / U8) the ladder blends the pose's own smile with the beat's
+    // register key — the resting mouth varies by chapter register.
+    const smileLadder = { neutral: 0.10, wry: 0.22, warm: 0.34, grave: -0.08 };
+    const registerKey = opts.register ?? 'neutral';
+    const smileK = 0.5 + (pose.smile * 0.55 + smileLadder[registerKey] * 0.45) * 1.6; // subtle depth, still scrub-safe
     ctx.beginPath();
     // the upper lip line — nearly level, short
     ctx.moveTo(-rx * 0.13, mouthY - ry * 0.015);
@@ -1370,6 +1392,10 @@ export interface StickmanV3Opts {
   sit?: boolean;
   /** ms since the figure landed (walk arrival) — drives the body land-squash (B5) */
   landAt?: number;
+  /** (U8 / CD-1) THE FACE'S REGISTER — the resting mouth reads the
+   *  beat's own register from the smile ladder (neutral/wry/warm/grave)
+   *  instead of one fixed closed grin in calm holds. */
+  register?: 'neutral' | 'wry' | 'warm' | 'grave';
 }
 
 // ── the interaction ledger (gate 2, 3.7): counts pointAt/contact fires
@@ -2643,7 +2669,10 @@ export function drawStickmanV3(
   // read as a sticker on the thigh; it now reads as a knee.
   // (UX-1) the knee cap tone lifts with the trousers so the joint reads
   // as a joint, not a faint circle in a dark mass.
-  jointCap(ctx, nearLeg.kx, nearLeg.ky, kneeR, kneeTone, rgba(spec.limbRim, 0.28));
+  // (RG-2 / U8) THE RIM ARGUMENT IS REMOVED. The limbRim arc drew a gold
+  // crescent floating mid-leg — a gold "smile" sticker on the trouser
+  // (240.0s zoom) rather than anatomy. The cap is cloth, cloth-only.
+  jointCap(ctx, nearLeg.kx, nearLeg.ky, kneeR, kneeTone);
   jointBridge(ctx, nearLeg.kx, nearLeg.ky, o.flip ? hipLX : hipRX, o.flip ? hipLY : hipRY, nearLeg.ax, nearLeg.ay, 9.4 * scale, 7.9 * scale, kneeTone);
   // (VFX-REVIEW FIX-K2 / F-22) the near leg's cuff closes the junction too
   drawTrouserCuff(ctx, nearLeg.ax, nearLeg.ay, scale, legCalfTone);
@@ -2777,7 +2806,11 @@ export function drawStickmanV3(
   {
     // (FRAME-AUDIT U3 / FLAW-08) the reseat cap matches the sleeve-head
     // radius law (4.2·scale, was 5.2).
-    const nsCapR = Math.min(3.4 * scale * (0.9 + 0.1 * bulk), RIG.shoulderX * scale * 0.42);
+    // (RG-4 / U8) THE CAP TIGHTENS ONE STEP: radius 0.34 of the shoulder
+    // half (was 0.42) — the dark disc used to read as a bolt pasted on
+    // the coat at the host rig (44.0s zoom); inside the coat silhouette
+    // the tailored read it exists to sell survives.
+    const nsCapR = Math.min(2.9 * scale * (0.9 + 0.1 * bulk), RIG.shoulderX * scale * 0.34);
     const nsCapG = ctx.createLinearGradient(0, nearShoulderY - nsCapR, 0, nearShoulderY + nsCapR);
     nsCapG.addColorStop(0, spec.coat[1]);
     nsCapG.addColorStop(1, spec.coat[0]);
@@ -2794,14 +2827,16 @@ export function drawStickmanV3(
   // (FIG-03) the forearm joins the gilded limb; the Skeptic's rolled
   // sleeve keeps its shirt-ivory read, now shaded like cloth.
   taperStroke(ctx, nearArm.ex, nearArm.ey, strikeEndX, strikeEndY, 3.7 * scale, 3.0 * scale * (1 + 0.05 * strikeP + 0.045 * compP), sleeveTone ? { ink: false, tone: sleeveTone, rim: true } : { ink: false, gild: spec.gild, rim: true });
-  // (U4c / CD-2) GOLD-ON-GOLD INSURANCE. On gold-dominant frames — the
-  // 50.2% ring, the readiness ring — the reaching arm, the arc and the
-  // hand knob share one champagne register and the hand silhouette
-  // dissolves into the prop for fractions of a second. The limb now
-  // carries the coat's ink hairline at 35% alpha along its whole length:
-  // the arm stays silhouetted on the film's own gold props.
-  ctx.strokeStyle = rgba(PALETTE.ink, 0.35);
-  ctx.lineWidth = 1.2;
+  // (U4c / CD-2 / U3c) GOLD-ON-GOLD INSURANCE. On gold-dominant frames —
+  // the 50.2% ring, the readiness ring, the wealth river — the reaching
+  // arm, the arc and the hand knob share one champagne register and the
+  // arm silhouette dissolves into the prop (416.0s zoom: the arm read as
+  // a second river branch). (U3c) THE HAIRLINE THICKENS AND WARMS:
+  // 1.2px @ 0.35 → max(2.2, 1.2·scale) @ 0.55 — the arm stays
+  // silhouetted against the film's own gold at playback size, and a warm
+  // contact halo (below, at the hand) separates the grip from the prop.
+  ctx.strokeStyle = rgba(PALETTE.ink, 0.55);                  // (U3c) was 0.35
+  ctx.lineWidth = Math.max(2.2, 1.2 * scale);                 // (U3c) was 1.2
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(nsx, nsy);
@@ -2840,6 +2875,13 @@ export function drawStickmanV3(
   // the forearm: the width law is structural now, not tuned.
   // (P1.2) the near cuff hairlines — the coat cuff + the shirt hint.
   cuffHairlines(ctx, scale, nearArm.ex, nearArm.ey, handX, handY, 3.4 * scale, rgba('#141F36', 0.8), rgba(spec.gild.rim, 0.5));
+  // (U3c) THE CONTACT HALO. A warm pool under the engaged hand separates
+  // the grip from any gold prop it touches — the ring rim, the river's
+  // lip, the bar tip — so the hand never melts into the hardware it is
+  // holding. The halo rides the hand, not the prop.
+  if (o.pointAt || contactTarget) {
+    glowPool(ctx, handX, handY, 14 * scale, '#E3D2A8', 0.35);
+  }
   drawHand(ctx, handX, handY, scale, o.contact?.hand ?? (o.pointAt && !o.pointAt.enforce ? o.pointAt.hand ?? nearHand : nearHand), handA, true, variant, 3.4 * scale, 3.9 * scale, (o.figureTag ?? 'fig') + ':near', t);
   bbTouch(handX, handY, 10);
   // (P1.3 / audit B13) THE CONTACT RIM — 'touching' is a lighting event.
@@ -3000,6 +3042,7 @@ export function drawStickmanV3(
     variant,
     lookDeg, lookDX, lookDY, faceDir,
     sway: hemLagFull * 0.05 + acc * 0.5,
+    register: o.register, // (U8/CD-1) the beat's face register — the smile ladder keys on it
   });
   // (audit B15) report the TRUE drawn head to the scene-level anchors
   if (o.figureTag) {

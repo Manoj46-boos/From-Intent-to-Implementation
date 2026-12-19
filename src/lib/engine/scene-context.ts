@@ -66,14 +66,21 @@ export interface SceneCtx {
 // (VFX-REVIEW F-06) THE CARD GROWS TO ITS 28PX FLOOR. The old 300px box
 // fitted the five questions to 16-24px raw type (fitText floors 16/18) —
 // the retention hook was the smallest reading text in the film. The card
-// enlarges to carry every line at the 28px content floor: 426px wide
-// (budget 370 ≥ the measured 361px of the widest question, Manrope 700),
-// re-seated to the TOP-LEFT wall seat (30, 110) — the only left-lane seat
+// enlarges to carry every line at the 28px content floor: 420px wide
+// (budget 364 ≥ the measured 355px of the widest question, Manrope 700),
+// re-seated to the TOP-LEFT wall seat (20, 110) — the only left-lane seat
 // where the enlarged box stays clear of the presenter's face (head left
 // edge ≈ 470), the salon hang (0.315W), the engraved wall caption (~697)
 // and the $100M hero (0.42W) — with the presenting palm ON its right edge
 // (446, mid-card) inside the honest reach envelope. Design px (1920×1080).
-export const PROMISE_DOC = { x: 30, y: 110, w: 426, h: 330 };
+// (CO-1 — the rendered-evidence review) THE CARD NARROWS TO ITS MEASURE.
+// The 426px card's right edge (456) sat inside the presenter's standing
+// lane: his presenting ink reached 44-56px into the registered rect and
+// the shipped render carried a guard-flagged frame at 22.83s. The card
+// keeps every question at its measured 28px width (the widest measures
+// 355px, budget 364) and the right edge moves to 440 — the presenter's
+// ink clears it by geometry, the presentation rides the intent pad.
+export const PROMISE_DOC = { x: 20, y: 110, w: 420, h: 330 };
 
 // (UPG-3) the promise's narration anchor — the caption line covering this
 // film-ms owns the document's display window (rides measured TTS drift).

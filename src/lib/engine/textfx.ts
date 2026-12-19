@@ -256,7 +256,14 @@ export function drawChapterCard(
   const cy = H * 0.46;
   const px = cx - cw / 2;
   const py = cy - ch / 2 + (1 - easeOutExpo(inP)) * 26;
-  ctx.fillStyle = rgba('#0A1322', 0.94);
+  // (AR-1 — the rendered-evidence review) DARK BUT NEVER BLACK. The plate
+  // filled #0A1322 @ 0.94 over a 0.45-veiled room — at 676.3-677.3s the
+  // frame fell to near-black with only the card and the watermark
+  // legible; on a phone at low brightness the chapter turn read as a
+  // player glitch. The plate lifts to the warm navy register and one
+  // alpha step down: the room's lamplight breathes through, the card
+  // reads as furniture, not a blackout.
+  ctx.fillStyle = rgba('#101B30', 0.88);
   roundRect(ctx, px, py, cw, ch, 20);
   ctx.fill();
   ctx.strokeStyle = rgba(PALETTE.gold, 0.7);

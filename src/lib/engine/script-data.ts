@@ -1,7 +1,8 @@
 /**
  * script-data.ts — THE SCRIPT.
  *
- * "Family Governance & Succession — The Soft Side of Wealth" (Episode 5).
+ * "Family Governance & Succession — The Soft Side of Wealth" (a standalone
+ * film — no episode numbering in the packaging or on screen).
  * Every beat carries the verbatim narration and the scene it paints.
  * Chapter structure mirrors the script's retention architecture: the
  * cold open plants three loops, Act I retires the 70% statistic, Act II
@@ -55,7 +56,7 @@ export const AUDIT_QUESTIONS: { q: string; kicker: string }[] = [
  * The kaggle-render metadata (and any packaging copy) reads this constant;
  * the in-film chapter cards keep the episode branding.
  */
-export const FILM_TITLE = 'The 50% Ring That Saved Herm\u00e8s \u2014 Family Governance & Succession (Ep. 5)';
+export const FILM_TITLE = 'The 50% Ring That Saved Herm\u00e8s \u2014 Family Governance & Succession';
 
 export const SCRIPT: ChapterSpec[] = [
   // ────────────────────────────────────────────────────────────────────────────
@@ -92,7 +93,7 @@ export const SCRIPT: ChapterSpec[] = [
         scene: P('host', 'c0-host-a', {
           headline: 'The conversations\nthat never happened.',
           sub: 'The governance of families \u2014 and the paperwork that decides whether a fortune is an inheritance or an episode.',
-          kicker: 'EPISODE 5 \u00b7 FAMILY GOVERNANCE & SUCCESSION',
+          kicker: 'FAMILY GOVERNANCE & SUCCESSION',
           gesture: 'counsel',
         }),
       },
@@ -101,9 +102,10 @@ export const SCRIPT: ChapterSpec[] = [
         pauseAfter: 400,
         voStyle: 'calm',
         scene: P('host', 'c0-host-b', {
+          tokens: ['I', 'II'], // (SB-2/U9) the two warnings become two gold tokens on the desk
           headline: 'Two warnings.',
           sub: 'A broken statistic. A family that won by breaking the rules.',
-          kicker: 'EPISODE 5 \u00b7 FAMILY GOVERNANCE & SUCCESSION',
+          kicker: 'FAMILY GOVERNANCE & SUCCESSION',
           gesture: 'weigh',
         }),
       },
@@ -175,6 +177,7 @@ export const SCRIPT: ChapterSpec[] = [
         vo: 'That\u2019s the footnote. A study of Midwestern manufacturers, generalized to every wealthy family on earth \u2014 a generalization that was never validated, repeated until it became folklore.',
         pauseAfter: 550,
         voStyle: 'reveal',
+        dropOut: true, // (U6) silence on every payoff beat
         scene: P('stampCard', 'c1-stamp', { stamp: 'RETIRE IT', sub: 'a footnote about Illinois manufacturers' }),
       },
       {
@@ -246,6 +249,7 @@ export const SCRIPT: ChapterSpec[] = [
         pauseAfter: 500,
         voStyle: 'reveal',
         // (VFX-REVIEW FIX-Q / F-16 / U-7) THE COMPOSITION LADDER GAINS ITS
+        dropOut: true, // (U6) silence on every payoff beat
         // THIRD HERO FAMILY. Acts I\u2013II leaned on one ivory-plate-plus-
         // giant-numeral template for ~40% of data time \u2014 statCards at
         // 283s handed straight to gapBars at 301s, the same composition
@@ -327,6 +331,7 @@ export const SCRIPT: ChapterSpec[] = [
       {
         vo: 'Asia is where the gap between intention and action is widest \u2014 and most honest about itself. Sun Life\u2019s October 2026 survey of Asian family businesses found seventy-eight percent of owners say the next generation is willing to take over. Only twenty-six percent have a fully developed succession plan.',
         pauseAfter: 400,
+        dropOut: true, // (U6) silence on every payoff beat
         scene: P('gapBars', 'c2-asia', { left: 78, right: 26, leftLabel: 'say next gen is willing', rightLabel: 'have a full plan', kicker: 'SUN LIFE ASIA \u00b7 OCT 2026' }),
       },
       {
@@ -403,15 +408,16 @@ export const SCRIPT: ChapterSpec[] = [
           brand: 'HERM\u00c8S',
           events: [
             { year: '2010', text: 'LVMH builds >20% via concealed equity swaps', tone: 'fail' },
-            { year: '2011', text: 'the court clears H51 \u2014 the heirs do not fight', tone: 'endure' },
+            { year: '2011', text: 'the Dutch ruling goes public \u2014 H51 answers in December', tone: 'endure' },
             { year: '2011', text: '50.2% of family shares locked for 20 years', tone: 'endure' },
             { year: '2014', text: 'LVMH backs down \u00b7 distributes its Herm\u00e8s stake', tone: 'endure' },
           ],
         }),
       },
       {
-        vo: 'Except the Herm\u00e8s heirs didn\u2019t fight. In 2011, a French court approved their response: a holding structure called H51, locking fifty-point-two percent of the family\u2019s shares for twenty years, with rights of first refusal keeping stock inside the bloodline. More than a hundred heirs \u2014 sixth and seventh generation \u2014 signed away the right to sell to the highest bidder. By 2014, LVMH backed down, agreeing to distribute its Herm\u00e8s shares to its own shareholders. The family still controls the company today.',
+        vo: 'Except the Herm\u00e8s heirs didn\u2019t fight. In 2011, a Dutch court forced LVMH\u2019s hand into the open \u2014 and by December the family had answered: a holding structure called H51, locking fifty-point-two percent of the family\u2019s shares for twenty years, with rights of first refusal keeping stock inside the bloodline. More than a hundred heirs \u2014 sixth and seventh generation \u2014 signed away the right to sell to the highest bidder. By 2014, LVMH backed down, agreeing to distribute its Herm\u00e8s shares to its own shareholders. The family still controls the company today.',
         pauseAfter: 500,
+        dropOut: true, // (U6) silence on every payoff beat
         scene: P('h51Lock', 'c3-lock', {
           pct: 50.2,
           years: 20,
@@ -423,6 +429,7 @@ export const SCRIPT: ChapterSpec[] = [
         vo: 'Same predator. Same industry. Same multi-generation heir problem. Opposite ending. The difference was not wealth, and it was not love \u2014 I\u2019m sure the Herm\u00e8s family has its tensions. The difference was a structure signed before the war, not during it.',
         pauseAfter: 450,
         voStyle: 'reveal',
+        dropOut: true, // (U6) silence on every payoff beat
         scene: P('bigText', 'c3-pivot', {
           lines: ['A structure signed', 'before the war.'],
           tone: 'gold',
@@ -799,6 +806,7 @@ export const SCRIPT: ChapterSpec[] = [
         vo: 'Next in this series: The Trust Nobody Audits. And the full source ledger \u2014 every report, every study, every number in this video \u2014 is in the description. Check my footnotes. That\u2019s the whole point.',
         pauseAfter: 300,
         voStyle: 'calm',
+        dropOut: true, // (U6) silence on every payoff beat
         scene: P('host', 'c8-close', {
           headline: 'Check my footnotes.',
           sub: 'The full source ledger is in the description.',
@@ -809,7 +817,7 @@ export const SCRIPT: ChapterSpec[] = [
       {
         vo: '',
         pauseAfter: 0,
-        scene: P('endScreen', 'c8-end', { nextTitle: 'THE TRUST NOBODY AUDITS \u00b7 EPISODE 6' }),
+        scene: P('endScreen', 'c8-end', { nextTitle: 'THE TRUST NOBODY AUDITS' }),
       },
     ],
   },
@@ -817,7 +825,7 @@ export const SCRIPT: ChapterSpec[] = [
 
 
 export const CHANNEL_NAME = 'The Estate Ledger';
-export const NEXT_VIDEO_TITLE = 'The Trust Nobody Audits \u00b7 Episode 6';
+export const NEXT_VIDEO_TITLE = 'The Trust Nobody Audits';
 
 /**
  * (FRAME-AUDIT U1) THE BROKEN STORY LOOP IS REPAIRED. The old cut dropped

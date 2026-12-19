@@ -31,14 +31,19 @@ export interface PreparedProject {
 
 const TTS_BATCH = 8;
 
-/** Per-beat vocal direction → TTS rate/pitch offsets. The estate's
- *  register is slower and lower than the old film's — a measured read. */
+/** Per-beat vocal direction → TTS rate/pitch offsets.
+ *  (U6 / AD-3) THE BASE READ GAINS THE RATE. The measured read ran
+ *  ~132.6 WPM against the ~150-180 WPM explainer norm — ~90 s of extra
+ *  runtime in the 10-15 min band where only the top quartile of videos
+ *  holds 41% viewed. Every style lifts to the ~150 WPM band; reveal and
+ *  quote keep their room at +4. The headless path (tools/kaggle-render.mjs)
+ *  carries the same table so both targets read at one clock. */
 export const VO_STYLE_DELTAS: Record<string, { rate: number; pitch: number }> = {
-  neutral: { rate: 0, pitch: 0 },
-  calm: { rate: -7, pitch: -1 },
-  urgent: { rate: 5, pitch: 0 },
-  reveal: { rate: -11, pitch: -2 },
-  quote: { rate: -3, pitch: 1 },
+  neutral: { rate: 8, pitch: 0 },
+  calm: { rate: 8, pitch: -1 },
+  urgent: { rate: 10, pitch: 1 },
+  reveal: { rate: 4, pitch: 2 },
+  quote: { rate: 4, pitch: 0 },
 };
 
 function audioCtxShared(): AudioContext {
