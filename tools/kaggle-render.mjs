@@ -268,8 +268,8 @@ const minutes = tl.durationMs / 60000;
 // is 13.36 min, so EVERY fresh production render exited at this gate and
 // the advertised length was false. The band re-centers on the measured
 // cut; update FILM_TITLE/packaging copy to the real length.
-if (arg('cut') !== 'full' && (minutes < 11.9 || minutes > 12.9)) {
-  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 11.9–12.9 packaging band. Re-measure the manifest before upload.`);
+if (arg('cut') !== 'full' && (minutes < 13.2 || minutes > 13.9)) {
+  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 13.2–13.9 packaging band. Re-measure the manifest before upload.`);
   if (!flag('allow-length-drift')) process.exit(1);
 }
 // (U1) --probe prints the cut's duration + frame count and exits — the
@@ -284,6 +284,123 @@ const total = Math.ceil(((toMs - fromMs) / 1000) * FPS);
 console.log(`film ${(tl.durationMs / 60000).toFixed(1)} min${arg('cut') === 'full' ? ' (FULL LEDGER CUT)' : ' (FIRST-UPLOAD CUT · the debut)'}` +
   ` — rendering ${total} frames ${fromMs}→${toMs}ms @ ${W}x${H} ${FPS}fps`);
 
+// ── (U14 / OOM) THE SEGMENTED RENDER — --segments N ─────────────────────────
+// A single 24k-frame process at 1080p dies to the OOM killer: node-canvas
+// surfaces, the encoder's own buffers and the per-frame QA registries grow
+// across the run until the kernel shoots the process (the review sandbox's
+// full renders were killed around frame 600; Kaggle CPU sessions carry the
+// same ceiling). --segments N splits [fromMs, toMs) into N wall-aligned
+// windows and renders each in a FRESH CHILD PROCESS of this same script:
+//   • memory returns to the OS between segments — nothing accumulates
+//     across the film;
+//   • the guard verdict runs PER SEGMENT with the same law (a failed
+//     segment saves nothing and aborts the whole run);
+//   • every segment encodes with identical params, so the parts concat
+//     with a stream copy (-c copy) — no re-encode of the finished film;
+//   • completed parts are the RESUME: a re-run ffprobes each part and
+//     skips the ones whose duration already matches its window (the U11
+//     cache-is-the-resume law, carried from the TTS cache).
+// Same engine, same fonts, same guard, same mix law (the window-scoped
+// CO-2 mix makes per-window audio concat-safe). The parent holds no
+// canvas at all — it is an orchestrator only.
+if (flag('segments')) {
+  const N = Math.max(1, Number(arg('segments', 8)) | 0);
+  const span = toMs - fromMs;
+  // whole-FRAME alignment: every window is an exact frame count, so the
+  // concat carries no half-frame gaps and the resume check is exact.
+  const segFrames = Math.max(FPS, Math.ceil((span / N) / 1000 * FPS));
+  const segMs = segFrames / FPS * 1000;
+  const segs = [];
+  for (let a = fromMs; a < toMs - 1; a += segMs) segs.push([a, Math.min(a + segMs, toMs)]);
+  const OUTDIR = path.dirname(path.resolve(arg('out', 'clip.mp4')));
+  const partsDir = path.join(OUTDIR, `.segs-${path.basename(arg('out', 'clip.mp4'), '.mp4')}`);
+  fs.mkdirSync(partsDir, { recursive: true });
+  console.log(`SEGMENTED RENDER: ${segs.length} segments × ≤${Math.round(segMs / 1000)}s → ${partsDir}`);
+  const probeDur = (f) => {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' });
+    const v = Number((r.stdout || '').trim());
+    return Number.isFinite(v) ? v : null;
+  };
+  for (let i = 0; i < segs.length; i++) {
+    const [a, b] = segs[i];
+    const part = path.join(partsDir, `part-${String(i).padStart(3, '0')}.mp4`);
+    const want = (b - a) / 1000;
+    const have = fs.existsSync(part) ? probeDur(part) : null;
+    if (have !== null && Math.abs(have - want) < 0.35) {
+      console.log(`segment ${i + 1}/${segs.length}: ${a}→${b}ms — resume: part verified (${have.toFixed(2)}s), skip`);
+      continue;
+    }
+    console.log(`── segment ${i + 1}/${segs.length}: ${a}→${b}ms (${Math.round(want)}s) ──`);
+    const childArgs = [
+      path.join(REPO, 'tools', 'kaggle-render.mjs'),
+      '--from', String(a), '--to', String(b),
+      '--w', String(W), '--h', String(H), '--fps', String(FPS),
+      '--cut', arg('cut') === 'full' ? 'full' : 'first',
+      '--preset', arg('preset', 'medium'), '--crf', arg('crf', '18'),
+      '--out', part,
+    ];
+    if (flag('allow-silent')) childArgs.push('--allow-silent');
+    if (flag('allow-length-drift')) childArgs.push('--allow-length-drift');
+    if (flag('mezz')) childArgs.push('--mezz');
+    // (U14) THE PARTS STAY PURE CRF-18 INTERMEDIATES — the mastering pass
+    // (loudnorm + x264 slow) is a FULL-FILM pass and runs ONCE, on the
+    // assembled file below. Finalizing per segment would re-encode every
+    // frame twice and destroy the concat's stream-copy savings.
+    childArgs.push('--no-finalize');
+    const r = spawnSync(process.execPath, childArgs, { stdio: 'inherit', cwd: REPO });
+    if (r.status !== 0) {
+      console.error(`SEGMENTED RENDER ABORTED: segment ${i + 1} (${a}→${b}ms) failed with exit ${r.status}. The part was not saved (a failed guard saves nothing); re-run to resume from segment 1.`);
+      process.exit(r.status ?? 1);
+    }
+  }
+  // concat — stream copy, identical encoder params across parts
+  const list = path.join(partsDir, 'concat.txt');
+  fs.writeFileSync(list, segs.map((_, i) => `file 'part-${String(i).padStart(3, '0')}.mp4'`).join('\n') + '\n');
+  const CONCAT_OUT = arg('out', 'clip.mp4').replace(/\.(mp4|mov|mkv)$/, '') + '.delivering.mp4';
+  const cc = spawnSync('ffmpeg', [
+    '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', CONCAT_OUT,
+  ], { stdio: 'inherit', cwd: partsDir });
+  if (cc.status !== 0) { console.error('concat failed'); process.exit(cc.status ?? 1); }
+  // duration truth — the assembled film must carry the window's frame count
+  const wantTotal = span / 1000;
+  const gotTotal = probeDur(CONCAT_OUT) ?? -1;
+  if (Math.abs(gotTotal - wantTotal) > 0.5) {
+    console.error(`DURATION GATE: assembled film is ${gotTotal.toFixed(2)}s — expected ${wantTotal.toFixed(2)}s (±0.5s). A segment is stale or missing; delete its part and re-run.`);
+    fs.rmSync(CONCAT_OUT, { force: true });
+    process.exit(1);
+  }
+  fs.renameSync(CONCAT_OUT, arg('out', 'clip.mp4'));
+  console.log(`SEGMENTED RENDER: clean — ${segs.length} segments, ${(gotTotal).toFixed(2)}s, assembled ${arg('out', 'clip.mp4')} (${fs.statSync(arg('out', 'clip.mp4')).size} bytes). Parts kept in ${partsDir} (the resume cache).`);
+  // (U10 / SD-3) THE MASTERING PASS, ONCE — the same loudnorm+x264-slow
+  // master the single-process path ships, applied to the ASSEMBLED film
+  // only. Skipped under --no-finalize (offline visual QA, video-only).
+  if (!flag('no-finalize')) {
+    const OUT2 = arg('out', 'clip.mp4');
+    const finalPath = OUT2.replace(/\.(mp4|mov|mkv)$/, '') + '.final.mp4';
+    console.log('finalizing the assembled film (loudnorm I=-14 TP=-1.5 LRA=11, x264 slow crf18 faststart)…');
+    const fin = spawnSync('ffmpeg', ['-y', '-loglevel', 'warning', '-i', OUT2,
+      '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11',
+      '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
+      '-movflags', '+faststart', '-pix_fmt', 'yuv420p', finalPath], { stdio: 'inherit' });
+    if (fin.status === 0) {
+      fs.renameSync(finalPath, OUT2);
+      console.log('finalized →', OUT2, fs.statSync(OUT2).size, 'bytes');
+    } else {
+      console.error('finalize failed — keeping the unmastered assembly');
+    }
+  }
+  process.exit(0);
+}
+
+// (U1 QA PAIRING / U7 / F-54) THE MEASURED MANIFEST SHIPS WITH THE FILM.
+// kaggle-render now ALWAYS writes .estate-manifest.json when it renders
+// with the measured Edge-TTS clock — the offline QA harness consumes it
+// by default (frame-dump.mjs), so the evidence chain renders the SAME
+// word clock the shipped MP4 keys to. No estimator/measured drift.
+if (process.env.EDGE_TTS) {
+  fs.writeFileSync(path.join(REPO, '.estate-manifest.json'), JSON.stringify(manifest, null, 1));
+  console.log('measured manifest → .estate-manifest.json (QA pairs to the shipped clock)');
+}
 const OUT = arg('out', 'clip.mp4');
 // (QC-1 / U10) THE VERDICT MOVES BEFORE THE MIX — A FAILED GUARD SAVES
 // NOTHING. The shipped render mixed, muxed and SAVED the MP4 first and
@@ -293,12 +410,28 @@ const OUT = arg('out', 'clip.mp4');
 // guard failure deletes it before the audio mix can run, so a guard-
 // failed film can never reach --hf-upload.
 const DELIVERING = OUT.replace(/\.(mp4|mov|mkv)$/, '') + '.delivering.mp4';
+// (U14 / F-43) THE MEZZANINE — the checksummable intermediate. --mezz
+// spawns a second ffmpeg writer fed the SAME frame stream: a near-lossless
+// all-intra master (CRF 6, one keyframe per second) beside the delivery
+// MP4. YouTube transcodes and every future re-cut start from the
+// mezzanine, not from the CRF 18 delivery encode.
+const MEZZ = flag('mezz')
+  ? OUT.replace(/\.(mp4|mov|mkv)$/, '') + '.mezz.mov'
+  : null;
 const ff = spawn('ffmpeg', [
   '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-r', String(FPS),
   '-i', '-', '-an',
   '-c:v', 'libx264', '-preset', arg('preset', 'medium'), '-crf', arg('crf', '18'), '-pix_fmt', 'yuv420p',
   '-movflags', '+faststart', DELIVERING,
 ], { stdio: ['pipe', 'inherit', 'inherit'] });
+const ffMezz = MEZZ
+  ? spawn('ffmpeg', [
+      '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-r', String(FPS),
+      '-i', '-', '-an',
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '6', '-g', String(FPS), '-pix_fmt', 'yuv420p',
+      MEZZ,
+    ], { stdio: ['pipe', 'inherit', 'inherit'] })
+  : null;
 
 const OPTS = { captions: 'karaoke', channelName: 'The Estate Ledger', nextVideoTitle: NEXT_VIDEO_TITLE, watermark: true, progressBar: true };
 const frameBytes = W * H * 4; // node-canvas toBuffer('raw') is premultiplied BGRA
@@ -311,30 +444,56 @@ const evidenceEvery = Number(arg('evidence-every', 4000));
 if (evidenceDir !== undefined) fs.mkdirSync(evidenceDir, { recursive: true });
 const guardFails = [];
 let last = Date.now();
+// (U14 / F-44) THE CANVAS IS REUSED, THE QUARANTINE STAYS. The fresh
+// canvas per frame was the honest workaround for the node-canvas
+// context-death bug (the duoCounsel leave walk froze every later frame)
+// — but it allocated a 1920×1080 surface 24–47k times per film. The
+// canvas is now REUSED; the quarantine becomes a recreate-on-failure
+// guard: any draw error (or a wrong-length buffer — the bug's own
+// symptom) recreates the surface once and re-renders that frame. Memory
+// churn drops to one allocation, the bug stays quarantined.
+let canvas = createCanvas(W, H);
+let ctx = canvas.getContext('2d');
+ctx.imageSmoothingQuality = 'high';
+let canvasRecreations = 0;
+function renderFrameGuarded(tMs, opts2) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      collision.resetGuard('frame');
+      collision.resetContrastPairs();
+      collision.collisionGuard.enabled = true; // (U-P1.3) every frame, not --guard only
+      ctx.clearRect(0, 0, W, H);
+      drawFrame(ctx, tl, tMs, opts2);
+      const buf = canvas.toBuffer('raw');
+      if (buf.length !== frameBytes) throw new Error(`raw buffer ${buf.length} ≠ ${frameBytes} (context state)`);
+      return { buf, canvas2: canvas };
+    } catch (err) {
+      canvasRecreations++;
+      if (process.env.ESTATE_REACH_LOG) console.warn(`[canvas] recreate #${canvasRecreations} @ ${Math.round(tMs)}ms: ${err.message}`);
+      canvas = createCanvas(W, H);
+      ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      if (attempt === 1) throw err;
+    }
+  }
+  throw new Error('unreachable');
+}
 for (let i = 0; i < total; i++) {
   const tMs = fromMs + (i / FPS) * 1000;
-  // THE QUARANTINE — fresh canvas per frame (see header note)
-  const canvas = createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingQuality = 'high';
-  collision.resetGuard('frame');
-  collision.resetContrastPairs();
-  collision.collisionGuard.enabled = true; // (U-P1.3) every frame, not --guard only
-  drawFrame(ctx, tl, tMs, OPTS);
+  const { buf } = renderFrameGuarded(tMs, OPTS);
   const viols = collision.collectViolations();
   if (viols.length) guardFails.push({ t: Math.round(tMs), v: viols });
   if (evidenceDir !== undefined && i % Math.max(1, Math.round((evidenceEvery / 1000) * FPS)) === 0) {
     fs.writeFileSync(path.join(evidenceDir, `ev-${String(Math.round(tMs)).padStart(7, '0')}ms.png`), canvas.toBuffer('image/png'));
   }
-  const buf = canvas.toBuffer('raw');
-  if (buf.length !== frameBytes) { // node-canvas resize guard
-    const scaled = createCanvas(W, H); scaled.getContext('2d').drawImage(canvas, 0, 0, W, H);
-    if (!ff.stdin.write(scaled.toBuffer('raw'))) await onceDrain(ff.stdin);
-  } else if (!ff.stdin.write(buf)) await onceDrain(ff.stdin);
+  if (ffMezz && !ffMezz.stdin.write(buf)) await onceDrain(ffMezz.stdin);
+  if (!ff.stdin.write(buf)) await onceDrain(ff.stdin);
   if (i % 60 === 0) { console.log(`  frame ${i}/${total} (+${((Date.now() - last) / 1000).toFixed(1)}s)`); last = Date.now(); }
 }
 ff.stdin.end();
+if (ffMezz) ffMezz.stdin.end();
 await new Promise((res) => ff.on('close', res));
+if (ffMezz) await new Promise((res) => ffMezz.on('close', res));
 
 // (U-P1.3 / QC-1 / U10) THE VERDICT — the render refuses to pass with
 // guard failures BEFORE the mix and BEFORE the delivery file is kept:
@@ -345,12 +504,17 @@ if (guardFails.length) {
     console.error(` @${f.t}ms ${f.v.map((x) => x.kind + ':' + x.id).join(', ')}`);
   }
   fs.rmSync(DELIVERING, { force: true });
+  if (MEZZ) fs.rmSync(MEZZ, { force: true });
   process.exit(1);
 }
 console.log('GUARD: clean — 0 figure-over-content frames in this render');
 // the delivery file becomes the render's output only once the guard passes
 fs.renameSync(DELIVERING, OUT);
 console.log('saved', OUT, fs.statSync(OUT).size, 'bytes');
+if (MEZZ && fs.existsSync(MEZZ)) {
+  console.log('mezzanine →', MEZZ, fs.statSync(MEZZ).size, 'bytes (CRF 6 all-intra master)');
+}
+if (canvasRecreations) console.log(`canvas recreations (quarantine): ${canvasRecreations}`);
 // (U8 / QC-2) THE SEMANTIC GATES JOIN THE VERDICT. The collision guard
 // fails the render on geometry; these gates fail it on MEANING — the
 // two High findings of the review (a thumbnail kicker lying about its

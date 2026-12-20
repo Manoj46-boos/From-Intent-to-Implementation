@@ -273,24 +273,43 @@ function taperStroke(
     ctx.fillStyle = rgba(PALETTE.shadow, 0.5);
     path(1.08, 0, 0, 2.2, 3);
     ctx.fill();
-    const g = ctx.createLinearGradient(x1, y1 - 8, x2, y2 + 8);
+    // (U2 / F-22 / F-40) THE METAL ANSWERS THE KEY. The old gradient ran
+    // start-to-end ALONG the limb — the same 3 stops vertical everywhere,
+    // contradicting the declared upper-left key the lighting system
+    // sells. The gradient now runs ACROSS the limb, from the side facing
+    // the key (the lit champagne top) to the shade side (the bronze bot):
+    // one material, lit from the room's own light story.
+    const keyDot = nx * -0.55 + ny * -0.835;   // the limb normal vs the upper-left key
+    const ls = keyDot >= 0 ? 1 : -1;           // which side faces the light
+    // (U2 / F-22 round 2) THE TERMINAL MUST READ. A ±0.9·w gradient span
+    // on a ~10px limb was a two-pixel wash — flat gold at playback. The
+    // span doubles (±1.6·w) and the stops carry real separation (champagne
+    // → mid → deep bronze), so the lit/shade sides read on the frame.
+    const g = ctx.createLinearGradient(
+      x1 + nx * w1 * 1.6 * ls, y1 + ny * w1 * 1.6 * ls - 5,
+      x1 - nx * w1 * 1.6 * ls, y1 - ny * w1 * 1.6 * ls + 7
+    );
     if (tone) {
       g.addColorStop(0, tone);
       g.addColorStop(1, hexMix(tone, '#0E1830', 0.42));
     } else {
       g.addColorStop(0, gildC.top);
-      g.addColorStop(0.55, gildC.mid);
+      g.addColorStop(0.45, gildC.mid);
       g.addColorStop(1, gildC.bot);
     }
     ctx.fillStyle = g;
     path(1, 0, 0);
     ctx.fill();
     if (rim && !tone) {
-      ctx.strokeStyle = rgba(gildC.rim, 0.8);
-      ctx.lineWidth = Math.max(1.1, w1 * 0.14);
+      // (U2 / F-22) THE RIM RIDES THE KEY SIDE. The old rim offset was a
+      // fixed screen vector — the lamp story ignored. The highlight line
+      // now rides the limb's lit side (the keyDot sign), where the
+      // gradient's champagne stop sits: one light, one material story.
+      ctx.strokeStyle = rgba(gildC.rim, 0.85);
+      ctx.lineWidth = Math.max(1.2, w1 * 0.16);
       ctx.beginPath();
-      ctx.moveTo(x1 + nx * (w1 * 0.8) - 1.6, y1 + ny * (w1 * 0.8) - 1.6);
-      ctx.lineTo(x2 + nx * (w2 * 0.8) - 1.6, y2 + ny * (w2 * 0.8) - 1.6);
+      ctx.moveTo(x1 + nx * (w1 * 0.82) * ls - 1.4 * ls, y1 + ny * (w1 * 0.82) * ls - 1.2);
+      ctx.lineTo(x2 + nx * (w2 * 0.82) * ls - 1.4 * ls, y2 + ny * (w2 * 0.82) * ls - 1.2);
       ctx.stroke();
     }
   }
@@ -485,10 +504,16 @@ function drawHand(
   // dominates, so the flare wins.
   const mwBase = Math.min(wristW * 1.15, capW * 0.98);
   const smallRig = scale < 2.9;
-  const palmK = smallRig ? 1.25 : 1;
+  // (U2 / F-08 round 2) THE HAND CARRIES AT EVERY RIG. Two size rounds
+  // still left the panel reading a nub at data rigs — the mitt's own
+  // SIZE was the ceiling (34px at rig 2.7 ≈ 17px at 480p). The flare
+  // goes 1.5 → 1.9 and the palm lengthens to 1.22 of its width: the
+  // mitt clears ~44px at the data rigs, the thumb separates by a full
+  // notch, and the knuckle cues survive the transcode.
+  const palmK = smallRig ? 1.9 : 1.12;
   const mw = mwBase * palmK;
   // the palm's length rides the mitt (anatomically ~1.2× its width)
-  const palmLen = mw * (smallRig ? 1.02 : 1.22);
+  const palmLen = mw * (smallRig ? 1.22 : 1.28);
   const far = !near;
   // (FIX-F) THE FAR HAND KEEPS ITS OWN METAL. The old far hand drew in a
   // flat navy-family tone (#31456B class) — on the coat and the wall it
@@ -564,18 +589,18 @@ function drawHand(
   // PROTRUDES well past its edge — the silhouette reads as a hand with a
   // thumb, not as a uniformly scaled-down block. (The panel measured the
   // uniformly-scaled thumb as invisible at 8x.)
-  const thumbBase = mw * 1.12;
+  const thumbBase = mw * 1.3;
   const thumb = (): void => {
     ctx.beginPath();
-    ctx.moveTo(thumbBase * 0.30, -palmLen * 0.30);
-    ctx.quadraticCurveTo(thumbBase * (0.30 + 0.62 * ms), -palmLen * (0.30 + 0.22 * ms), thumbBase * (0.30 + 0.68 * ms), -palmLen * (0.30 + 0.56 * ms));
-    ctx.quadraticCurveTo(thumbBase * 1.04, -palmLen * 1.0, thumbBase * 0.82, -palmLen * 0.94);
-    ctx.quadraticCurveTo(thumbBase * 0.42, -palmLen * 0.68, thumbBase * 0.22, -palmLen * 0.16);
+    ctx.moveTo(thumbBase * 0.28, -palmLen * 0.28);
+    ctx.quadraticCurveTo(thumbBase * (0.28 + 0.66 * ms), -palmLen * (0.28 + 0.24 * ms), thumbBase * (0.28 + 0.72 * ms), -palmLen * (0.28 + 0.62 * ms));
+    ctx.quadraticCurveTo(thumbBase * 1.06, -palmLen * 1.06, thumbBase * 0.80, -palmLen * 1.0);
+    ctx.quadraticCurveTo(thumbBase * 0.40, -palmLen * 0.70, thumbBase * 0.20, -palmLen * 0.14);
     ctx.closePath();
     ctx.fillStyle = palmTop;
     ctx.fill();
     ctx.strokeStyle = inkEdge;
-    ctx.lineWidth = Math.max(1.2, thumbBase * 0.13);
+    ctx.lineWidth = Math.max(1.3, thumbBase * 0.14);
     ctx.stroke();
   };
   // the point/index wedge — a tapered finger capped at 0.8 × headRX
@@ -608,8 +633,8 @@ function drawHand(
   // dark far hand (dark-on-dark was the second way the fingers vanished):
   // near hands crease in ink, far hands catch a parchment hairline.
   const fingerLines = (depth = 1): void => {
-    ctx.strokeStyle = far ? rgba('#EFE3C8', 0.38) : rgba('#141F36', 0.72);
-    ctx.lineWidth = Math.max(2.4, mw * 0.22);
+    ctx.strokeStyle = far ? rgba('#EFE3C8', 0.42) : rgba('#141F36', 0.78);
+    ctx.lineWidth = Math.max(2.8, mw * 0.22);
     ctx.lineCap = 'round';
     // (UPGRADE-R7 round-2) the creases lengthen a step at data rigs — the
     // two short creases must BREAK the mitt's outline to kill the block
@@ -1315,44 +1340,59 @@ function drawShoe(
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(toeDeg * D2R);
-  // the sole — a slim base under the foot
+  // (U2 / F-19) THE FOOT HAS VOLUME AND LANDS ON THE GROUND. The old
+  // shoe was two flat ellipses — at playback size a thin crescent with
+  // a gold rim, weight never landing in it. The rebuild: a flat sole
+  // slab whose BOTTOM EDGE sits on the ground line (contact), a tall
+  // toe lobe (0.34L) and a heel lobe (0.30L) that read as a last, not
+  // a sliver. The gold accents stay — quiet, on a shoe that now has
+  // mass for them to live on.
+  // the sole — a flat slab, its bottom edge ON the ground
   ctx.fillStyle = '#0A1220';
-  ctx.beginPath();
-  ctx.ellipse(L * 0.3 * dirSign, L * 0.06, L * 0.72, L * 0.18, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // the ink body — toe lobe
+  {
+    const hx0 = -L * 0.44 * dirSign, hx1 = L * 0.78 * dirSign;
+    ctx.beginPath();
+    ctx.moveTo(hx0, L * 0.20);
+    ctx.lineTo(hx1, L * 0.20);
+    ctx.quadraticCurveTo(hx1 + L * 0.14 * dirSign, L * 0.02, hx1, -L * 0.10);
+    ctx.lineTo(hx0, -L * 0.10);
+    ctx.quadraticCurveTo(hx0 - L * 0.14 * dirSign, L * 0.02, hx0, L * 0.20);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // the ink body — toe lobe (tall)
   ctx.fillStyle = '#111C32';
   ctx.beginPath();
-  ctx.ellipse(L * 0.42 * dirSign, -L * 0.12, L * 0.5, L * 0.28, 0, 0, Math.PI * 2);
+  ctx.ellipse(L * 0.42 * dirSign, -L * 0.24, L * 0.5, L * 0.34, 0, 0, Math.PI * 2);
   ctx.fill();
   // the heel lobe — separated by the notch
   ctx.beginPath();
-  ctx.ellipse(-L * 0.26 * dirSign, -L * 0.1, L * 0.3, L * 0.26, 0, 0, Math.PI * 2);
+  ctx.ellipse(-L * 0.26 * dirSign, -L * 0.20, L * 0.32, L * 0.30, 0, 0, Math.PI * 2);
   ctx.fill();
   // the heel notch — the read of a real shoe
   ctx.strokeStyle = rgba('#060B14', 0.9);
   ctx.lineWidth = Math.max(1.2, L * 0.1);
   ctx.beginPath();
-  ctx.moveTo(-L * 0.02 * dirSign, -L * 0.34);
-  ctx.lineTo(-L * 0.02 * dirSign, L * 0.16);
+  ctx.moveTo(-L * 0.02 * dirSign, -L * 0.42);
+  ctx.lineTo(-L * 0.02 * dirSign, L * 0.10);
   ctx.stroke();
   // the arch shear between heel and toe
   ctx.beginPath();
-  ctx.moveTo(-L * 0.02 * dirSign, L * 0.14);
-  ctx.lineTo(L * 0.16 * dirSign, -L * 0.02);
+  ctx.moveTo(-L * 0.02 * dirSign, L * 0.08);
+  ctx.lineTo(L * 0.16 * dirSign, -L * 0.06);
   ctx.stroke();
   // (U15) the gold reflected rim — the standing-in-lamplight cue: the
   // floor's warm bounce along the sole's bottom edge (~3px at data rigs)
   ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
   ctx.lineWidth = Math.max(2.4, L * 0.14);
   ctx.beginPath();
-  ctx.ellipse(L * 0.3 * dirSign, L * 0.06, L * 0.72, L * 0.18, 0, Math.PI * 0.18, Math.PI * 0.82);
+  ctx.ellipse(L * 0.3 * dirSign, L * 0.06, L * 0.72, L * 0.16, 0, Math.PI * 0.18, Math.PI * 0.82);
   ctx.stroke();
   // the gold cap
   ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
   ctx.lineWidth = Math.max(1.2, L * 0.09);
   ctx.beginPath();
-  ctx.arc(L * 0.68 * dirSign, -L * 0.14, L * 0.2, -Math.PI * 0.5, Math.PI * 0.6);
+  ctx.arc(L * 0.68 * dirSign, -L * 0.24, L * 0.2, -Math.PI * 0.5, Math.PI * 0.6);
   ctx.stroke();
   ctx.restore();
 }
@@ -1919,7 +1959,16 @@ export function drawStickmanV3(
     const lifeT = o.beatT ?? 0;
     const orb = Math.sin(lifeT / 900) * 2.2 * scale;
     const breathe = Math.sin(lifeT / 2100) * 1.4 * scale;
-    contactTarget = { ...contactTarget, x: (contactTarget.x ?? 0) + orb, y: (contactTarget.y ?? 0) + breathe };
+    // (U2 / F-30) THE PLANTED HAND WORKS. The parked hand's only life was
+    // a ±2.2px orbit — a touch that never manipulates (the report: "the
+    // figure touches data but never pushes, pulls, taps or grips
+    // through"). A deterministic 2.8s TAP now rides the orbit: the palm
+    // presses ~5px INTO the target on a cubic pulse and releases — the
+    // touch reads as emphasis on the datum it rests on, visible at data
+    // rigs and honest to the IK (the press rides the same solved wrist).
+    const tapPh = (lifeT / 2800) % 1;
+    const tap = Math.pow(Math.max(0, Math.sin(tapPh * Math.PI)), 3) * (tapPh < 0.5 ? 5.2 : 0) * scale;
+    contactTarget = { ...contactTarget, x: (contactTarget.x ?? 0) + orb, y: (contactTarget.y ?? 0) + breathe + tap };
     const ph6 = Math.floor(lifeT / 6000) % 3;
     contactTarget.hand = ph6 === 1 ? 'count1' : contactTarget.hand;
   }
@@ -2389,7 +2438,12 @@ export function drawStickmanV3(
     ctx.fill();
     // the gold edge rides the OUTER sweep only
     ctx.strokeStyle = spec.lapel;
-    ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+    // (U2 / F-17) THE GOLD EDGE IS A HAIRLINE AT EVERY RIG. The old
+    // width scaled with the rig (1.8·scale ≈ 4.9px at 2.7) — two broad
+    // gold bands across the chest at data rigs, the "strapped, not
+    // tailored" read. Tailoring keeps one hairline: the stroke clamps
+    // at 2.4px screen width no matter how big the rig grows.
+    ctx.lineWidth = Math.max(1.0, Math.min(2.4, 0.9 * scale));
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(topX, topY);
@@ -2482,28 +2536,28 @@ export function drawStickmanV3(
   ctx.moveTo(pocketX - pocketHalfW, pocketY);
   ctx.lineTo(pocketX + pocketHalfW, pocketY);
   ctx.stroke();
-  // the folded square — seated on the welt at 60% of its width, tilt ≤ 8°
+  // the folded square — seated on the welt, tilt clamped to a tailored 8°
   ctx.save();
   ctx.translate(pocketX, pocketY);
-  // (L6) THE FLUTTER MUST EXIST ON SCREEN: the old clamp (8° cap, acc ×
-  // 0.05) moved the silk under a pixel at data rigs — secondary motion
-  // in code but not in the frame. The silk now answers the accent clock
-  // at 3× the amplitude (acc × 0.15 on the tilt, acc × 4.8 on the lift),
-  // still clamped to a tailored ±8°.
-  ctx.rotate(clamp(hemLagFull * 0.012 + acc * 0.15 * flipS + pocketCad * 0.06 * flipS, -8 * D2R, 8 * D2R));
-  const sqW = pocketHalfW * 0.6;   // (P0.5) 60% of the pocket width
+  // (L6 / U12 / F-38 round 2) THE SILK MUST BE SEEN. The square at 0.6 of
+  // a ~14px pocket was a 9px sliver under the lapel — "budget spent on
+  // nothing". The square widens to 0.78 of the pocket width, rides a
+  // taller fold, and the flutter amplitudes rise (accent 0.22 tilt, 7px
+  // lift): the fold reads at playback size and moves with the room.
+  ctx.rotate(clamp(hemLagFull * 0.014 + acc * 0.22 * flipS + pocketCad * 0.08 * flipS, -8 * D2R, 8 * D2R));
+  const sqW = pocketHalfW * 0.78;
   ctx.fillStyle = spec.pocket;
   ctx.beginPath();
   ctx.moveTo(-sqW * 0.95, 0.3 * scale);
-  ctx.lineTo(-sqW * 0.38, -sqW * 1.15 - acc * 4.8 - pocketCad * 3.4);
-  ctx.lineTo(sqW * 0.1, -sqW * 0.3);
-  ctx.lineTo(sqW * 0.58, -sqW * 1.02 - acc * 4.8 - pocketCad * 3.4);
+  ctx.lineTo(-sqW * 0.38, -sqW * 1.3 - acc * 7 - pocketCad * 4.6);
+  ctx.lineTo(sqW * 0.1, -sqW * 0.32);
+  ctx.lineTo(sqW * 0.58, -sqW * 1.14 - acc * 7 - pocketCad * 4.6);
   ctx.lineTo(sqW * 0.95, 0.3 * scale);
   ctx.closePath();
   ctx.fill();
   // the fold's ink edge — the silk reads against the coat
-  ctx.strokeStyle = rgba('#141F36', 0.5);
-  ctx.lineWidth = Math.max(0.8, 1.0 * scale);
+  ctx.strokeStyle = rgba('#141F36', 0.55);
+  ctx.lineWidth = Math.max(1, 1.1 * scale);
   ctx.stroke();
   ctx.restore();
   // ── the trouser yoke (B2): the pelvis block that joins both thighs —

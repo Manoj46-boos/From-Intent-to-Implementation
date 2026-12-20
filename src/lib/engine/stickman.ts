@@ -142,6 +142,40 @@ export const POSES: Record<string, Pose> = {
     shoulderDrop: 6,
     browRaise: 0.34, smile: 0.04,
   }),
+  // (U2 / F-25) THE ACTING BANK GROWS. 26 minutes on ~10 pose shapes
+  // flattened the long holds (the report: "the acting vocabulary is
+  // finite and it shows"). Four new shapes join the banks so every
+  // register re-stages with fresh silhouettes:
+  // explain — both hands mid-chest, palms up, the measured teacher
+  explain: POSE({
+    lean: 1, headTilt: 2, headYaw: 3,
+    rAU: 44, rAL: 58, rHand: 'palm',
+    lAU: 50, lAL: 62, lHand: 'palm',
+    browRaise: 0.18, smile: 0.14,
+  }),
+  // invite — one arm sweeps wide toward the plate, the docent's beat
+  invite: POSE({
+    lean: -2, headYaw: 7,
+    rAU: 84, rAL: 18, rHand: 'palm',
+    lAU: 18, lAL: 12, lHand: 'rest',
+    pelvisTilt: -2,
+    browRaise: 0.2, smile: 0.2,
+  }),
+  // plant — hands settle on the desk edge, the verdict stance
+  plant: POSE({
+    lean: 4, rootY: 3,
+    rAU: 22, rAL: 30, rHand: 'grip',
+    lAU: 24, lAL: 32, lHand: 'grip',
+    shoulderDrop: 7, pelvisTilt: 2,
+    smile: 0.06, browAngle: -4,
+  }),
+  // nod — the chin dips, the closing beat
+  nod: POSE({
+    lean: 2, headTilt: 7, headYaw: 2,
+    rAU: 30, rAL: 44, rHand: 'grip',
+    lAU: 34, lAL: 40, lHand: 'grip',
+    browRaise: 0.1, smile: 0.18,
+  }),
   // the wry beat — one shoulder sinks, a dry half-smile
   wry: POSE({
     lean: -4, headTilt: -6, headYaw: -4,
@@ -383,13 +417,20 @@ export function walkPoseAt(phase: number, dirSign: number = 1): Pose {
   // (P2.1) the head bob — 3px, riding the mid-stance rise (the body is
   // highest when the weight passes over the planted leg)
   const bob = Math.abs(Math.sin(ph * Math.PI * 2)) * -3;
+  // (U2 / F-26) THE WEIGHT LANDS ON CONTACT. The stride read but the
+  // body never DROPPED into the foot plant — a marionette's float. A
+  // contact dip now rides the plant clock (the |sin|³ term peaks exactly
+  // at each leg's forward-plant, ph 0.25 / 0.75): the root sinks ~5px
+  // into every plant and rises through the passing pose — the walk's
+  // vertical rhythm the eye reads as body weight.
+  const contactDip = Math.pow(Math.abs(Math.sin(ph * Math.PI * 2)), 3) * 5;
   const armR = 12 + Math.sin((ph + 0.5) * Math.PI * 2) * 22;
   const armL = 12 + Math.sin(ph * Math.PI * 2) * 22;
   return POSE({
     lean: 4,
-    rootY: bob,
-    rLU: 4 + swingR, rLL: kneeR, rLift: liftR, rToe: liftR > 1 ? -6 : 4,
-    lLU: 4 + swingL, lLL: kneeL, lLift: liftL, lToe: liftL > 1 ? -6 : 4,
+    rootY: bob + contactDip,
+    rLU: 4 + swingR, rLL: kneeR + 6 * Math.pow(Math.abs(Math.sin(ph * Math.PI * 2)), 3), rLift: liftR, rToe: liftR > 1 ? -6 : 4,
+    lLU: 4 + swingL, lLL: kneeL + 6 * Math.pow(Math.abs(Math.sin((ph + 0.5) * Math.PI * 2)), 3), lLift: liftL, lToe: liftL > 1 ? -6 : 4,
     rAU: armR, rAL: 12, rHand: 'curl',
     lAU: armL, lAL: 12, lHand: 'curl',
     // (P2.1) THE PELVIS DROP ON THE PASSING LEG — the swing-side hip
@@ -459,25 +500,25 @@ export function walkIn(
 // ── The sentence-driven host ────────────────────────────────────────────────
 /** The gesture vocabulary a sentence can pull from (by register). */
 const GESTURES: Record<string, string[]> = {
-  neutral: ['neutral', 'counsel', 'presentR', 'presentL'],
-  present: ['presentR', 'presentL', 'openArms'],
+  neutral: ['neutral', 'counsel', 'presentR', 'presentL', 'explain', 'nod'],
+  present: ['presentR', 'presentL', 'openArms', 'invite'],
   point: ['pointR', 'pointL'],
   weigh: ['weigh', 'wry', 'leanIn'],
-  warm: ['warm', 'openArms'],
-  verdict: ['verdict', 'leanBack'],
+  warm: ['warm', 'openArms', 'nod'],
+  verdict: ['verdict', 'leanBack', 'plant'],
   count: ['count1', 'count2', 'count3', 'count4'],
   // (UPG-V2) THE SCRIPT REGISTERS. script-data.ts stages hosts with
   // presentR / pointR / leanIn / leanBack / bow / counsel / openArms —
   // none of which keyed a bank, so every sentence on those beats drew its
   // target from the neutral bank and the scripted gesture read ~once.
-  presentR: ['presentR', 'presentL', 'openArms'],
-  presentL: ['presentL', 'presentR', 'openArms'],
+  presentR: ['presentR', 'presentL', 'openArms', 'invite', 'explain'],
+  presentL: ['presentL', 'presentR', 'openArms', 'invite', 'explain'],
   pointR: ['pointR', 'presentR', 'counsel'],
   pointL: ['pointL', 'presentL', 'counsel'],
   leanIn: ['leanIn', 'weigh', 'wry'],
   leanBack: ['leanBack', 'verdict', 'wry'],
   bow: ['bow', 'warm', 'neutral'],
-  counsel: ['counsel', 'presentR', 'presentL', 'weigh'],
+  counsel: ['counsel', 'presentR', 'presentL', 'weigh', 'explain'],
   openArms: ['openArms', 'presentR', 'presentL', 'warm'],
 };
 
@@ -582,6 +623,13 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // 0.44, yaw 2.6° → 3.4°, root lift 2.4 → 3.4px — a word strike now
   // moves the figure ≥6px at data rigs (the old pass moved ~2px, under
   // the phone-motion floor the market's channels clear every second).
+  // (U2 / F-28) THE STRIKE CARRIES. 6px at data rigs still read as
+  // micro-motion — "voiceover over an illustration". The strike's
+  // visible class doubles: the root lift 3.4 → 6.4px, the yaw 3.4 →
+  // 4.8°, the brow 0.44 → 0.52, and the near arm gains a 9° swing on
+  // the strike (the gesture answers its own word). The lean CAP STAYS
+  // at ±9° — the D10 balance law holds; the added amplitude lives in
+  // the limbs and the root, where weight reads.
   const acc = accentPulse(t, o.wordTimes ?? []);
   if (acc > 0.01) {
     // (D10) THE STRIKE NEVER TILTS THE FIGURE. The boost ADDED 11° on top
@@ -595,9 +643,10 @@ export function poseAt(t: number, o: PoseOpts): Pose {
     pose = {
       ...pose,
       lean: leanBoost,
-      headYaw: pose.headYaw + 3.4 * acc,
-      browRaise: Math.min(1, pose.browRaise + 0.44 * acc),
-      rootY: pose.rootY - 3.4 * acc,
+      headYaw: pose.headYaw + 4.8 * acc,
+      browRaise: Math.min(1, pose.browRaise + 0.52 * acc),
+      rootY: pose.rootY - 6.4 * acc,
+      rAU: pose.rAU + 9 * acc * (pose.rHand !== 'rest' ? 1 : 0),
     };
   }
   // (U21) the sentence-boundary re-point: the gesture target fires ON

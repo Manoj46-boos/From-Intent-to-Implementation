@@ -856,6 +856,17 @@ export function auditCardScene(g: SceneCtx): void {
   ctx.fillStyle = PALETTE.panel;
   roundRect(ctx, px, py, cardW, cardH, 16);
   ctx.fill();
+  // (U15 cal / QC-2) THE ARTIFACT KEEPS ITS OWN LIGHT. The audit chapter's
+  // warm room grade washed the card's ivory to amber — at QA scale the
+  // plate measured 60% of its area inside the warm-gold threshold (25%
+  // of the frame: TWO bright masses, the card and the room). A self-lit
+  // lift restores the panel toward its true ivory under the grade: the
+  // card reads as the crisp document it is, the frame carries ONE bright
+  // mass, and the material grammar holds (every other estate card reads
+  // ivory; the save artifact read amber).
+  ctx.fillStyle = rgba('#F7F0E0', 0.38);
+  roundRect(ctx, px, py, cardW, cardH, 16);
+  ctx.fill();
   ctx.strokeStyle = rgba(PALETTE.gold, 0.6);
   ctx.lineWidth = 2;
   roundRect(ctx, px + 1, py + 1, cardW - 2, cardH - 2, 16);

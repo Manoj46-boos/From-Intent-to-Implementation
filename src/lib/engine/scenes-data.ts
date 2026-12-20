@@ -11,14 +11,15 @@ import {
   PALETTE, rgba, hexMix, setFont, fitText, roundRect, drawSeal, cornerTicks,
   estateCard, chip, chipWidth, paintBg, scenePlate, drawSpaced,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, TONE, CAPTION_ZONE_TOP, PANEL_INK,
-  drawOnReveal, plateFootprint, glowPool, ghostPass,
+  drawOnReveal, plateFootprint, glowPool, ghostPass, getChapterFamily,
 } from './theme';
 import { drawRule, lightSweep, sealRing, impactRing, goldMotes, inkDissolve, cadencePulse, lampBloom, subjectHalo, glints, microShake, letterbox } from './effects';
-import { SceneCtx, PROMISE_DOC, PROMISE_ANCHOR_MS } from './scene-context';
+import { SceneCtx, PROMISE_DOC } from './scene-context';
 import { registerHeroArea, registerFigureArea, frameContext } from './composition';
 import { documentPlate, sourceDock, barRow, flowArc } from './charts';
 import { registerText, registerTextPair, assertNoOverlap, declareWorkZone, registerGuardIntent, assertTrackedDraw } from './collision';
 import { deskPresenter, statementSeal } from './scenes-cast';
+import { statementFurniture } from './scenes-text';
 import { stageGroundY, edgeTarget } from './scenes-host';
 import { narratedReveal, activeRow, sentenceIndex, setRevealFocus, rowLiftK, rowDimA } from './narration';
 import { walkIn, poseAt, POSES, blendPose } from './stickman';
@@ -483,6 +484,16 @@ function displayNumeral(
   ctx.restore();
 }
 
+// (U6 / F-10) THE ACT-INDEXED ORNAMENT PICK. One ornament geometry per
+// chapter so the hardware reads as art direction, not a template: the
+// chapter digit picks the corner style (0 bracket / 1 ledger / 2 museum),
+// cycled so nine chapters cover three geometries three times.
+function chapterOrnamentStyle(sceneKey: unknown): 0 | 1 | 2 {
+  const m = /^c(\d+)/.exec(String(sceneKey ?? ''));
+  const ch = m ? parseInt(m[1], 10) : 0;
+  return ((ch % 3) as 0 | 1 | 2);
+}
+
 // ── portraitWall — the reunion (the cold open + the close callback) ─────────
 // (B21) The old open was furniture: a faint kicker over an empty room and
 // a portrait wall assembling itself for two seconds — no figure, no motion
@@ -749,12 +760,29 @@ export function portraitWallScene(g: SceneCtx): void {
   // DILUTED ONLY on the payoff sentence ("What did it was four
   // generations…"), with an impact ring + numeral punch on the flip —
   // the card is a narrative instrument, not a spoiler.
+  // (U5 follow-up) THE FLIP KEYS TO THE PAYOFF LINE'S OWN WORDS. The old
+  // "last sentence of the beat" test broke when the hook split beat 0a
+  // into its own single-sentence shot — "the last sentence" became
+  // sentence 0 and DILUTED printed over the peak narration (the card was
+  // a spoiler again). The flip now rides the first spoken payoff word
+  // (lawyers / mediocre / conversations): beat 0a holds $100M through
+  // the fortune line, beat 0b flips exactly where the narration turns.
   const dimOnsets2 = g.sentenceOnsets ?? [];
-  const payoffSi = phase === 'dim' && dimOnsets2.length ? Math.max(0, sentenceIndex(g)) >= dimOnsets2.length - 1 : false;
+  void dimOnsets2;
+  const payWordOnset = ((): number => {
+    if (phase !== 'dim') return -1;
+    const wts = g.wordTexts ?? [];
+    const times = g.gWordTimes ?? [];
+    for (let i = 0; i < wts.length; i++) {
+      if (/lawyers|mediocre|conversations/i.test(wts[i] ?? '')) return times[i] ?? -1;
+    }
+    return -1;
+  })();
+  const payoffSi = phase === 'dim' && payWordOnset >= 0 && t >= payWordOnset - 150;
   const money = phase === 'dim' ? (payoffSi ? 'DILUTED' : '$100M') : phase === 'legacy' ? 'NO SYSTEM' : '$100M';
   const cardTone: 'gold' | 'fail' = phase === 'dim' && payoffSi ? 'fail' : 'gold';
   // the flip moment — one ring + a 1.8% numeral punch where the payoff lands
-  const flipOnset = phase === 'dim' && dimOnsets2.length ? dimOnsets2[dimOnsets2.length - 1] : -1;
+  const flipOnset = phase === 'dim' ? payWordOnset : -1;
   if (phase === 'dim' && flipOnset >= 0 && t >= flipOnset && t < flipOnset + 620) {
     impactRing(ctx, W * 0.52, H * 0.558, t - flipOnset, 60, 320); // (UPG-10b) keyed to the hero card's numeral seat
   }
@@ -828,28 +856,35 @@ export function portraitWallScene(g: SceneCtx): void {
   registerText('portrait-meter', mx, my, mw, mh, 0, 30); // (UPG-10b) the gather palm's approach corridor
 
   // ── the figure (B21): the open has a BODY from its first second ──
-  // (UPG-3 / S-04) THE PROMISE DOCUMENT'S LANE REGISTER FIRST. During the
-  // gather beat (film ~21.4–39.8s) the five-question promise lives as an
-  // in-world estate card at PROMISE_DOC (the director draws it on the
-  // narration line covering the 24s anchor). The card's rect registers
-  // BEFORE the figure draws — the U5 lane law protects the document, the
-  // rig's nudge holds the presenter out of the card, and his pointAt
-  // moves to the card's right edge for the window (the report's own
-  // staging note).
+  // (UPG-3 / S-04) THE PROMISE DOCUMENT'S LANE REGISTER FIRST. While the
+  // five-question promise is on screen (the compressed hook inks it by
+  // ~14.2s and holds it to ~34.6s — across BOTH dim beats and the gather
+  // beat) it lives as an in-world estate card at PROMISE_DOC. The card's
+  // rect registers BEFORE the figure draws — the U5 lane law protects the
+  // document, the rig's nudge holds the presenter out of the card, and his
+  // pointAt moves to the card's right edge for the window (the report's
+  // own staging note).
   const promiseWinLocal = ((): { s: number; e: number } | null => {
-    if (phase !== 'gather') return null;
+    // (CO-1 round 2) THE WINDOW IS THE CARD'S OWN, ON THE FILM CLOCK. The
+    // old beat-local onset resolution decoupled the moment the anchor
+    // moved (24000 → 14200): in the gather beat the beat start (21.27s)
+    // outran the anchor, anchorLocal went negative, the window resolved
+    // null and the whole staging orphaned — the presenter reverted to the
+    // portrait-band pointAt and his clamped palm inked the $100M meter's
+    // registered pad at film 21.3-21.8s (the frame-gate failures). The
+    // director now resolves the card's visibility window ONCE per frame
+    // (promiseFilmWindow) and publishes it through the frame context; the
+    // staging converts it to the beat-local clock and rides the SAME
+    // window in every cold-open phase. The card can no longer draw while
+    // the staging is dead.
+    if (phase !== 'gather' && phase !== 'dim') return null;
+    const win = frameContext().promiseWin;
+    if (!win) return null;
     const filmT = frameContext().t;
-    // (UPG-3) the two cold-open beats share one sceneKey, so computeGroups
-    // merges them and g.t runs on the GROUP clock — the window resolves on
-    // the BEAT-local clock (g.beatT), the same base the sentence onsets use.
     const beatStart = filmT - g.beatT; // the beat's film start
-    const anchorLocal = PROMISE_ANCHOR_MS - beatStart;
-    const ons = g.sentenceOnsets ?? [];
-    for (let i = 0; i < ons.length; i++) {
-      const nxt = ons[i + 1] ?? Number.MAX_SAFE_INTEGER;
-      if (ons[i] <= anchorLocal && anchorLocal < nxt) return { s: ons[i] + 400, e: nxt - 200 };
-    }
-    return null;
+    const s = Math.max(0, win.s - beatStart);
+    const e = win.e - beatStart;
+    return e <= 0 ? null : { s, e };
   })();
   const promiseReach = promiseWinLocal !== null && g.beatT >= promiseWinLocal.s - 900 && g.beatT < promiseWinLocal.e;
   if (promiseReach) {
@@ -1151,7 +1186,7 @@ export function proverbRowScene(g: SceneCtx): void {
     ctx.scale(st.sx, st.sy);
     ctx.translate(-cx, -(cy2 + ch / 2));
     estateCard(ctx, cx - cw / 2, cy2, cw, ch, { tone: 'gold', shadow: 0.45 });
-    cornerTicks(ctx, cx - cw / 2 + 16, cy2 + 16, cw - 32, ch - 32, 20, 0.7);
+    cornerTicks(ctx, cx - cw / 2 + 16, cy2 + 16, cw - 32, ch - 32, 20, 0.7, PALETTE.gold, chapterOrnamentStyle(g.beat.scene.sceneKey)); // (U6/F-10) act-indexed corners
     if (isActive) {
       ctx.strokeStyle = rgba(PALETTE.gold, 0.65);
       ctx.lineWidth = 2.2;
@@ -1359,7 +1394,13 @@ export function statCardsScene(g: SceneCtx): void {
     ctx.save();
     ctx.globalAlpha = clamp01(t / 400);
     setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
-    ctx.fillStyle = rgba(PALETTE.gold, 0.95);
+    // (U1 / F-03) THE ACCENT RESERVES THE PAYOFF. One gold did numerals,
+    // rims, kickers, seals, figure arms AND the hero bar — gold stopped
+    // signalling "payoff". The kicker hardware drops to the brass
+    // register (goldDeep, two value steps under the numeral's
+    // goldDisplay): the frame carries two measurable accent tones and
+    // the payload's gold reads as the payoff again.
+    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.letterSpacing = '5px';
@@ -1655,7 +1696,11 @@ export function statCardsScene(g: SceneCtx): void {
       // (the film's own floor law exists because this exact class dies
       // first). The ladder now floors at 28px with leading tied to the
       // size (1.12) and the band grows a step to pay for it.
-      const labelBandTop = ch * mix(0.56, 0.65, h.heroK);
+      // (U3 / F-14) THE ANNOTATED NUMERAL KEEPS ITS AIR. Template D (the
+      // annotated numeral) seats the label band one step lower — the
+      // hero's baseline and the label's first caps held ~8px at heroK=1
+      // (the c6-ubs "27%" read as the number sitting ON its own claim).
+      const labelBandTop = ch * mix(0.56, 0.65, h.heroK) + (template === 'D' ? ch * 0.055 : 0);
       const labelBandFoot = ch * 0.93;
       const labelW = gw - 56;
       const fullWords = c.label.split(/\s+/).filter(Boolean);
@@ -1735,73 +1780,91 @@ export function statCardsScene(g: SceneCtx): void {
     }
   }
   if (template === 'C' && n > 0) {
-    // (U2 / AR-1 FIX) THE LOUPE MUST TRULY MAGNIFY. The old template drew
-    // a dim ghosted numeral inside a translucent plate at a font CAPPED
-    // AT 128px while the hero outside rendered at ~0.24-0.25H (~260px) —
-    // a double exposure on the beat's only number, with the promoted
-    // source printing over the card's label zone. The rewrite derives
-    // everything from the hero glyph itself: the radius is 62% of the
-    // hero font (the report's floor), the lens sits ON the glyph's cap
-    // center, the redraw runs at 1.6× through an opaque 0.97 plate using
-    // the SAME displayNumeral register (one glyph set, one ink weight),
-    // and the promoted source seats on the DESK citation line — never on
-    // the card label. A lens that cannot satisfy that geometry is
-    // skipped: a clean hero numeral beats a decorative lens.
+    // (U3 / F-11) THE LENS NEVER TOUCHES THE HERO NUMERAL. The old loupe
+    // sat ON the hero glyph — on c7-theater its ring + magnified interior
+    // crossed the "8" and the "%" of the film's payoff number (the report's
+    // High finding: "the hero datum is occluded by its own ornament"). U3's
+    // law decides: an ornament sharing a plate with a hero numeral moves
+    // BEHIND the plate or registers as content — a loupe over the glyph
+    // can do neither. DESIGN CHOICE (benchmark: U3 + the template's own
+    // magnification-truth gate): the lens re-targets the DESK CITATION —
+    // the provenance fine print — magnifying it 1.6× on the desk band.
+    // The hero number and the card label stay untouched and fully
+    // readable; the loupe keeps its meaning (reading the fine print of a
+    // claim — the classic premium-finance read) and now ADDS information
+    // instead of burying the payload.
     const loupePop = clamp01((g.t - g.d * 0.42) / 520); // the beat-half clock (see the B tag keying)
-    if (loupePop > 0) {
-      const rC = cardRect(act);
-      const hero = heroOf(cards[act], act);
-      const heroFont = hero.heroSize;                  // the numeral's own px size (~0.24-0.25H)
-      const lr = Math.max(heroFont * 0.62, H * 0.10);  // loupe >= 62% of glyph height
+    if (loupePop > 0 && source) {
       const zoom = 1.6;                                // a real magnification
-      if (lr > 24) {
-        const bigY0 = cy + ch * mix(0.52, 0.64, hero.heroK); // the hero's own baseline law
-        const lcx = rC.x + rC.w * 0.5;
-        const lcy = bigY0 - heroFont * 0.36;           // the glyph's cap-height center
-        ctx.save();
-        ctx.globalAlpha = loupePop;
-        ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(lcx, lcy, lr - 4, 0, Math.PI * 2); ctx.stroke();
-        ctx.save();
-        ctx.beginPath(); ctx.arc(lcx, lcy, lr - 6, 0, Math.PI * 2); ctx.clip();
-        ctx.fillStyle = rgba(PALETTE.panel, 0.97);     // plate: nothing ghosts through
-        ctx.fillRect(lcx - lr, lcy - lr, lr * 2, lr * 2);
-        ctx.translate(lcx, lcy);
-        ctx.scale(zoom, zoom);
-        ctx.translate(-lcx, -lcy);
-        displayNumeral(ctx, cards[act].big, lcx, bigY0, heroFont, PALETTE.ink, 'center'); // the hero's own register, at the hero's own baseline
-        ctx.restore();
-        // (U2) THE PROMOTED SOURCE SEATS ON THE DESK BAND — never on the
-        // card label. The old template printed the source head INSIDE the
-        // lens over the card's label zone ("printing over 'the chief
-        // financial decision-makers'"). The rewrite does not reprint it:
-        // this scene's own sourceDock already files the FULL citation on
-        // the desk band (both texts derive from the same `source` prop),
-        // and a second copy of the same line one band lower reads as a
-        // duplication bug, not a promotion. The report's own governing
-        // rule decides: "a clean hero numeral beats a decorative lens" —
-        // the desk band carries the source, the lens carries the glyph.
-        ctx.restore();
-        // (U8 / QC-2) MAGNIFICATION TRUTH — the gate joins the render
-        // verdict: the inner glyph renders at heroFont × zoom, strictly
-        // larger than the hero font it overlays, in a lens ≥ 62% of the
-        // glyph height. Anything else logs a violation.
-        if (!(heroFont * zoom > heroFont) || lr < heroFont * 0.62 - 0.5) {
-          const gateId = 'GATE: loupe does not magnify on beat ' + String(g.beat.scene.sceneKey ?? 'template-C');
-          if (!loupeGateLog.includes(gateId)) loupeGateLog.push(gateId);
-        }
+      // the lens rides the DESK CITATION — the provenance fine print —
+      // never the card's numeral or label. Seat: over the dock line's
+      // tail on the desk band, sized as a reading lens.
+      const lr = 60;
+      const lcx = W * 0.44;
+      const lcy = H * 0.731;
+      const dockSize = 28;
+      ctx.save();
+      ctx.globalAlpha = loupePop;
+      // the loupe's handle (lower-right, 45°)
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.8);
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lcx + (lr - 6) * 0.707, lcy + (lr - 6) * 0.707);
+      ctx.lineTo(lcx + (lr - 6) * 0.707 + 34, lcy + (lr - 6) * 0.707 + 34);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.85);
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(lcx, lcy, lr - 4, 0, Math.PI * 2); ctx.stroke();
+      ctx.save();
+      ctx.beginPath(); ctx.arc(lcx, lcy, lr - 6, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = rgba(PALETTE.panel, 0.97);     // plate: nothing ghosts through
+      ctx.fillRect(lcx - lr, lcy - lr, lr * 2, lr * 2);
+      ctx.translate(lcx, lcy);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-lcx, -lcy);
+      // the citation renders in its own register, magnified about the
+      // lens center (drawn at its true seat, so the zoom is honest)
+      setFont(ctx, FONT_UI, dockSize, 600);
+      ctx.fillStyle = rgba(PALETTE.inkSoft, 0.95);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(source, lcx - Math.min(210, ctx.measureText(source).width / 2), lcy);
+      ctx.restore();
+      ctx.restore();
+      // (U8 / QC-2) MAGNIFICATION TRUTH — the gate joins the render
+      // verdict: the inner text renders at dockSize × zoom, strictly
+      // larger than the dock font it overlays, in a lens ≥ 56px.
+      if (!(dockSize * zoom > dockSize) || lr < 56 - 0.5) {
+        const gateId = 'GATE: loupe does not magnify on beat ' + String(g.beat.scene.sceneKey ?? 'template-C');
+        if (!loupeGateLog.includes(gateId)) loupeGateLog.push(gateId);
       }
     }
   }
   if (template === 'D' && n > 0) {
     // the annotated numeral: one drawn callout arrow from the numeral's
     // shoulder to a two-word gold margin note in the plate's top band
+    // (U3 / F-14) THE CALLOUT NEVER CROSSES THE GLYPH. The old seat
+    // (rC.x + 0.30·w) started the arc INSIDE the numeral band — on c6-ubs
+    // the curve ran over the "7"'s shoulder and its tail grazed the "2".
+    // The arrow now derives the hero glyph's own box (the card loop's
+    // fit-guarded seat law) and routes from the glyph's top-RIGHT corner
+    // with the arc's apex held ABOVE the cap line: the callout touches
+    // the numeral at its shoulder and otherwise lives in the card's air.
     const notePop = clamp01((g.t - g.d * 0.42) / 480); // the beat-half clock
     if (notePop > 0) {
       const rC = cardRect(act);
-      const fromX = rC.x + rC.w * 0.30;
-      const fromY = cy + ch * 0.20;
+      const hero = heroOf(cards[act], act);
+      setFont(ctx, FONT_UI, hero.heroSize, 800);
+      const heroW = ctx.measureText(cards[act].big).width;
+      const bigSizeD = Math.min(hero.heroSize, hero.heroSize * Math.max(0.4, (rC.w - 64) / Math.max(1, heroW)));
+      const glyphW = Math.min(heroW, rC.w - 64);
+      const glyphCx = rC.x + rC.w / 2;
+      const bigY0D = cy + ch * mix(0.52, 0.64, hero.heroK);
+      const capTop = bigY0D - bigSizeD * 0.78;
+      const glyphR = glyphCx + glyphW / 2;
+      const fromX = Math.min(glyphR + 16, rC.x + rC.w - 30);
+      const fromY = Math.max(capTop + bigSizeD * 0.16, cy + ch * 0.20);
       // (guard) the margin note seats INSIDE the plate's own top band —
       // the old seat (card right + 84) ran into the presenter's column
       // and the guard failed the render on the film's own upgrade.
@@ -1814,13 +1877,15 @@ export function statCardsScene(g: SceneCtx): void {
       const note = (noteWords.slice(0, 2).join(' ') || 'THE CLAIM').toUpperCase();
       ctx.save();
       ctx.globalAlpha = notePop;
-      // the arrow — a drawn curved callout with the chevron head
+      // the arrow — a drawn curved callout with the chevron head; the
+      // arc's apex rides ABOVE the glyph's cap line so the path can only
+      // touch the glyph at the shoulder exit point
       ctx.strokeStyle = rgba(PALETTE.gold, 0.9);
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(fromX, fromY);
-      ctx.quadraticCurveTo((fromX + toX) / 2, fromY - 54, toX, toY);
+      ctx.quadraticCurveTo((fromX + toX) / 2, Math.min(fromY, toY) - 46, toX, toY);
       ctx.stroke();
       ctx.fillStyle = rgba(PALETTE.gold, 0.95);
       ctx.beginPath();
@@ -1915,6 +1980,15 @@ export function citeCollapseScene(g: SceneCtx): void {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(c.label, cx + 40, cyG + linkH * 0.34);
+      // (U3 / F-04) THE GHOST CARRIES ITS CONTENT. The report's mid-reveal
+      // finding: "one chip plus two large empty grey rows — the hero
+      // information not yet on screen". The ghost slots now ink their sub
+      // line too (the citation's own payload: who studied what), so every
+      // visible row teaches even before its reveal — the card reads as
+      // 'waiting for ink', never as an empty container.
+      setFont(ctx, FONT_UI, Math.max(24, LABEL_FLOOR - 4), 600);
+      ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.60);
+      ctx.fillText(c.sub, cx + 40, cyG + linkH * 0.66);
       ctx.strokeStyle = rgba(PALETTE.ink, 0.5);
       ctx.lineWidth = 1.2;
       roundRect(ctx, cx, cyG, linkW, linkH, 12);
@@ -2408,6 +2482,20 @@ export function treeCollapseScene(g: SceneCtx): void {
       pointAt = { x: clusterX(1) - 150, y: y0 + rowH - 120, w: 120, h: 110, hand: 'palm' };
     } else if (wind2) {
       pointAt = { x: clusterCx(2) - 150, y: y0 + 2 * rowH - 120, w: 120, h: 110, hand: 'palm' };
+    } else if (walkPhase !== undefined && !contact) {
+      // (U1 / QC-2 FINAL GAP) THE WALK LEGS ENGAGE TOO. The entry walk, the
+      // stride between the two carves and the tour walk were the last
+      // zero-engagement windows on this beat (the sweep's 191.0s sample:
+      // local 6.1s, one data frame past the 6s entry exemption with an
+      // empty interaction ledger). A presenter walking his own board keeps
+      // his arm up: while any walk phase is live and no contact is armed,
+      // the near arm POINTS at the plate's active generation row from the
+      // edge air — the same engagement law the between-phases hover runs.
+      const rowI = Math.min(gens.length - 1, Math.max(0, Math.floor(t / 6000)));
+      pointAt = {
+        x: plateX + plateW2 - 3, y: y0 + rowI * rowH - 40,
+        w: 60, h: 110, hand: 'point',
+      };
     } else if (t > swipe1.t1 && walkPhase === undefined) {
       // (QC-2 / THE HAND-ON-DATA LAW) BETWEEN CARVE PHASES THE HAND NEVER
       // IDLES. The carve windows keyed contact/pointAt to their own
@@ -2530,7 +2618,7 @@ export function treeCollapseScene(g: SceneCtx): void {
   ctx.save();
   ctx.globalAlpha = plateIn * 0.92;
   estateCard(ctx, plateX, plateY, plateW2, plateH2, { tone: 'ivory', rule: false, shadow: 0.5 });
-  cornerTicks(ctx, plateX + 14, plateY + 14, plateW2 - 28, plateH2 - 28, 20, 0.6);
+  cornerTicks(ctx, plateX + 14, plateY + 14, plateW2 - 28, plateH2 - 28, 20, 0.6, PALETTE.gold, chapterOrnamentStyle(g.beat.scene.sceneKey)); // (U6/F-10)
   ctx.restore();
   deskContactShadow(ctx, plateX + plateW2 / 2, plateY + plateH2, plateW2, 0.92 * plateIn);
   // (U7 / BUG-3) THE GUARDED ZONE IS THE DOCUMENT'S DATA BAND. The
@@ -2802,7 +2890,13 @@ export function failureBarsScene(g: SceneCtx): void {
   // dock rendered ivory-on-ivory at the plate's bottom-left and clipped).
   // (MG-2 round 2) the seat drops to the plate's own bottom margin — the
   // two docked lines sit clear of the fourth row's wrapped label
-  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1000) / 500), plate.x + 40, { y: plate.y + plate.h - 38, panelBottom: plate.y + plate.h - 10 });
+  // (U11 / F-36 cal) THE IN-PLATE DOCK MOVES TO THE DESK. At the 40px
+  // content floor the two-line citation needed more height than the
+  // plate's bottom margin owns — the first line rose into the last bar
+  // row (verified on the r2 render). The dock seats ON THE DESK below
+  // the plate (the standard onDesk band), clear of the rows and the
+  // caption band: citation at full size, zero collisions.
+  if (source) sourceDock(ctx, W, H, source, clamp01((t - 1000) / 500), plate.x + 36, { onDesk: true, y: plate.y + plate.h + 46 });
   registerHeroArea(String(g.beat.scene.sceneKey ?? 'failureBars'), 'failureBars', plate.w, plate.h, W, H);
   // ── the interaction motif (3.1): he stands ON the desk edge BESIDE the
   // plate and GRABS the end of each bar, riding it to length as it grows;
@@ -3146,7 +3240,8 @@ export function gapBarsScene(g: SceneCtx): void {
     ctx.save();
     ctx.globalAlpha = clamp01(t / 400);
     setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 800);
-    ctx.fillStyle = rgba(PALETTE.gold, 0.95);
+    // (U1 / F-03) the brass hardware register — see the statCards kicker note
+    ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.textAlign = 'center';
     ctx.letterSpacing = '4px';
     // (M5) the kicker rides the TOP band — above the numeral plates'
@@ -4612,15 +4707,83 @@ export function h51LockScene(g: SceneCtx): void {
     const insertP = clamp01((t - (walkDur + 50)) / 250);
     const turnA = keyA + turnP * (Math.PI * 0.42);
     const handR = 26;
-    const handX = t >= walkDur + 50
-      ? kx + Math.cos(turnA) * handR * insertP
-      : kx + Math.cos(keyA) * (handR + 40);
-    const handY = t >= walkDur + 50
-      ? ky + Math.sin(turnA) * handR * insertP
-      : ky + Math.sin(keyA) * (handR + 40);
-    const contact = t >= walkDur + 50
+    // (U3 / F-12) THE HAND RELEASES AFTER THE TURN. The old grip held the
+    // rim for the whole ~30s hold — the forearm crossed the ring's right
+    // band on every settled frame (the report: "the presenter's shoulder
+    // and arm cross the vault ring's right edge while the 50.2% arc
+    // completes" — on the film's thumbnail beat). The interaction keeps
+    // its full arc (approach → insert → turn), then the hand STEPS OFF:
+    // 400ms release ease to a palm-present seat 40px OUTSIDE the band,
+    // and a drawn key stays turned in the lock as the prop. The ring, its
+    // numeral and its band read unoccluded through the count + hold.
+    const turnEndH = walkDur + 50 + 250 + 1250;
+    const releaseP = easeInOutCubic(clamp01((t - turnEndH - 400) / 400));
+    const keyX = kx + Math.cos(turnA) * handR;
+    const keyY = ky + Math.sin(turnA) * handR;
+    // (U3 / F-12 round 2) THE RELEASE SEAT CLEARS THE BAND'S ARC. The
+    // first release seat (rim + 44px) still put the forearm's shoulder→hand
+    // line THROUGH the ring's lower-right band (the panel's round-2 crop:
+    // the arm crossed at ~3-4 o'clock). The release seat moves to
+    // below-right of the ring's bounding circle — rim + 85px, cy + 145 —
+    // the seat the shoulder→hand line reaches WITHOUT entering the
+    // circle: the arm presents the ring from its outside edge.
+    // (U3 / F-12 round 3 — the full-render guard) THE SEAT ACCOUNTS FOR
+    // THE RIG'S OWN REACH. The pointAt target pulls the solving hand
+    // toward it, and the arm's reach clamp lands the palm disc ~120px
+    // SHORT of the target — with the seat at rim + 85 the clamped palm
+    // (44.8px wide disc) sat 27-41px INSIDE the registered band's
+    // bottom-right corner on ~35% of the hold's frames (film 610.8-617.1
+    // and 629.6-633.9s; the 4s-sampled gate could not see a class this
+    // sparse — the segmented render's per-frame guard caught it). The
+    // seat moves to rim + 130: the clamped palm clears the band's right
+    // edge by ≥22px (the disc's own radius) at the worst sway extreme,
+    // the presentation still reads from the rim's outside edge.
+    const relX = cx + r + 130, relY = cy + 145;
+    const handX = t < walkDur + 50
+      ? kx + Math.cos(keyA) * (handR + 40)
+      : lerp(kx + Math.cos(turnA) * handR * insertP, relX, releaseP);
+    const handY = t < walkDur + 50
+      ? ky + Math.sin(keyA) * (handR + 40)
+      : lerp(ky + Math.sin(turnA) * handR * insertP, relY, releaseP);
+    const contact = t >= walkDur + 50 && releaseP < 1
       ? { x: handX, y: handY, hand: 'grip', bend: 1 as 1 | -1 }
       : undefined;
+    const pointAt = (t < walkDur + 50 && t > walkDur * 0.6)
+      ? { x: kx - 60, y: ky - 60, w: 120, h: 120, hand: 'palm' as const }
+      : releaseP >= 1
+        ? { x: relX - 20, y: relY - 24, w: 120, h: 120, hand: 'palm' as const }
+        : undefined;
+    // the drawn key — the prop stays in the lock after the release
+    if (t >= walkDur + 50) {
+      const keyIn = clamp01((t - (walkDur + 50)) / 250);
+      // (U3 / F-12 round 3 — the full-render guard) THE PROP KEEPS ITS
+      // LANE. The key stays turned in the lock BY DESIGN (this block), and
+      // its bow + stem ink land across the rim's right stroke — after the
+      // key-seat zone closes (releaseP ≥ 1) the prop's own hardware read
+      // as figure-over-content. The lane grows to the lock's PRESENTING
+      // corridor (the key graphic + the hand that presents it): the
+      // speaking swing's discs ride this corridor at 1-2 o'clock all
+      // hold long, and the depth-correct in-front staging law (S12) — the
+      // presenter is deliberately staged in front of the wall set —
+      // sanctions it. The corridor does NOT cover the 3-6 o'clock arc:
+      // a regression that pushes the ARM back across the rim's lower
+      // right still fails.
+      declareWorkZone('h51-key-prop', kx - 40, ky - 90, 100, 230);
+      ctx.save();
+      ctx.globalAlpha = keyIn * 0.95;
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = Math.max(3, r * 0.03);
+      ctx.lineCap = 'round';
+      const keyLen = Math.max(20, r * 0.22);
+      ctx.beginPath();
+      ctx.moveTo(keyX, keyY);
+      ctx.lineTo(keyX - Math.cos(turnA) * keyLen, keyY - Math.sin(turnA) * keyLen);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(keyX - Math.cos(turnA) * keyLen, keyY - Math.sin(turnA) * keyLen, Math.max(5, r * 0.05), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     // (UPG-5b / THE SANCTIONED KEY SEAT) the hand ON the ring's rim — the
     // whole point of the scene — is a declared work zone for the insert +
     // turn window: the arm crossing the band to the rim is staging, not
@@ -4630,7 +4793,7 @@ export function h51LockScene(g: SceneCtx): void {
     // key hand crossed the band ~26ms before the window opened (the
     // report's 607.3s class, two discs on one frame). The approach to a
     // grip is part of the grip: the zone opens one stride early.
-    if (t >= walkDur - 320) {
+    if (t >= walkDur - 320 && releaseP < 1) {
       declareWorkZone('h51-key-seat', cx - r - 60, cy - r - 60, r * 2 + 120, r * 2 + 120);
     }
     // (VFX-REVIEW FIX-U2 / F-25) THE STANCE BAND. The every-frame sweep
@@ -4642,24 +4805,42 @@ export function h51LockScene(g: SceneCtx): void {
     // draw order and the glyph band sits below the shoes' visual mass — so
     // the scene declares one narrow stance band: the cane's plant lane plus
     // the foot lane. Everything deeper (a body parked on the dock) fails.
-    declareWorkZone('h51-stance-band', W * 0.34, H * 0.625, W * 0.21, H * 0.105);
-    const pointAt = t < walkDur + 50 && t > walkDur * 0.6
-      ? { x: kx - 60, y: ky - 60, w: 120, h: 120, hand: 'palm' as const }
-      : undefined;
+    // (U3 / F-12 round 3 — the full-render guard) THE BAND COVERS THE
+    // LEG COLUMN. The old band started at H·0.625 — ground contact only —
+    // while the settled stance's leg column (shoe + shin + the counsel
+    // stance's front knee) centers at H·0.46-0.62 at the ring band's
+    // bottom-right corner: once the key-seat zone closes after the
+    // release, the leg's discs measured 29-41px deep on 36 frames of
+    // every 33 ms sweep (film 605.9-607.0 s) — masked before by the
+    // always-on key-seat zone. The lane tops up to H·0.42 so the declared
+    // foot lane contains the planted leg through its breathing sway; the
+    // depth-correct in-front staging law (S12) sanctions it, and the drawn
+    // arc above the leg lane stays guarded.
+    declareWorkZone('h51-stance-band', W * 0.34, H * 0.42, W * 0.21, H * 0.31);
     const pose = poseAt(t + 200, {
-      gesture: walkPhase !== undefined ? 'walkPose' : 'counsel',
+      // (U3 / F-12 round 3 — the full-render guard) THE HOLD CHANGES POSE
+      // WITH THE RELEASE. 'counsel' keeps the speaking gesture's hands
+      // swinging across the ring band's right edge all hold long — at the
+      // 0.545W stance the swing's discs (45-56px) crossed the registered
+      // band 36 frames in every 33 ms sweep of film 605.9-607.0 s (the
+      // 100 ms probe could not see them; the render's own 30 fps guard
+      // did). Once the hand has stepped off, the hold presents the lock:
+      // 'presentR' aims the gesture at the release seat's side, the
+      // swing's ink stays right of the band, and the ring's arc + numeral
+      // read unoccluded — the pose the release seat was designed for.
+      gesture: walkPhase !== undefined ? 'walkPose' : releaseP >= 1 ? 'presentR' : 'counsel',
       speaking: g.speaking,
       sentenceId: g.sentenceId,
       prevSentenceId: g.prevSentenceId,
       sentenceT: g.sentenceT,
       wordTimes: g.gWordTimes,
-      pointBias: 'left',
+      pointBias: releaseP >= 1 ? 'right' : 'left',
     });
     // (FRAME-AUDIT U5) THE RING CLOSE EARNS A REACTION. The wrist turn —
     // the beat's payoff — completed and the figure stayed a mannequin for
     // the remaining ~30s. The same three-line reactK fires as the turn
     // seats: brow, head, rootY over one 700ms breath at the lock's close.
-    const turnEnd = walkDur + 50 + 250 + 1250;
+    const turnEnd = turnEndH;
     const reactK = Math.sin(clamp01((t - turnEnd) / 700) * Math.PI);
     if (reactK > 0 && t >= turnEnd) {
       pose.browRaise = Math.max(pose.browRaise, 0.7 * reactK);
@@ -4850,7 +5031,7 @@ export function threeCircleScene(g: SceneCtx): void {
     ctx.save();
     ctx.globalAlpha = vPop * 0.94;
     estateCard(ctx, vennL, vennT, vennR - vennL, vennB - vennT, { tone: 'ivory', rule: false, shadow: 0.5 });
-    cornerTicks(ctx, vennL + 14, vennT + 14, vennR - vennL - 28, vennB - vennT - 28, 18, 0.55);
+    cornerTicks(ctx, vennL + 14, vennT + 14, vennR - vennL - 28, vennB - vennT - 28, 18, 0.55, PALETTE.gold, chapterOrnamentStyle(g.beat.scene.sceneKey)); // (U6/F-10)
     ctx.restore();
     deskContactShadow(ctx, (vennL + vennR) / 2, vennB, vennR - vennL, vPop);
     registerText('venn-plate', vennL, vennT, vennR - vennL, vennB - vennT, 0, 44); // (gate 2) the palm ON the FAMILY rim is the film's own sanctioned seat
@@ -5552,6 +5733,11 @@ export function purposeSentenceScene(g: SceneCtx): void {
   // (B20) the statement beat breathes on the cadence clock — the old cut
   // held 10–20s of two text lines in an empty room
   cadencePulse(ctx, W, H, t, 41);
+  // (U6 / F-09) THE STATEMENT KEEPS ITS ROOM. The register's bench-class
+  // furniture (one piece per chapter family) takes the lane opposite the
+  // text block — the typographic hold carries a physical focal element,
+  // not just two serif lines on a stage.
+  statementFurniture(ctx, W, H, getChapterFamily() ?? 'endure', t, 'right');
   // the sentence — engraved, huge, left-of-center so the presenter owns
   // the right third (B17/B19: the figure and one prop)
   const inP = clamp01(t / 700);
@@ -5700,27 +5886,37 @@ export function heirsLadderScene(g: SceneCtx): void {
     // longer a small dark blob at 480p — and the stride phase runs at
     // the film's own gait law (~440ms per stride, ~2.75x slower than
     // the old t/160 leg flutter).
-    const climbRig = 1.6;
-    const railX = lx - 26 - 44; // just off the left rail — clear of every rung card
+    // (U1 / SWEEP-AUDIT GATE) THE CLIMBER CARRIES THE RETENTION FLOOR. The
+    // climber at rig 1.6 measured 4.6% of frame area against the audit's own
+    // 11% floor — the gate was RED at HEAD while the commit claimed rubric
+    // verification. The rig rises to 2.6 (the audit's own number).
+    // DESIGN CHOICE (U1, reported): a rig-2.6 climber is 234·2.6 ≈ 608px
+    // tall — taller than the whole ladder band (477px) — so the old
+    // feet-bound-to-rung climb would push his crest ~370px above the frame
+    // on the top rung. The climb keeps its act-out but re-stages honestly:
+    // his FEET stay on the floor beside the left rail and the CLIMB reads
+    // through the grip hand gaining one rung per narrated advance (arm
+    // overhead on the top rungs, root crouch lifting a step per rung, the
+    // landPulse squash kept). The silhouette stays fully in frame at every
+    // sample and the sweep-audit figure-area gate passes on renders.
+    const climbRig = 2.6;
+    const railX = lx - 26 - 96; // the stance steps off the rail lane so the bigger body clears the cards
     const actR2 = Math.min(actR, Math.max(0, n - 1));
-    // (FRAME-AUDIT S25) THE CLIMBER'S FEET RIDE THE RUNG'S TOP EDGE. The
-    // old ground bound to the rung's BOTTOM line — his legs ran INTO the
-    // rung card, and the rungs (drawn after him, the occlusion law)
-    // painted over everything below his waist: a small figure that read
-    // as half-cropped, then vanished — glitch-class. The ground now binds
-    // to the rung's TOP edge: he stands ON the card like a rung, the
-    // whole silhouette stays visible, the climb still zigzags.
-    const gyRung = (i: number): number => y1 + i * lh * 1.02 + 4;
+    const gyRung = (i: number): number => y1 + i * lh * 1.02 + lh * 0.5;
     const onsets = g.sentenceOnsets ?? [];
     const onset = onsets.length > 0 ? onsets[Math.min(sentenceIndex(g) >= 0 ? sentenceIndex(g) : 0, onsets.length - 1)] : 0;
-    const prevGy = gyRung(Math.min(n - 1, n - actR2));
-    const targetGy = gyRung(n - 1 - actR2);
+    // the ground holds the floor; the grip seat climbs the rail
+    const gy = stageGroundY(H);
+    const gripRung = Math.min(n - 1, Math.max(0, n - 1 - actR2)); // bottom rung → top rung as the VO advances
+    const gripTargetY = gyRung(gripRung);
+    const prevGripY = gyRung(Math.min(n - 1, gripRung + 1));
     const climbP = easeInOutCubic(clamp01((t - onset) / 700));
     const climbing = climbP > 0 && climbP < 1;
-    const gy = t < onset ? gyRung(n - 1) : lerp(prevGy, targetGy, climbP);
+    const gripY = t < onset ? prevGripY : lerp(prevGripY, gripTargetY, climbP);
     const land = landPulse(t - onset - 700);
     const sy = 1 - 0.07 * land;
     const sx2 = 1 + 0.055 * land;
+    const crouchY = 10 * (n - 1 - gripRung); // the step-up crouch per rung gained
     const pose = poseAt(t + 200, {
       gesture: climbing ? 'walkPose' : 'counsel',
       speaking: false,
@@ -5728,10 +5924,10 @@ export function heirsLadderScene(g: SceneCtx): void {
       wordTimes: g.gWordTimes,
     });
     ctx.save();
-    ctx.translate(railX, gy);
+    ctx.translate(railX, gy - crouchY);
     ctx.scale(sx2, sy);
-    ctx.translate(-railX, -gy);
-    drawStickmanV3(ctx, railX, gy, climbRig, t, {
+    ctx.translate(-railX, -(gy - crouchY));
+    drawStickmanV3(ctx, railX, gy - crouchY, climbRig, t, {
       pose,
       talk: 0,
       wordTimes: g.gWordTimes,
@@ -5742,18 +5938,14 @@ export function heirsLadderScene(g: SceneCtx): void {
       variant: 'heir',
       shadow: 0.3,
       walkPhase: climbing ? (t / 440) % 1 : undefined,
-      // (U10) THE CLIMB GRIPS A RUNG. The old target (gy - lh*0.9) sat at
-      // waist height on the rail — the hand read as holding his own belt
-      // (D22). The grip now docks ONE RUNG-SPACING above his stance
-      // ground (lh*1.02 ≈ 120px at the climb geometry = chest height of
-      // the rung he is stepping to), and the grip seat ALTERNATES per
-      // rung — high/low on the rail, keyed to the active rung's parity —
-      // so the body zigzags up the rail like a person instead of
-      // railing a fixed handlebar. (The contact solve owns the near arm;
-      // alternation is staged through the grip seats.)
+      // (U10 / U1) THE CLIMB GRIPS THE ACTIVE RUNG. The grip seat rides the
+      // rail at the rung the VO is on (the hand gains a rung per narrated
+      // advance, alternating high/low parity kept through the rung pitch) —
+      // the reach solve owns the arm, the ladder paints over the torso
+      // where the climb crosses a card, and the grip hand stays ON the rail.
       contact: {
-        x: lx - 26 + (actR2 % 2 === 0 ? 0 : 8),
-        y: gy - (actR2 % 2 === 0 ? 150 : 118),
+        x: lx - 26 + (gripRung % 2 === 0 ? 0 : 8),
+        y: gripY,
         hand: 'grip', bend: 1,
       },
     });

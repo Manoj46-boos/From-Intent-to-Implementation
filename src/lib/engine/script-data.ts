@@ -76,10 +76,25 @@ export const SCRIPT: ChapterSpec[] = [
       // beat 0's pause trims to 120ms so the contract line arrives a
       // step earlier.
       {
-        vo: 'Ninety-six years earlier, the Commodore had died leaving roughly one hundred million dollars \u2014 the largest private fortune in America. No crash did this. No revolution. No single catastrophic trade. What did it was four generations of excellent lawyers, mediocre decisions, and conversations that never happened.',
+        // (U5 / F-06) THE HOOK'S FIRST HARD CUT LANDS ~9s. The old cold open
+        // held one 21s dim-wall shot before the beat boundary — the report's
+        // retention pass: "first hard cut by ~9s; retire the ghost-portrait
+        // wall as the opening state". Beat 0a carries ONLY the fortune line
+        // (the $100M payload lands inside its own shot), and beat 0b — a
+        // separate sceneKey, so computeGroups cannot merge them — cuts HARD
+        // to the cause line at the sentence boundary. Both beats keep the
+        // dim phase (the fortune card + the demoted salon), so the cut is a
+        // camera re-stage, not a register change.
+        vo: 'Ninety-six years earlier, the Commodore had died leaving roughly one hundred million dollars \u2014 the largest private fortune in America.',
         pauseAfter: 120,
         voStyle: 'reveal',
         scene: P('portraitWall', 'c0-reunion', { phase: 'dim', seed: 2 }),
+      },
+      {
+        vo: 'No crash did this. No revolution. No single catastrophic trade. What did it was four generations of excellent lawyers, mediocre decisions, and conversations that never happened.',
+        pauseAfter: 120,
+        voStyle: 'reveal',
+        scene: P('portraitWall', 'c0-cause', { phase: 'dim', seed: 5 }),
       },
       {
         vo: 'In 1973, one hundred and twenty descendants of Cornelius Vanderbilt gathered at Vanderbilt University for a family reunion. The family\u2019s own historian recorded what came next: among all one hundred and twenty of them, there was not a single millionaire.',

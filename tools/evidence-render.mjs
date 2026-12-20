@@ -70,7 +70,7 @@ const tl = buildTimeline(manifest, 30, which);
 const OPTS = {
   captions: 'karaoke',
   channelName: 'The Estate Ledger',
-  nextVideoTitle: 'The Trust Nobody Audits · Episode 6',
+  nextVideoTitle: 'The Trust Nobody Audits',
   watermark: true,
   progressBar: true,
 };

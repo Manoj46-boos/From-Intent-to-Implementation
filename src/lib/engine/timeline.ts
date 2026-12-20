@@ -68,7 +68,13 @@ const BEAT_LEAD_IN = 80;
 // (676.3-678.1s strip) — dead air in the film's most predictable drop zone.
 // 2400 → 1800ms: the wipe lands in 700ms, the incoming chapter's plate
 // ghost rides the card's last 600ms (director.ts), ~1.1s of legible title.
-const CHAPTER_CARD_DUR = 1800; // was 2400
+// (U16 / F-48) THE CARD LANDS AT ≤1.2s. The report's editor pass:
+// "premium cuts land chapter cards in ≤1.2s or over the outgoing scene's
+// motion — 14.4s of transition across the film". The card drops to
+// 1150ms: the wipe keeps its 700ms landing and the title reads for
+// ~450ms over the incoming room's drift — eight turns give back ~5.2s
+// of near-static runtime.
+const CHAPTER_CARD_DUR = 1150; // was 2400, then 1800
 // (U6 / AN-2) THE END SCREEN TRIMS TO 12s. 14s of frozen layout padded the
 // runtime and flattened the retention graph's last minute; 12s keeps the
 // session-banking hold inside the premium band without the dead tail.

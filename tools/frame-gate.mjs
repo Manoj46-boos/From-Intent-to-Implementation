@@ -90,7 +90,7 @@ FIRST_UPLOAD_CUT.forEach((chapter, ci) => chapter.beats.forEach((beat, bi) => {
   });
 }));
 const tl2 = buildTimeline(m2, 30, FIRST_UPLOAD_CUT);
-const OPTS2 = { captions: 'karaoke', channelName: 'The Estate Ledger', nextVideoTitle: 'The Trust Nobody Audits · Episode 6', watermark: true, progressBar: true };
+const OPTS2 = { captions: 'karaoke', channelName: 'The Estate Ledger', nextVideoTitle: 'The Trust Nobody Audits', watermark: true, progressBar: true };
 const STATEMENT_TYPES = ['bigText', 'quoteCard', 'stampCard', 'purposeSentence'];
 let chromeFails = 0;
 for (const b of tl2.beats) {

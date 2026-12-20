@@ -9,6 +9,7 @@
 
 import { hash01, clamp01 } from './easing';
 import { PALETTE, rgba } from './theme';
+import { camState } from './effects';
 
 export const PARTICLE_CAP = 140;
 
@@ -138,11 +139,19 @@ export function drawParticles(
     const elapsed = t / 1000;
     const y = ((p.y + p.vy * elapsed) % (H + 120)) - 60;
     const yy = y < -60 ? y + H + 120 : y;
-    const x = p.x + p.vx * Math.sin(elapsed * 0.5 + i * 1.7);
+    // (U12 / F-39) THE MOTES LIVE IN THE ROOM. The dust ignored the
+    // camera — same size and alpha at every push, a screen-space sticker
+    // layer. Each mote now carries a DEPTH seed: the camera's push scales
+    // near motes up and fades far motes, and the whole layer drifts
+    // against the pan — air with parallax, not a decal.
+    const depth = 0.35 + hash01(p.seed * 9.7) * 0.95;          // 0.35 far → 1.3 near
+    const push = Math.max(0.2, camState.scale);
+    const depthK = Math.pow(push, (depth - 0.8) * 1.6);        // near > 1, far < 1
+    const x = p.x + p.vx * Math.sin(elapsed * 0.5 + i * 1.7) - camState.dx * (depth - 0.8) * 0.55;
     const tw = 0.55 + 0.45 * Math.sin(elapsed * (0.6 + p.seed * 0.01 % 1) + i * 2.3);
-    ctx.fillStyle = rgba(p.hue, Math.min(0.5, p.a * alphaK) * mix * (0.65 + 0.35 * tw));
+    ctx.fillStyle = rgba(p.hue, Math.min(0.5, p.a * alphaK) * mix * (0.65 + 0.35 * tw) * clamp01(0.4 + depthK * 0.6));
     ctx.beginPath();
-    ctx.arc(x, yy, p.r * sizeK, 0, Math.PI * 2);
+    ctx.arc(x, yy, Math.max(0.4, p.r * sizeK * depthK), 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();

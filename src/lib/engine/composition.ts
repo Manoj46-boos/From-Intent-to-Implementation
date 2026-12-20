@@ -76,10 +76,23 @@ export interface FrameContext {
   sceneType: string;
   family: FrameFamily;
   t: number;
+  // (CO-1 round 2) THE PROMISE WINDOW RIDES THE FILM CLOCK. The director
+  // resolves the promise card's visibility window (the caption line
+  // covering PROMISE_ANCHOR_MS) ONCE per frame and publishes it here; the
+  // card drawer and the scene-side staging (the promise-doc lane, the
+  // intent pad, the work zone, the presenter's pointAt) both read THE
+  // SAME window. The old beat-local onset resolution decoupled the moment
+  // the anchor moved (24000 → 14200): in the gather beat the beat start
+  // outran the anchor, the local window resolved null and the staging
+  // orphaned (the presenter's clamped palm inked the $100M meter's pad at
+  // 21.3-21.8s). One resolver, two readers — no per-beat clock can split
+  // them again. Film ms; null = no anchor line (no card, no staging).
+  promiseWin?: { s: number; e: number } | null;
 }
 
 let FRAME_CTX: FrameContext = {
   W: 1920, H: 1080, sceneKey: '?', sceneType: '?', family: 'data', t: 0,
+  promiseWin: null,
 };
 
 export function setFrameContext(ctx: FrameContext): void {
@@ -292,8 +305,13 @@ export interface ValueSample {
  */
 const VALUE_BANDS: Record<FrameFamily, { dark: [number, number]; bright: [number] }> = {
   host: { dark: [46, 92], bright: [0.35] },
-  data: { dark: [40, 94], bright: [0.22] },
-  statement: { dark: [50, 96], bright: [0.2] },
+  // (U13 / F-41) THE CASE FRAMES KEEP THEIR LIGHT. The data band's 94%
+  // dark ceiling let case-chapter frames crush to near-black with a
+  // floating ivory head at 480p (the report's lighting pass). The
+  // ceiling lifts one value step to 91% — the crush floor the report's
+  // own frames sat against — and the statement band follows to 93%.
+  data: { dark: [40, 91], bright: [0.22] },
+  statement: { dark: [50, 93], bright: [0.2] },
 };
 
 export function valueMassViolations(sample: ValueSample, family: FrameFamily): string[] {

@@ -89,7 +89,17 @@ function estWords(text) {
 // the production manifest judges the production cut. Without the flag the
 // estimator still runs (offline QA stays self-contained).
 let manifest = { lines: {} };
-const manifestPath = arg('manifest');
+// (U7 / F-54 / F-56) THE QA HARNESS PAIRS TO THE SHIPPED CLOCK BY
+// DEFAULT. The production render writes .estate-manifest.json (the
+// measured Edge-TTS word clock) next to the film; when that file exists
+// the probe renders on IT unless --manifest names another — the evidence
+// chain and the upload share one clock, no ±5% estimator drift. Without
+// the file the estimator still runs (offline QA stays self-contained).
+let manifestPath = arg('manifest');
+if (!manifestPath && fs.existsSync(path.join(REPO, '.estate-manifest.json'))) {
+  manifestPath = path.join(REPO, '.estate-manifest.json');
+  console.log('(frame-dump) measured manifest default: .estate-manifest.json');
+}
 if (manifestPath) {
   const measured = JSON.parse(fs.readFileSync(path.resolve(manifestPath), 'utf8'));
   manifest = measured?.lines ? measured : { lines: measured };

@@ -562,7 +562,8 @@ export function hostScene(g: SceneCtx): void {
   // (UX-6b) the pre-seated kicker chip — readable from frame 0
   ctx.save();
   ctx.globalAlpha = Math.max(inP, clamp01(t / 220));
-  chip(ctx, tx, H * 0.148, kicker, { tone: 'gold', size: 28 });
+  // (U1 / F-03) the kicker chip is chrome, not payload — brass hardware
+  chip(ctx, tx, H * 0.148, kicker, { tone: 'brass', size: 28 });
   ctx.restore();
   ctx.save();
   ctx.globalAlpha = inP;
@@ -713,7 +714,13 @@ export function duoCounselScene(g: SceneCtx): void {
     if (speakerIsSecond(g, mode)) {
       poseB = poseAt(t + 1000, { gesture: duoCycle[siD % duoCycle.length], speaking: talking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
     } else {
-      poseB = mode === 'speed' ? POSES.weigh : POSES.shrug;
+      // (U6 / F-05) THE LISTENER DISAGREES. The film's conflict beats read
+      // as "one man mirrored" when the second figure stood neutral while
+      // the host spoke. The listener now stages the disagreement: the
+      // Skeptic plants (weight down, shoulders squared — the stubborn
+      // stance) on the speed beat, leans back (the recoil) otherwise. The
+      // two silhouettes now argue without a word of new rig code.
+      poseB = mode === 'speed' ? POSES.plant : POSES.leanBack;
     }
   } else if (mode === 'leave') {
     // (UX-22 / F25 THE EXIT LANDS THE POINT, v2 — panel round 3) the
@@ -1577,72 +1584,17 @@ export function commentPromptScene(g: SceneCtx): void {
       : undefined,
   });
 
-  // (E3) the speech tail from the plate to the Counselor — drawn AFTER
-  // the figure so its anchor reads the TRUE drawn head (audit B15): the
-  // chevron seats just off the cheek, never above the hair crest.
-  // (FRAME-AUDIT FLAW-09) THE ANCHOR IS DAMPED. The tail read the head's
-  // LIVE registry every frame — the head's word-strike bob and breathing
-  // sway shook the arc's seat through the whole hold. The anchor passes
-  // through a per-tag low-pass (≈180ms time constant): word-strike spikes
-  // (100–200ms) flatten out, the slow sway keeps its read, the signature
-  // arc stops jittering.
-  {
-    const tailP = easeOutCubic(clamp01((t - 420) / 480));
-    const tailHead = figureHeadRegistry.get('host');
-    // (FRAME-AUDIT FLAW-09) THE ANCHOR IS DAMPED — and (BUG-01) the damped
-    // state is SCENE-LOCAL: the tag carries the beat's scene key, so a new
-    // comment beat initializes from THIS frame's head instead of chasing
-    // the previous scene's anchor across the cut.
-    const tailAnchor = dampHeadAnchor(`${String(g.beat.scene.sceneKey ?? 'comment')}:comment-host`, tailHead);
-    // (UPG-F29) THE CORD STOPS AT THE SHOULDER, NOT THE CHEEK: the old
-    // anchor sat beside the face with a chevron aimed at it — a stray
-    // wire to first-time viewers. The cord now lands at the shoulder
-    // line (head anchor + 2.35r) and ends in a small gold dot, reading
-    // as a tether between the debate plate and its presenter.
-    const tx2 = tailAnchor ? tailAnchor.x - tailAnchor.r * 0.62 : figX - 74;
-    const ty2 = tailAnchor ? tailAnchor.y + tailAnchor.r * 2.35 : ground - 234 * rig * 0.795;
-    ctx.save();
-    ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.9 * inP);
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    const x0 = px + pw;
-    const y0 = py + ph * 0.30;
-    const x1 = lerp(x0 + 30, tx2, tailP);
-    const y1 = lerp(y0 + 40, ty2, tailP);
-    // (FRAME-AUDIT S31) THE POINTER IS A SPEECH TAIL, NOT A WIRE. The bare
-    // 2.6px curve from the plate to the shoulder read as a stray wire. A
-    // tapered gold wedge fills under the curve — a real speech tail that
-    // grows out of the plate and lands on the speaker, with the stroke
-    // reading as its edge.
-    // (VFX-REVIEW FIX-L / F-22) THE TAIL IS A TAPERED TAIL, NOT A LASER.
-    // On the production cut the 2.6px curve + its 0.40-alpha under-fill
-    // measured ~5px of visible ink on the navy wall — the rendered read
-    // at 750.1s is exactly the report's "thin laser line": a pointer-ray
-    // with two node dots aimed at the speaker. The wedge now carries the
-    // film's own gold at a readable alpha with a wider base and a
-    // heavier edge stroke, and the node dots shrink one step: the
-    // connection reads as a tapered speech tail growing out of the
-    // plate, not a ray.
-    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.72 * inP);
-    ctx.beginPath();
-    ctx.moveTo(x0, y0 - 16);
-    ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 60, x1, y1);
-    ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 44, x0, y0 + 16);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 60, x1, y1);
-    ctx.stroke();
-    ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.95 * inP);
-    ctx.beginPath();
-    ctx.arc(x1, y1, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x0, y0, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
+  // (E3) the speech tail from the plate to the Counselor — RETIRED (U3 /
+  // F-07 / F-31). The report's finding on the film's second-to-last
+  // scene: "raised-arm beat draws multiple gold bands across the torso —
+  // motion-design noise on the closing conversion beat". The band WAS
+  // this tail: a 0.72-alpha tapered wedge sweeping from the plate edge
+  // across the chest to the shoulder. The connection it carried already
+  // exists in-world — the Counselor's hand GRIPS the plate's right edge
+  // (the contact solve seats it there) — so the tail was ink over ink.
+  // The plate and the figure connect through the touch; nothing crosses
+  // the torso. (The damped-anchor machinery stays available for the
+  // end-screen cord.)
   goldMotes(ctx, W, H, t, 0.6);
 }
 
@@ -1747,7 +1699,17 @@ export function endScreenScene(g: SceneCtx): void {
   ctx.globalAlpha = inP;
   const cy = H * 0.40;
   const halfCx = W * 0.715; // (U-P7) the conversion furniture centers on the RIGHT half
-  drawSeal(ctx, halfCx, cy - H * 0.185, H * 0.105, 1);
+  // (U16 / F-49) THE LAST FRAME BREATHES. The report's editor pass: the
+  // 12s static hold made "the last frame people see the flattest". The
+  // seal slowly rotates (one full turn across the hold) and carries a
+  // breathing glow pool — the session-banking hold keeps its length and
+  // gains gentle life, no dead frame.
+  ctx.save();
+  ctx.translate(halfCx, cy - H * 0.185);
+  ctx.rotate((t % 12000) / 12000 * Math.PI * 2);
+  drawSeal(ctx, 0, 0, H * 0.105, 1);
+  ctx.restore();
+  glowPool(ctx, halfCx, cy - H * 0.185, H * 0.16 * (1 + 0.05 * Math.sin(t / 2400)), PALETTE.key, 0.10);
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
   ctx.fillStyle = rgba(PALETTE.gold, 0.95);
   ctx.textBaseline = 'middle';

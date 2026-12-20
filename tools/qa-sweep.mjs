@@ -349,6 +349,7 @@ const lines = [
   ...frozen.slice(0, 20).map((f) => `  ${(f.from / 1000).toFixed(1)}s → ${(f.to / 1000).toFixed(1)}s`),
   '',
   `PACE AUDIT (U10): shots ${pace.count}, median ${(pace.medianMs / 1000).toFixed(1)}s (contract ≤ 12s: ${paceOk ? 'PASS' : 'FAIL'}), p90 ${(pace.p90Ms / 1000).toFixed(1)}s, max ${(pace.maxMs / 1000).toFixed(1)}s`,
+  `  statement tail (U16/F-50): max ${(pace.statementMaxMs / 1000).toFixed(1)}s against the 6.5s re-cut cap ${(pace.statementMaxMs > 0 && pace.statementMaxMs <= 6600) ? 'PASS' : 'CHECK'}`,
 ];
 if (RUN_GUARD) {
   lines.push('', `OCCLUSION GUARD (U1): ${guardHits.length} frames with violations`,

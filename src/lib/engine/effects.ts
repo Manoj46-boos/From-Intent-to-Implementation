@@ -11,6 +11,7 @@
 
 import { clamp, clamp01, easeOutCubic, easeInOutCubic, easeOutExpo, hash01, lerp, drift, cadenceAct, cadencePhase } from './easing';
 import { PALETTE, rgba, glowPool, setFont, FONT_UI } from './theme';
+import { revealFocusAt } from './narration';
 
 // ── Camera state (the director writes it; the depth-shift readers use it) ───
 export const camState = { dx: 0, dy: 0, scale: 1 };
@@ -44,19 +45,36 @@ export function cadencePulse(
   // lives 1.4s — felt at 200ms sampling, still light, never an overlay.
   const pulseAge = phase * 3600;
   if (pulseAge > 1400) return;
+  // (U6 / F-33) THE PULSE ANCHORS ON THE PAYLOAD. The bloom/sweep seats
+  // were hash draws — atmosphere firing in empty corners while the
+  // scene's payload sat elsewhere. The engine's reveal-focus registry
+  // (what the camera already commits to) now owns the seat: a fresh
+  // focus (set within the last 4s by the scene's own reveals) pulls the
+  // bloom/sweep onto the payload; the hash seat survives only as the
+  // stale fallback. Atmosphere re-anchors attention instead of spending
+  // the budget on air.
+  const rf = revealFocusAt((typeof frameContextFilmT === 'function' ? frameContextFilmT() : -1e9));
+  const fresh = rf.age >= 0 && rf.age < 4000;
   const kind = act % 2;
   if (kind === 0) {
     // the lamp bloom — a warm pool that swells behind the desk
-    const ax = W * (0.22 + hash01(seed * 13.7 + act) * 0.56);
-    const ay = H * (0.36 + hash01(seed * 7.1 + act * 3.3) * 0.22);
+    const ax = fresh ? rf.x : W * (0.22 + hash01(seed * 13.7 + act) * 0.56);
+    const ay = fresh ? rf.y : H * (0.36 + hash01(seed * 7.1 + act * 3.3) * 0.22);
     lampBloom(ctx, ax, ay, W * 0.24, pulseAge, 1.7);
   } else {
     // the light sweep — the signature blade crossing the mid band
-    const sy = H * (0.24 + hash01(seed * 5.3 + act) * 0.30);
+    const sy = fresh ? clamp(rf.y, H * 0.14, H * 0.72) : H * (0.24 + hash01(seed * 5.3 + act) * 0.30);
     // (L5) felt at the threshold of attention — now actually felt
     lightSweep(ctx, 0, sy, W, H * 0.22, pulseAge, 0.55);
   }
 }
+
+// (U6 / F-33) the film-time probe the focus registry keys to — the
+// director sets a module-level frame clock each frame (cheap, no new
+// ctx plumbing through every call site).
+let _filmT = -1e9;
+export function setFilmClock(t: number): void { _filmT = t; }
+function frameContextFilmT(): number { return _filmT; }
 
 /**
  * (U19) cadenceWeightShift — the 1.5% figure weight shift on the SAME
@@ -169,13 +187,21 @@ export function drawGrain(
   alpha = 0.5,
   t = 0
 ): void {
+  // (U7 / F-23) THE GRAIN PAYS LESS BITRATE. The report's render pass:
+  // animated 144px grain tiles at 0.42 alpha cost YouTube's 1080p
+  // transcode exactly where thin gold strokes live, and the walls
+  // crawled. The default alpha drops to 0.30 (the look keeps its tooth;
+  // the crawl loses a third of its energy) and the tile ANIMATION slows
+  // 4x — the tile still breathes (never a frozen pass) but updates
+  // ~6 times a second instead of 24, so consecutive frames share grain
+  // pattern and the encoder spends its budget on the content.
   const tile = buildGrainTile();
   if (!tile) return;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.globalCompositeOperation = 'overlay';
-  const jx = -Math.floor((t / 1000 * 24) % GRAIN_T);
-  const jy = -Math.floor((t / 1000 * 18) % GRAIN_T);
+  const jx = -Math.floor((t / 4000 * 24) % GRAIN_T);
+  const jy = -Math.floor((t / 4000 * 18) % GRAIN_T);
   const pat = ctx.createPattern(tile as unknown as CanvasImageSource, 'repeat');
   if (pat) {
     ctx.translate(jx, jy);
@@ -331,6 +357,19 @@ export function subjectHalo(
   // #FFEFC9 at 0.18 over r*0.5 read as a blob on every host/statement
   // frame. 0.10 over r*0.42 keeps the stage light, kills the egg.
   glowPool(ctx, cx, cy - r * 0.34, r * 0.42, '#FFEFC9', 0.10 * strength);
+  // (U13 / F-42) THE KEY MODELS THE FIGURE. The report's lighting pass:
+  // "a real key would model the figure's near edge; the pool only
+  // brightens the wall, so the figure stays pasted on". A soft warm
+  // crescent now seats OFF the figure's key-side shoulder line (the
+  // declared upper-left key → the figure's LEFT edge): the near edge of
+  // the silhouette catches the same lamp the wall answers — subject and
+  // light share one story. Drawn behind the caller's figure (this call
+  // precedes the body), so the crescent reads as rim light on the coat.
+  {
+    const edgeX = cx - r * 0.52;
+    const edgeY = cy - r * 0.18;
+    glowPool(ctx, edgeX, edgeY, r * 0.30, '#FFE9B8', 0.16 * strength);
+  }
 }
 
 // ── The estate seal ring ────────────────────────────────────────────────────

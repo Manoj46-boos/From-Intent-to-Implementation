@@ -21,7 +21,8 @@
     "voice:ab": "node tools/voice-ab-prep.mjs",
     "audit:frame": "node tools/frame-gate.mjs",
     "audit:freeze": "node tools/leave-freeze-test.mjs",
-    "audit:cut": "node tools/kaggle-render.mjs --cut first --probe"
+    "audit:cut": "node tools/kaggle-render.mjs --cut first --probe",
+    "render:3d": "python3 tools/estate_3d_upgrade.py --out frames3d --res 854x480 --samples 32 --seconds 6"
   },
   "dependencies": {
     "@andresaya/edge-tts": "^1.9.1",

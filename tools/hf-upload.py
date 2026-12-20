@@ -9,7 +9,7 @@ never lands in shell history or logs.
 Usage:
   HF_TOKEN=hf_xxx python3 tools/hf-upload.py film.mp4 \
       --repo Manoj46-boos/estate-ledger-renders \
-      --path-in-repo episode-5/film.mp4
+      --path-in-repo film.mp4
 """
 import argparse
 import os

@@ -442,13 +442,55 @@ export function cornerTicks(
   h: number,
   len = 22,
   alpha = 0.75,
-  color = PALETTE.gold
+  color = PALETTE.gold,
+  /** (U6 / F-10) THE ACT-INDEXED ORNAMENT SET. The report: identical
+   *  chips/ticks/corners on every plate read as a template by minute 26 —
+   *  premium explainer plates vary the ornament BY ACT. style 0 keeps the
+   *  classic bracket (the default every existing caller keeps); 1 draws
+   *  double-rule ledger corners; 2 draws dot-and-dash museum corners. */
+  style = 0
 ): void {
   ctx.save();
   ctx.strokeStyle = rgba(color, alpha);
+  ctx.fillStyle = rgba(color, alpha);
   ctx.lineWidth = 2.5;
   ctx.lineCap = 'round';
   const t = len;
+  const corners: [number, number, number, number][] = [
+    // [corner x, corner y, inward dx, inward dy]
+    [x, y, 1, 1],
+    [x + w, y, -1, 1],
+    [x + w, y + h, -1, -1],
+    [x, y + h, 1, -1],
+  ];
+  if (style === 1) {
+    // the ledger double rule: two parallel strokes of different length
+    for (const [cx2, cy2, dx2, dy2] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx2, cy2 + dy2 * t); ctx.lineTo(cx2, cy2); ctx.lineTo(cx2 + dx2 * t, cy2);
+      ctx.stroke();
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(cx2, cy2 + dy2 * t * 1.55); ctx.lineTo(cx2, cy2 + dy2 * t * 0.5); ctx.lineTo(cx2 + dx2 * t * 0.5, cy2);
+      ctx.stroke();
+      ctx.lineWidth = 2.5;
+    }
+    ctx.restore();
+    return;
+  }
+  if (style === 2) {
+    // the museum dot-and-dash: a short dash + a dot seat
+    for (const [cx2, cy2, dx2, dy2] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx2 + dx2 * t * 0.35, cy2 + dy2 * t * 0.35); ctx.lineTo(cx2 + dx2 * t, cy2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx2, cy2, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
   // TL
   ctx.beginPath();
   ctx.moveTo(x, y + t); ctx.lineTo(x, y); ctx.lineTo(x + t, y);
@@ -551,7 +593,7 @@ export function chip(
   y: number,
   text: string,
   opts: {
-    tone?: 'gold' | 'ivory' | 'endure' | 'fail' | 'steel';
+    tone?: 'gold' | 'brass' | 'ivory' | 'endure' | 'fail' | 'steel';
     size?: number;
     solid?: boolean;
     /** B14: solid gold fill + navy ink text — for chips on ivory documents */
@@ -563,7 +605,11 @@ export function chip(
   } = {}
 ): number {
   const { tone = 'gold', size = 30, solid = false, inkText = false, allowSmall = false, align = 'left', alpha = 1 } = opts;
+  // (U1 / F-03) THE BRASS REGISTER — chip hardware that is not the frame's
+  // payload (kicker chips, term tags) steps down to goldDeep so the
+  // payoff's goldDisplay stays the only bright accent in its frame.
   const family = tone === 'gold' ? PALETTE.gold
+    : tone === 'brass' ? PALETTE.goldDeep
     : tone === 'endure' ? PALETTE.endure
     : tone === 'fail' ? PALETTE.fail
     : tone === 'steel' ? PALETTE.steel
@@ -1241,9 +1287,16 @@ export function drawChapterRoom(
   ctx.closePath();
   ctx.fill();
   // the lamp sheen — two warm pools across the grain, breathing with t
+  // (U15 cal / QC-2) THE SHEEN KEEPS THE GOLD BUDGET. The desk plane at
+  // deep camera pushes measured 25% of frame over the warm-gold
+  // threshold — the sheen pools pushed the walnut's top band past r>150
+  // across a third of the frame. The pools drop two steps (0.20/0.13 →
+  // 0.14/0.09): the lamp story stays, the desk reads as WOOD under
+  // light instead of a second gold mass, and every desk frame gains
+  // margin under the one-bright-mass law.
   const sheenT = 0.5 + 0.5 * Math.sin(t / 9000);
-  glowPool(ctx, W * 0.26, deskTop + (deskFoot - deskTop) * 0.38, W * 0.26, PALETTE.key, 0.20 + 0.06 * sheenT);
-  glowPool(ctx, W * 0.72, deskTop + (deskFoot - deskTop) * 0.52, W * 0.19, PALETTE.key, 0.13 + 0.04 * (1 - sheenT));
+  glowPool(ctx, W * 0.26, deskTop + (deskFoot - deskTop) * 0.38, W * 0.26, PALETTE.key, 0.14 + 0.045 * sheenT);
+  glowPool(ctx, W * 0.72, deskTop + (deskFoot - deskTop) * 0.52, W * 0.19, PALETTE.key, 0.09 + 0.03 * (1 - sheenT));
   // the contact shadow band — where objects and hands meet the surface
   const cs = ctx.createLinearGradient(0, deskTop, 0, deskTop + 34);
   cs.addColorStop(0, rgba('#05030A', 0.34));

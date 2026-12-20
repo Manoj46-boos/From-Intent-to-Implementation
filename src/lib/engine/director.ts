@@ -20,13 +20,24 @@ import {
 } from './effects';
 import { drawParticles, emitterKindFor } from './particles';
 import { beatAt, chapterAt, type Timeline, type TimelineBeat, interruptTimes } from './timeline';
-import { setFrameContext, familyOf, resetOccupancy } from './composition';
+import { setFrameContext, frameContext, familyOf, resetOccupancy } from './composition';
 import { collisionGuard, resetGuard, collectViolations, setGuardCaptions, setCameraMatrix } from './collision';
 import { figureHeadRegistry } from './stickman-v3';
 import { drawCaptions, drawChapterCard, drawProgressBar, drawChapterLabel } from './textfx';
 import { SceneCtx, PROMISE_DOC, PROMISE_ANCHOR_MS } from './scene-context';
 import { setRevealFocus, revealFocusAt } from './narration';
+import { setFilmClock } from './effects';
 import { SCENE_TABLE } from './scene-registry';
+
+// (CO-1 round 2) THE PROMISE CARD'S FILM-CLOCK EXIT. The document holds
+// until 34s, then leaves with one 600ms ease (gone by 34.6s) that clears
+// the frame well before the host thesis plate's cut (~35-40s on the
+// compressed hook). Shared by the card block and the one window resolver
+// (promiseFilmWindow) so both readers exit together — the card can never
+// draw while the staging is dead, and the staging never outlives the
+// card's own ink.
+const PROMISE_FADE_START_MS = 34000;
+const PROMISE_HOLD_END_MS = 34600;
 
 export interface RenderOptions {
   captions?: 'karaoke' | 'plain' | 'off';
@@ -125,9 +136,21 @@ function computeGroups(tl: Timeline): Group[] {
   // hold — so even a one-layout statement recomposes at least twice a
   // minute. The cap changes the GROUP clock only; durations, captions
   // and narration are untouched.
-  const STATEMENT_MAX = 8200;
+  // (U16 / F-50) THE TAIL RE-CUTS AT 6.5s. The report's editor pass:
+  // "the distribution has a long tail of statement holds near the 8.2s
+  // cap — attention resets are cheapest early in holds; the tail could
+  // re-cut at 6.5s to match the market's 3-6 visible cuts/min". The
+  // statement cap drops to 6.5s: the longest typographic hold in the
+  // film now recomposes inside the market's cut band.
+  const STATEMENT_MAX = 6500;
+  // (U16 / F-50) THE CAP COVERS THE WHOLE STATEMENT FAMILY. auditCard
+  // (the save artifact's 62s hold) is a statement-family scene in the
+  // composition law but was missing here — its holds ran to GROUP_MAX
+  // (12.1s measured, the pace audit's own max). The family list matches
+  // composition.ts, and the pace audit now PRINTS the statement-hold max
+  // so the cap is visible in the render log.
   const isStatementType = (t: string): boolean =>
-    ['bigText', 'quoteCard', 'stampCard', 'purposeSentence'].includes(t);
+    ['bigText', 'quoteCard', 'stampCard', 'purposeSentence', 'auditCard'].includes(t);
   const groups: Group[] = [];
   tl.beats.forEach((b, i) => {
     const key = String(b.beat.scene.sceneKey ?? `${b.chapter}-${b.beatIndex}`);
@@ -230,14 +253,25 @@ function computeGroups(tl: Timeline): Group[] {
 /** (UPGRADE-R6 verification) group-length stats for the pacing audit —
  *  median / p90 / max shot length, the numbers the pacing contract
  *  promises. Pure; used by the offline harness. */
-export function groupLengthStats(tl: Timeline): { count: number; medianMs: number; p90Ms: number; maxMs: number } {
-  const lens = computeGroups(tl).map((g) => g.endMs - g.startMs).sort((a, b) => a - b);
+export function groupLengthStats(tl: Timeline): { count: number; medianMs: number; p90Ms: number; maxMs: number; statementMaxMs: number } {
+  // (U16 / F-50) THE STATEMENT TAIL IS ITS OWN NUMBER. The report's editor
+  // pass asked for the statement tail re-cut at 6.5s — a cap nobody could
+  // SEE in the audit. The stats now carry the statement family's own max
+  // (the same groups the 6.5s cap packs), so the pace audit prints the
+  // cap and its worst offender in one line.
+  const groups = computeGroups(tl);
+  const lens = groups.map((g) => g.endMs - g.startMs).sort((a, b) => a - b);
   const at = (q: number): number => (lens.length ? lens[Math.min(lens.length - 1, Math.floor(q * lens.length))] : 0);
+  const stmtTypes = new Set(['bigText', 'quoteCard', 'stampCard', 'purposeSentence', 'auditCard']);
+  const stmtLens = groups
+    .filter((g) => g.beatIdxs.some((bi) => stmtTypes.has(String(tl.beats[bi]?.beat.scene.type))))
+    .map((g) => g.endMs - g.startMs);
   return {
     count: lens.length,
     medianMs: at(0.5),
     p90Ms: at(0.9),
     maxMs: lens.length ? lens[lens.length - 1] : 0,
+    statementMaxMs: stmtLens.length ? Math.max(...stmtLens) : 0,
   };
 }
 
@@ -429,6 +463,7 @@ export function drawFrame(
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
   const t = clamp01(tMs / Math.max(1, tl.durationMs)) * tl.durationMs;
+  setFilmClock(t); // (U6/F-33) the ambience layer reads the film clock for the reveal-focus age
   ctx.save();
   ctx.clearRect(0, 0, W, H);
   // the base coat — the camera envelope's worst case never exposes an edge
@@ -487,6 +522,14 @@ export function drawFrame(
     W, H, sceneKey, sceneType,
     family: familyOf(sceneType),
     t,
+    // (CO-1 round 2) THE ONE PROMISE-WINDOW RESOLVER RUNS HERE — before
+    // any scene drawer reads it. The card's visibility window (the caption
+    // line covering the promise anchor, hold to PROMISE_HOLD_END_MS) is a
+    // FILM-clock fact: publishing it in the frame context makes the card
+    // drawer and the cold open's staging ride the SAME window (see
+    // scenes-data promiseWinLocal). Resolved per frame off the same
+    // captionLines the card block reads — measured TTS drift included.
+    promiseWin: promiseFilmWindow(tl),
   });
   setWashChapter(chapterIdx);
   setChapterFamily((chapterId && FAM_BY_ID[chapterId]) || chapterFamilyFor(chapterIdx));
@@ -704,23 +747,22 @@ export function drawFrame(
           // the room behind the card — the collage breathes WITHOUT playing
           // a single reveal (the M-4 law holds: the reveals still fire
           // exactly once, at the cut).
+          // (U15 / F-32 / F-45 / F-47) ONE SYSTEM OWNS THE DIM. The report's
+          // compositor pass: "full-strength incoming scene + 0.26 veil +
+          // plate + silk wipe stack" and "the outgoing frame dips to a 32%
+          // veil before the wipe — combined with the incoming veil this is a
+          // double dim at every turn". The veil LAYER is retired: the
+          // incoming preview now draws at alpha 0.68 — exactly the outgoing
+          // pre-dip's settled luminance — so the whole turn rides ONE
+          // continuous dim curve (outgoing exhale → dimmed still → wipe),
+          // no stacking, no muddy window. The plate keeps its focus.
           const pvK = 1 + 0.015 * (1 - Math.pow(1 - wipeP, 3));
+          ctx.globalAlpha = 0.68;
           ctx.translate(960, 540);
           ctx.scale(pvK, pvK);
           ctx.translate(-960, -540);
           nextDrawer(gp);
           ctx.restore();
-          // (AR-1 companion) THE VEIL HOLDS THE "NEVER BLACK" LAW. The 0.45
-          // navy veil over the full-strength preview crushed the card
-          // window to near-black (the 676.3-677.3s evidence); 0.34 keeps
-          // the incoming room readable behind the plate while the plate
-          // itself owns the focus.
-          // (F-35 / CO-2) THE VEIL LIFTS ONE STEP. 0.34 still muddied the
-          // composite (the card window was the film's muddiest frame);
-          // 0.26 keeps the incoming room readable while the plate keeps
-          // its focus — the pre-dip story intact, the murmur gone.
-          ctx.fillStyle = rgba('#0A1424', 0.26); // (UPG-2b/S-03a + AR-1 + F-35) the veil owns the dimming
-          ctx.fillRect(0, 0, 1920, 1080);
           drew = true;
         }
       }
@@ -836,7 +878,7 @@ export function drawFrame(
   // held chromeK 1.0 while carrying the least content (two serif lines
   // plus letterbox) — the most furniture on the emptiest frame. They
   // recede one step (0.72); captions and progress never dim.
-  const chromeK = familyOf(sceneType) === 'data' ? (wideCaption ? 0.20 : 0.34) : familyOf(sceneType) === 'host' ? (wideCaption ? 0.24 : 0.45) : familyOf(sceneType) === 'statement' ? 0.72 : 1;
+  const chromeK = familyOf(sceneType) === 'data' ? (wideCaption ? 0.14 : 0.22) : familyOf(sceneType) === 'host' ? (wideCaption ? 0.16 : 0.30) : familyOf(sceneType) === 'statement' ? 0.72 : 1;
   if (roomFamily && !['endScreen'].includes(sceneType)) {
     drawRoomRail(ctx, 1920, 1080, roomFamily, chromeK); // (U1/S-01)
   }
@@ -847,7 +889,8 @@ export function drawFrame(
   // crushed that side to a near-black slab. The grade steps down one register
   // on the wall beats; every other scene keeps the full grade.
   vignette(ctx, 1920, 1080, sceneType === 'portraitWall' ? 0.35 : 1); // (U1/S-01) design dims — the grade covers the full frame at every canvas size
-  drawGrain(ctx, 1920, 1080, 0.42, t); // (U1/S-01)
+  // (U7/F-23) the grain's alpha drops to 0.30 and its tile clock slows 4x (see effects.drawGrain)
+  drawGrain(ctx, 1920, 1080, 0.30, t); // (U1/S-01)
 
   // (L7/U4-5) THE CINEMA FRAMING IS REAL: statement beats and the two
   // full-frame interrupt beats carry the letterbox the director already
@@ -944,11 +987,19 @@ export function drawFrame(
   // portraitWall BEFORE the figure draws, so the U5 lane law protects it).
   // The cold open's event cadence: $100M lands (~6s) → DILUTED (~11s) →
   // the audit document draws on (~24s) → the host thesis plate (~40s).
-  if (!cardNow && t >= 20000 && t < 45000) {
-    const line = tl.captionLines.find((l) => l.start <= PROMISE_ANCHOR_MS && l.end > PROMISE_ANCHOR_MS)
-      ?? tl.captionLines.find((l) => l.words.some((w) => /reunion/i.test(w.w)) && l.end <= 45000);
-    if (line) {
-      const wStart = line.start + 400;
+  // (U5 / F-06) THE HOOK COMPRESSES. The report: "land $100M by ~5s, the
+  // five-question audit card by ~14s, first hard cut by ~9s" — the
+  // promise window moves 20-45s → 14-39s and the card inks on the 15s
+  // anchor line. The strongest numbers arrive while the first-30s
+  // viewer is still deciding.
+  if (!cardNow && t >= 14000 && t < 39000) {
+    // (CO-1 round 2) THE WINDOW COMES OFF THE FRAME CONTEXT. The resolver
+    // (promiseFilmWindow) ran before the scene drawers; the card and the
+    // staging read the SAME {s,e}. No duplicate caption-line lookup here
+    // any more — one resolver, two readers.
+    const win = frameContext().promiseWin;
+    if (win) {
+      const wStart = win.s;
       // (VFX-REVIEW FIX-S / F-21) THE PROMISE IS A HELD PROP, NOT UI.
       // The card's alpha was keyed to the ANCHOR LINE's own bounds — it
       // popped in with the caption and popped out ~8s later, mid-scene:
@@ -958,8 +1009,11 @@ export function drawFrame(
       // document on the wall — until the window's end, exiting with one
       // 600ms ease that clears the frame before the host thesis plate's
       // cut at 40.26s. The questions' own ink-on clocks are unchanged.
-      const wHoldEnd = 39500;
-      if (t >= wStart && t < 44500) {
+      // (U5) the hold exits with the window: the fade starts at 34s (the
+      // host thesis plate's cut rides at ~35-40s on the compressed hook)
+      // and the card is gone by 34.6s — the SAME end the staging reads.
+      const wHoldEnd = PROMISE_FADE_START_MS;
+      if (t >= wStart && t < PROMISE_HOLD_END_MS) {
       const promiseK = Math.min(clamp01((t - wStart) / 400), clamp01((wHoldEnd - t) / 600));
       const GHOST_QS = [
         'WHO DECIDES?',
@@ -992,7 +1046,10 @@ export function drawFrame(
       ctx.fillText('THE AUDIT', PX + 28, PY + 46);
       ctx.fillText('FIVE QUESTIONS', PX + 28, PY + 80);
       GHOST_QS.forEach((q, qi) => {
-        const qp = clamp01((t - (wStart + 500 + qi * 420)) / 520);
+        // (U5 / F-06 round 2) the ink stagger tightens 420 → 300ms — all
+        // five questions carry ink by wStart + 2.0s (the report's ~14s
+        // hook target reads as a COMPLETE promise card, not a roll-call).
+        const qp = clamp01((t - (wStart + 450 + qi * 300)) / 480);
         drawOnReveal(ctx, PX + 24, PY + 106 + qi * 44, PW - 48, 36, qp, () => {
           const qSize = fitText(ctx, q, PW - 56, FONT_UI, PROMISE_FLOOR, 700, PROMISE_FLOOR);
           setFont(ctx, FONT_UI, qSize, 700, 'promise-q', { raw: true });
@@ -1036,6 +1093,22 @@ export function drawFrame(
 
 function hostSceneFallback(g: SceneCtx): void {
   paintBg(g.ctx, g.W, g.H, g.t, g.chapterTone);
+}
+
+// (CO-1 round 2) THE ONE PROMISE-WINDOW RESOLVER. The promise document's
+// visibility window on the FILM clock: the caption line covering the
+// promise anchor opens it (line start + the 400ms ink lead), the hold
+// runs to PROMISE_HOLD_END_MS and exits with one 600ms ease before the
+// host thesis plate's cut. Both readers — the card block below and the
+// portraitWall staging (through the frame context) — take their window
+// from THIS function, so the card can never draw while the staging is
+// dead (the anchor-move decoupling class). Null when no line covers the
+// anchor: no card, no staging.
+function promiseFilmWindow(tl: Timeline): { s: number; e: number } | null {
+  const line = tl.captionLines.find((l) => l.start <= PROMISE_ANCHOR_MS && l.end > PROMISE_ANCHOR_MS)
+    ?? tl.captionLines.find((l) => l.words.some((w) => /reunion/i.test(w.w)) && l.end <= 45000);
+  if (!line) return null;
+  return { s: line.start + 400, e: PROMISE_HOLD_END_MS };
 }
 
 // ── the guard API for the harness ───────────────────────────────────────────

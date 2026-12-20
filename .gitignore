@@ -121,3 +121,11 @@ evidence/sweep/
 
 # per-session TTS synthesis cache (never ships)
 tts-cache/
+
+# fix-round QA probes (one-off diagnostics; the persistent harness is
+# tools/frame-dump.mjs + tools/qa-sweep.mjs)
+tools/probe-191.mjs
+tools/probe-gold.mjs
+tools/probe-clasp-audit.cjs.bak
+__pycache__/
+*.pyc

@@ -1,0 +1,67 @@
+# Kaggle runbook — the 3D character layer (free tier, no tokens in code)
+
+One cell per step. The film renders to PNG frames, then ffmpeg muxes the
+MP4 (ffmpeg is preinstalled on Kaggle images). The Hugging Face upload
+reads the token from Kaggle Secrets — it is never written in code, never
+passed on a command line.
+
+## Cell 1 — dependencies (bpy ships as a wheel; Python 3.11 is on Kaggle)
+
+```bash
+!pip install -q bpy numpy
+```
+
+## Cell 2 — get the script (repo file, or paste/upload it)
+
+```bash
+!wget -q https://raw.githubusercontent.com/Manoj46-boos/From-Intent-to-Implementation/main/tools/estate_3d_upgrade.py -O estate_3d_upgrade.py
+# (the file lives in the repo at tools/estate_3d_upgrade.py)
+# (or upload the file from this package with the notebook file picker)
+```
+
+## Cell 3 — smoke test on CPU (about 4 minutes; proves the pipeline)
+
+```bash
+!python estate_3d_upgrade.py --out out_test --res 854x480 --samples 32 --seconds 6
+```
+
+## Cell 4 — full render (Session settings -> Accelerator -> GPU T4/P100)
+
+```bash
+!python estate_3d_upgrade.py --out out_full --res 1920x1080 --samples 128
+```
+
+CPU fallback (no GPU): `--res 1280x720 --samples 48` — roughly 1-2 h for
+the 24 s demo film; the 2D film's own Kaggle render is the reference for
+budgeting longer runs.
+
+## Cell 5 — upload the finished MP4 to Hugging Face (token from Secrets)
+
+```python
+from kaggle_secrets import UserSecretsClient
+import os
+os.environ['HF_TOKEN'] = UserSecretsClient().get_secret('HF_TOKEN')
+
+from huggingface_hub import HfApi
+api = HfApi(token=os.environ['HF_TOKEN'])
+api.create_repo('estate-ledger-renders', repo_type='dataset', exist_ok=True)
+api.upload_file(
+    path_or_fileobj='out_full/estate_ledger_3d.mp4',
+    path_in_repo='upgrade/estate_3d_demo.mp4',
+    repo_id='YOUR_HF_USERNAME/estate-ledger-renders',
+    repo_type='dataset',
+)
+print('uploaded')
+```
+
+Add the secret once: notebook Settings -> Secrets -> add `HF_TOKEN`.
+
+## Notes
+
+- The script auto-detects OptiX/CUDA/HIP/Metal and falls back to CPU.
+- The character layer renders the 3D figure + data props; composite it
+  over (or beside) the 2D chart layer in the editor, or extend BEATS and
+  BAR_VALUES to move the whole film into 3D.
+- Re-cutting is data-driven: edit the BEATS table (kind + t0/t1),
+  BAR_VALUES, and the framing dict — no manual keyframe editing.
+- Nothing in the code contains a token; the render works fully offline.

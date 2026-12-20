@@ -127,7 +127,13 @@ export function sourceDock(
   const dockX = x ?? W * 0.075;
   ctx.save();
   ctx.globalAlpha = alpha;
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 600, 'source-dock');
+  // (U11 / F-36) THE CITATION READS AT THE CONTENT FLOOR. The dock drew
+  // at 30px — the 480p-compression cliff the report's data pass flags
+  // ("the film's own TYPE_FLOOR law admits 40px is the read floor for
+  // content text, yet docks ship at 32px"). The citation is content the
+  // viewer must read: it draws at the 40px TYPE_FLOOR (fit-guarded by
+  // the wrap below, which already re-flows to the same measured width).
+  setFont(ctx, FONT_UI, Math.max(TYPE_FLOOR, 40), 600, 'source-dock');
   // (U7) THE INK FOLLOWS ITS SURFACE — 4.5:1 ON ALL THREE:
   //   panel (ivory #F2EBDB): inkSoft #3D4C68 @ 0.9 → ~4.8:1
   //   desk  (walnut #3B2A1D): ivory @ 0.82          → ~4.9:1
@@ -142,10 +148,10 @@ export function sourceDock(
   // ("| 2030") no matter which line it spanned. A short horizontal rule
   // above the citation reads as a filing mark and can never collide.
   ctx.strokeStyle = rgba(PALETTE.gold, inPanel ? 0.55 : onDesk ? 0.75 : 0.5);
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(dockX + 14, dockY - 34);
-  ctx.lineTo(dockX + 14 + 22, dockY - 34);
+  ctx.moveTo(dockX + 14, dockY - 46);
+  ctx.lineTo(dockX + 14 + 24, dockY - 46);
   ctx.stroke();
   let dockW: number;
   if (ctx.measureText(text).width > W * 0.42) {
@@ -232,6 +238,20 @@ export function barRow(
   // the bar can never paint its own label again
   const bx = x + lw + 24;
   const bw = Math.max(40, w - lw - 24);
+  // (U8 / F-21) THE BAR SITS ON THE PAPER. Contact shadows — the engine's
+  // own deskContactShadow law scaled to the chart row: a soft dark ellipse
+  // under the track's base and a tighter one under the filled bar's tip,
+  // so the hero data objects read as material ON the document (the
+  // report's premium-feel upgrade), not as flat fills pasted on it.
+  if (opts.track !== false) {
+    ctx.save();
+    ctx.globalAlpha = 0.5 * grow;
+    ctx.fillStyle = rgba(PALETTE.ink, 0.10);
+    ctx.beginPath();
+    ctx.ellipse(bx + bw / 2, y + h * 0.845, bw * 0.52, h * 0.115, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   if (opts.track !== false) {
     ctx.fillStyle = rgba(PALETTE.ink, 0.07);
     roundRect(ctx, bx, y + h * 0.18, bw, h * 0.64, h * 0.32);
@@ -240,6 +260,16 @@ export function barRow(
   // the bar — ink fill with a gold value head + the machined top edge
   const target = bw * clamp01(value / Math.max(0.0001, max));
   const bwc = target * grow;
+  if (bwc > 8) {
+    // the tip's own contact shadow (U8) — the bar head grounds on the plate
+    ctx.save();
+    ctx.globalAlpha = 0.5 * grow;
+    ctx.fillStyle = rgba(tone, 0.16);
+    ctx.beginPath();
+    ctx.ellipse(bx + bwc - h * 0.1, y + h * 0.83, h * 0.30, h * 0.075, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   if (bwc >= 3) {
     // (AR-4) THE UN-REVEALED ROW DRAWS NO GLYPH. The Math.max(2, bwc)
     // floor painted a 2px-wide full-height pill with a half-height radius
@@ -256,13 +286,33 @@ export function barRow(
   }
   // (B35) the machined edge — a highlight line on the bar's crown and a
   // tick rule the value stops at: the bar reads as a drawn OBJECT, not a
-  // flat rectangle pasted on the paper
+  // flat rectangle pasted on the paper.
+  // (U8 / F-21 round 2) THE BAR CARRIES MATERIAL. The 0.30-alpha crown
+  // line measured invisible at playback scale (the panel: "flat uniform
+  // fills, no edge highlight"). The machined read now runs three cues:
+  // a bright crown at 0.5/2.4px, a warm key-side vertical at the bar's
+  // head (the lit edge), and a shade line under the crown — the fill
+  // reads as a solid with light ON it, not a paste.
   if (bwc > 8) {
-    ctx.strokeStyle = rgba('#FFFFFF', 0.30);
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = rgba('#FFFFFF', 0.50);
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(bx + h * 0.18, y + h * 0.24);
     ctx.lineTo(bx + Math.max(2, bwc) - h * 0.18, y + h * 0.24);
+    ctx.stroke();
+    // the key-side lit edge (the head's left shoulder, upper half)
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
+    ctx.lineWidth = Math.max(2, h * 0.075);
+    ctx.beginPath();
+    ctx.moveTo(bx + h * 0.26, y + h * 0.30);
+    ctx.lineTo(bx + h * 0.26, y + h * 0.62);
+    ctx.stroke();
+    // the crown's shade line (the underside of the top face)
+    ctx.strokeStyle = rgba(PALETTE.shadow, 0.28);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(bx + h * 0.18, y + h * 0.30);
+    ctx.lineTo(bx + Math.max(2, bwc) - h * 0.18, y + h * 0.30);
     ctx.stroke();
   }
   // the measure ticks under the track — the bar's own ruler

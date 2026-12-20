@@ -82,7 +82,7 @@ SCRIPT.forEach((chapter, ci) => {
 const tl = buildTimeline(manifest, 30);
 const OPTS = {
   captions: 'karaoke', channelName: 'The Estate Ledger',
-  nextVideoTitle: 'The Trust Nobody Audits \u00b7 Episode 6',
+  nextVideoTitle: 'The Trust Nobody Audits',
   watermark: true, progressBar: true,
 };
 

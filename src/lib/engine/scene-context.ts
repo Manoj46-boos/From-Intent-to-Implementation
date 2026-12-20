@@ -84,7 +84,11 @@ export const PROMISE_DOC = { x: 20, y: 110, w: 420, h: 330 };
 
 // (UPG-3) the promise's narration anchor — the caption line covering this
 // film-ms owns the document's display window (rides measured TTS drift).
-export const PROMISE_ANCHOR_MS = 24000;
+// (U5 / F-06) THE HOOK'S ANCHOR MOVES TO 15s. The audit promise card
+// inks by ~14s (the report's hook compression): the strongest promise
+// object arrives while the first-30s viewer is still deciding.
+// (U5 / F-06 round 2) the anchor pulls to 14.2s so the card + questions ink by ~15s
+export const PROMISE_ANCHOR_MS = 14200;
 
 // (UPG-F27 / R10f) the never-wired Reaction declaration system is deleted —
 // the camera push and face-pop windows it duplicated are owned by the
