@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { tscArgs } from './engine-files.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,15 +41,9 @@ const flag = (n) => process.argv.includes('--' + n);
 
 // 1) compile the engine once (same file set the repo's frame-dump uses)
 if (flag('rebuild') || !fs.existsSync(path.join(BUILD, 'director.js'))) {
-  const files = [
-    'easing', 'theme', 'stage', 'collision', 'composition', 'effects', 'particles',
-    'stickman', 'stickman-v3', 'charts', 'textfx', 'scene-context', 'scene-props',
-    'score', 'audio', 'timeline', 'script-data', 'scenes-host', 'scenes-data', 'scenes-text',
-    'scene-registry', 'director',
-  ].map((f) => path.join(REPO, 'src', 'lib', 'engine', f + '.ts'));
+  // (F-40) the compile list lives in ONE place — tools/engine-files.mjs
   const r = spawnSync(path.join(REPO, 'node_modules/.bin/tsc'), [
-    ...files, '--outDir', BUILD, '--module', 'commonjs', '--moduleResolution', 'node',
-    '--target', 'es2022', '--skipLibCheck', '--esModuleInterop', '--strict',
+    ...tscArgs(REPO, BUILD),
   ], { stdio: 'inherit', cwd: REPO });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
@@ -373,6 +368,13 @@ console.log('saved', OUT, fs.statSync(OUT).size, 'bytes');
   } else {
     console.log('SEMANTIC GATES: clean — magnification truth holds in this render');
   }
+}
+
+// (F-39 / QC-3) THE TYPE-FLOOR SUMMARY — one line at render end, not
+// per-frame stdout spam. ESTATE_TYPE_LOG=1 restores the verbose log.
+{
+  const { typeFloorSummary } = require(path.join(BUILD, 'theme.js'));
+  console.log(typeFloorSummary());
 }
 
 /** (U1 FIX) pipe backpressure — the old loop wrote every frame into the

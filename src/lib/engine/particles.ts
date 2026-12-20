@@ -113,7 +113,23 @@ export function drawParticles(
   groupAgeMs = 99999
 ): void {
   if (kind === 'none') return;
-  const count = kind === 'lampFlare' ? 34 : 46;
+  // (U4a / F-27) THE ATMOSPHERE BECOMES REAL. The emitters ran 46 motes
+  // at 0.04-0.13 alpha — across a 197-frame sweep not one mote survived
+  // compression: the README sold "three adaptive audio emitters" and the
+  // viewer saw none. On DATA beats (coldAsh / paperMotes — the scenes
+  // where the frame is emptiest and the chrome-recede law already
+  // whispers) the emitters run ~2.4× denser, ~2.4× hotter and ~1.25×
+  // larger: the dust finally reads at 480p, on the beats that need it,
+  // without touching the host beats' calm.
+  const dense = kind === 'coldAsh' || kind === 'paperMotes';
+  const count = kind === 'lampFlare' ? 34 : dense ? 110 : 46;
+  // (U4a round 2) THE 480p BAR IS THE LAW. 2.4× still left the motes at
+  // the edge of perception after the 480p downscale — the check measures
+  // PLAYBACK scale, not design scale. Data beats run 3.4× the old alpha
+  // and 1.55× the radius: the dust reads as clear specks at 480p on the
+  // emptiest frames, without touching the host beats' calm.
+  const alphaK = dense ? 3.4 : 1;
+  const sizeK = dense ? 1.55 : 1;
   const mix = clamp01(groupAgeMs / 900);
   if (mix <= 0.001) return;
   ctx.save();
@@ -124,9 +140,9 @@ export function drawParticles(
     const yy = y < -60 ? y + H + 120 : y;
     const x = p.x + p.vx * Math.sin(elapsed * 0.5 + i * 1.7);
     const tw = 0.55 + 0.45 * Math.sin(elapsed * (0.6 + p.seed * 0.01 % 1) + i * 2.3);
-    ctx.fillStyle = rgba(p.hue, p.a * mix * (0.5 + 0.5 * tw));
+    ctx.fillStyle = rgba(p.hue, Math.min(0.5, p.a * alphaK) * mix * (0.65 + 0.35 * tw));
     ctx.beginPath();
-    ctx.arc(x, yy, p.r, 0, Math.PI * 2);
+    ctx.arc(x, yy, p.r * sizeK, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();

@@ -698,6 +698,16 @@ export function drawFrame(
           // veil, card). Now the incoming scene renders at FULL strength — one
           // clean still of the next chapter's room — and a heavier 0.45 veil
           // owns the dimming. Reads as an intentional "next chapter" plate.
+          // (F-22 / MG-2) THE PREVIEW DRIFTS, IT DOES NOT SIT. The frozen
+          // t=120 still made the film's only collage moment static for its
+          // whole 1.8s window. A 1.5% push-in about the plate's focus rides
+          // the room behind the card — the collage breathes WITHOUT playing
+          // a single reveal (the M-4 law holds: the reveals still fire
+          // exactly once, at the cut).
+          const pvK = 1 + 0.015 * (1 - Math.pow(1 - wipeP, 3));
+          ctx.translate(960, 540);
+          ctx.scale(pvK, pvK);
+          ctx.translate(-960, -540);
           nextDrawer(gp);
           ctx.restore();
           // (AR-1 companion) THE VEIL HOLDS THE "NEVER BLACK" LAW. The 0.45
@@ -705,7 +715,11 @@ export function drawFrame(
           // window to near-black (the 676.3-677.3s evidence); 0.34 keeps
           // the incoming room readable behind the plate while the plate
           // itself owns the focus.
-          ctx.fillStyle = rgba('#0A1424', 0.34); // (UPG-2b/S-03a + AR-1) the veil owns the dimming
+          // (F-35 / CO-2) THE VEIL LIFTS ONE STEP. 0.34 still muddied the
+          // composite (the card window was the film's muddiest frame);
+          // 0.26 keeps the incoming room readable while the plate keeps
+          // its focus — the pre-dip story intact, the murmur gone.
+          ctx.fillStyle = rgba('#0A1424', 0.26); // (UPG-2b/S-03a + AR-1 + F-35) the veil owns the dimming
           ctx.fillRect(0, 0, 1920, 1080);
           drew = true;
         }

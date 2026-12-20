@@ -8,17 +8,14 @@ import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createCanvas, registerFont } from 'canvas';
+import { engineFiles } from './engine-files.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO = new URL('..', import.meta.url).pathname; // (UPG-X09) checkout-relative
 const BUILD = path.join(REPO, '.estate-build');
 
-const files = [
-  'easing', 'theme', 'stage', 'collision', 'composition', 'effects', 'particles',
-  'stickman', 'stickman-v3', 'charts', 'textfx', 'scene-context', 'scene-props',
-  'score', 'timeline', 'script-data', 'scenes-host', 'scenes-data', 'scenes-text',
-  'scenes-cast', 'scene-registry', 'director',
-].map((f) => path.join(REPO, 'src', 'lib', 'engine', f + '.ts'));
+// (F-40) the compile list lives in ONE place — tools/engine-files.mjs
+const files = engineFiles(REPO);
 execSync(
   ['node_modules/.bin/tsc', ...files,
     '--outDir', BUILD, '--module', 'commonjs', '--moduleResolution', 'node',

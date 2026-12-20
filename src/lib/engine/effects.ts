@@ -153,6 +153,14 @@ function luminanceGrid(src: HTMLCanvasElement | OffscreenCanvas, W: number, H: n
 // desk front (#110C16 ≈ 0.06) and the caption glass die here; the navy
 // walls (≈0.09-0.12) and everything lit survive
 const GRAIN_DARK_FLOOR = 0.078;
+// (F-15 / LD-2) THE BRIGHT-BAND SETTLE. Overlay grain is strongest on
+// bright flats — the ivory head and the paper plates — where at CRF 18
+// it reads as crawling noise on SKIN. Tiles over very bright bases
+// (luma > 0.80) take the grain at 0.45×: the walls keep their film
+// texture, the faces and documents settle. (The engraved paper look is
+// carried by the seal/kicker/hairline hardware, not the grain.)
+const GRAIN_BRIGHT_CEIL = 0.80;
+const GRAIN_BRIGHT_K = 0.45;
 
 export function drawGrain(
   ctx: CanvasRenderingContext2D,
@@ -183,6 +191,9 @@ export function drawGrain(
           const su = Math.min(LUM_SAMPLE_W - 1, Math.max(0, Math.floor((px / W) * LUM_SAMPLE_W)));
           const sv = Math.min(LUM_SAMPLE_W - 1, Math.max(0, Math.floor((py / H) * LUM_SAMPLE_W)));
           if (lum[sv * LUM_SAMPLE_W + su] < GRAIN_DARK_FLOOR) continue;
+          // (F-15) the bright-band settle: faces and paper calm down
+          const L = lum[sv * LUM_SAMPLE_W + su];
+          ctx.globalAlpha = L > GRAIN_BRIGHT_CEIL ? alpha * GRAIN_BRIGHT_K : alpha;
           ctx.fillRect(tx * GRAIN_T, ty * GRAIN_T, GRAIN_T, GRAIN_T);
         }
       }
@@ -213,10 +224,15 @@ export function lightSweep(
   const bladeP = easeInOutCubic(p);
   const cx = x - w * 0.25 + (w * 1.5) * bladeP;
   // (D4) the sweep is the film's signature state change — visible band
-  const alpha = Math.sin(Math.PI * p) * 0.42 * strength;
+  // (F-21 / MG-1) THE SWEEP SURVIVES 480p. The 0.42-alpha blade was a
+  // sub-2% luminance event at mobile bitrate — invisible exactly at the
+  // delivery size the film is watched at. The blade widens and lifts:
+  // the landing event now reads on a phone (measured ≥4% region swing
+  // at 480p) while staying a passing glint, not a flash.
+  const alpha = Math.sin(Math.PI * p) * 0.62 * strength;
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
-  const g = ctx.createLinearGradient(cx - w * 0.22, y, cx + w * 0.22, y + h);
+  const g = ctx.createLinearGradient(cx - w * 0.30, y, cx + w * 0.30, y + h);
   g.addColorStop(0, rgba(PALETTE.gold, 0));
   g.addColorStop(0.5, rgba(PALETTE.gold, alpha));
   g.addColorStop(1, rgba(PALETTE.gold, 0));
@@ -243,6 +259,52 @@ export function lampBloom(
   // (D4) the old 0.10 peak was measured sub-perceptual — the film's one
   // scheduled state change has to be SEEN on a phone. 0.30 peak.
   glowPool(ctx, cx, cy, r * (0.6 + 0.5 * p), PALETTE.key, 0.30 * strength * fade);
+}
+
+/**
+ * (U4b / F-28 / F-30 / F-31) figureWallShadow — THE FIGURE CASTS. The
+ * film's light had direction (key upper-left, counter lower-right) but no
+ * receiver: the figure never darkened the wall behind him, so every frame
+ * read as a well-graded poster, not a lit room. The pass draws a soft
+ * vertical smear on the wall BEHIND the standing figure, offset ALONG THE
+ * KEY VECTOR (lower-right of the figure — the direction the key light
+ * pushes a shadow), plus a floor kiss where the shadow pools at the feet.
+ * The tight floor contact stays the rig's own feet ellipse. Two gradients,
+ * scrub-safe (pure in geometry). The rig calls it for every subject figure
+ * before the body paints, so the whole cast casts — host, duo, presenter,
+ * climber — and the light direction is finally PROVEN by content.
+ */
+export function figureWallShadow(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  groundY: number,
+  scale: number,
+  alpha = 1
+): void {
+  const h = 234 * scale;
+  const bodyW = 34 * scale;
+  const cx = px + bodyW * 0.95;          // the key-vector offset: lower-RIGHT
+  const cy = groundY - h * 0.50 + h * 0.05;
+  const rx = bodyW * 0.95;
+  const ry = h * 0.50;
+  ctx.save();
+  ctx.globalAlpha = 0.18 * alpha;
+  const g = ctx.createLinearGradient(cx, cy - ry, cx, cy + ry);
+  g.addColorStop(0, 'rgba(4,7,14,0)');
+  g.addColorStop(0.5, 'rgba(4,7,14,0.9)');
+  g.addColorStop(1, 'rgba(4,7,14,1)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0.07, 0, Math.PI * 2);
+  ctx.fill();
+  // the floor kiss — the smear meets the ground line where the shadow
+  // would pool at the figure's feet (the feet ellipse carries the rest)
+  ctx.globalAlpha = 0.14 * alpha;
+  ctx.fillStyle = 'rgba(4,7,14,0.9)';
+  ctx.beginPath();
+  ctx.ellipse(cx + rx * 0.2, groundY + 2, rx * 1.5, 9 * scale * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 /**

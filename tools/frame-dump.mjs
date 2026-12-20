@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { tscArgs } from './engine-files.mjs';
 import { createCanvas, registerFont } from 'canvas';
 
 const require = createRequire(import.meta.url);
@@ -35,16 +36,9 @@ const flag = (name) => process.argv.includes(`--${name}`);
 
 // ── compile the engine (fresh if requested) ────────────────────────────────
 if (flag('rebuild') || !fs.existsSync(path.join(BUILD, 'director.js'))) {
-  const files = [
-    'easing', 'theme', 'stage', 'collision', 'composition', 'effects', 'particles',
-    'stickman', 'stickman-v3', 'charts', 'textfx', 'scene-context', 'scene-props',
-    'score', 'audio', 'timeline', 'script-data', 'scenes-host', 'scenes-data', 'scenes-text',
-    'scene-registry', 'director',
-  ].map((f) => path.join(REPO, 'src', 'lib', 'engine', f + '.ts'));
+  // (F-40) the compile list lives in ONE place — tools/engine-files.mjs
   execSync(
-    ['node_modules/.bin/tsc', ...files,
-      '--outDir', BUILD, '--module', 'commonjs', '--moduleResolution', 'node',
-      '--target', 'es2022', '--skipLibCheck', '--esModuleInterop', '--strict'].join(' '),
+    ['node_modules/.bin/tsc', ...tscArgs(REPO, BUILD)].join(' '),
     { stdio: 'inherit', cwd: REPO }
   );
 }
@@ -121,7 +115,9 @@ const tl = buildTimeline(manifest, 30, CUT_NAME === 'first' ? FIRST_UPLOAD_CUT :
 const OPTS = {
   captions: 'karaoke',
   channelName: 'The Estate Ledger',
-  nextVideoTitle: 'The Trust Nobody Audits · Episode 6',
+  // (STANDALONE) the film ships as a standalone video — no series/episode
+  // numbering anywhere in the packaging or the end screen.
+  nextVideoTitle: 'The Trust Nobody Audits',
   watermark: true,
   progressBar: true,
 };

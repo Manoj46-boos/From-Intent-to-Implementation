@@ -377,9 +377,46 @@ function deskRoom(g: SceneCtx, family: string, plateAlpha = 0.9, opts: { seatX?:
 
 // ── the ledger desk staging helpers (U8) ───────────────────────────────────
 /** The desk edge — every data object's bottom rests at 0.64–0.66H. */
-export const DESK_LINE = 0.66;
-/** The dock line for notes/citations — resting just ON the desk edge. */
+export const DESK_LINE = 0.66;/** The dock line for notes/citations — resting just ON the desk edge. */
 export const DESK_DOCK = 0.645;
+
+/**
+ * (U3 / SB-1) THE LAYOUT INSERT — the second layout state for the long
+ * holds. The pacing contract splits the camera (director.computeGroups,
+ * 11.5s cap) but five data scenes hold ONE layout for 25–45s and the cold
+ * open's dim holds one wall — the measured "I've seen this frame" scroll
+ * trigger in the 7–17-minute band. After ~55% of the beat (keyed to the
+ * sentence onset nearest that mark when one exists in the 42–68% window —
+ * the cut lands ON a sentence boundary, the narration-sync law), the
+ * staged world pushes to a 1.12× insert about the active row, anchored on
+ * the scene's ground line so every desk-edge seating law holds, with a
+ * small sinusoidal overshoot that reads as the edit's own settle+punch.
+ * The WHOLE staged world zooms together, so the hand-on-object contacts
+ * stay honest by construction. Pure in (beatT, onsets); scrub-safe.
+ */
+export function layoutInsertK(g: SceneCtx): number {
+  // (U3) THE INSERT KEYS TO THE CAMERA-GROUP CLOCK. The pacing contract
+  // splits every scene into ≤11.5s camera groups (director.computeGroups)
+  // — g.d is the GROUP's duration and g.t its local clock, NOT the beat's.
+  // Keying to the beat clock (the first cut) left the insert permanently
+  // engaged: every frac measured the same zoomed plate (the metric caught
+  // it: ivory-grow ratio 1.00 at BOTH fracs). Keyed to the group clock the
+  // recomposition fires ONCE PER GROUP — every shot gets its own mid-group
+  // insert, the zoom-out rides the next group's cut, and the sentence
+  // onsets (beat-local) map into the group's clock first.
+  const groupStart = g.beatT - g.t;
+  const ons = (g.sentenceOnsets ?? []).map((o) => o - groupStart).filter((o) => o >= 0);
+  let start = g.d * 0.55;
+  for (const o of ons) {
+    if (o >= g.d * 0.42 && o <= g.d * 0.68) { start = o; break; }
+  }
+  return easeInOutCubic(clamp01((g.t - start) / 800));
+}
+
+/** (U3) the insert's scale — 1.12× at full k, with the seam's overshoot. */
+export function layoutInsertScale(k: number): number {
+  return 1 + 0.12 * k + Math.sin(Math.min(1, k) * Math.PI) * 0.016;
+}
 /**
  * deskSettle (U8) — the object SLIDES onto the desk and settles on the
  * ledger line inside the first ~300ms of its reveal window, instead of
@@ -486,6 +523,23 @@ export function portraitWallScene(g: SceneCtx): void {
   // hang (0.66 from 0.10W — S12).
   const hangX0 = phase === 'legacy' ? W * 0.10 : W * 0.315;
   const hangK = phase === 'legacy' ? 0.66 : 0.74;
+
+  // (U3 / SB-1 · F-04) THE COLD OPEN'S 19s GATHER CUTS TO ITS SECOND
+  // LAYOUT. Beat 2 (21–40s) held one dim wall while the promise document
+  // inked — the strongest available move (the reunion gathering) sat
+  // behind a static plate in the band where most drop-off happens. After
+  // ~55% of the beat the world pushes to a 1.12× insert about the PROMISE
+  // DOCUMENT itself (ground-anchored): the promise physically grows into
+  // the frame's focus exactly where the VO plants it — the hold reads as
+  // two compositions, not one dim wall.
+  const insertK = phase === 'gather' ? layoutInsertK(g) : 0;
+  if (insertK > 0) {
+    const insS = layoutInsertScale(insertK);
+    ctx.save();
+    ctx.translate(PROMISE_DOC.x + PROMISE_DOC.w * 0.5, stageGroundY(H));
+    ctx.scale(insS, insS);
+    ctx.translate(-(PROMISE_DOC.x + PROMISE_DOC.w * 0.5), -stageGroundY(H));
+  }
 
   paintBg(ctx, W, H, t, 'gold');
   // (L-01) THE COUNTER POOL ANSWERS THE RIGHT BAND. The wall gradient + the
@@ -956,6 +1010,7 @@ export function portraitWallScene(g: SceneCtx): void {
         : undefined,
   });
 
+  if (insertK > 0) ctx.restore(); // (U3) close the insert camera — before the frame-space overlays
   (globalThis as Record<string, unknown>).__ESTATE_NUDGE_EXEMPT__ = false;
   goldMotes(ctx, W, H, t, 1.1);
   // (C6/U4-3) the ink dissolve clock starts 500ms AHEAD: frame 0 opens
@@ -968,6 +1023,18 @@ export function proverbRowScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
   deskRoom(g, 'ledger');
   const proverbs = (g.s.proverbs as { text: string; lang: string }[]) ?? [];
+  // (U3 / SB-1) THE 25s HOLD CUTS TO ITS SECOND LAYOUT: after ~55% of the
+  // beat the world pushes to a 1.12× insert about the ACTIVE card
+  // (ground-anchored, so the desk-edge seating holds).
+  const insertK = layoutInsertK(g);
+  if (insertK > 0) {
+    const insFx = W * 0.17 + Math.min(proverbs.length - 1, Math.max(0, activeRow(g, Math.max(1, proverbs.length)))) * W * 0.24;
+    const insS = layoutInsertScale(insertK);
+    ctx.save();
+    ctx.translate(insFx, stageGroundY(H));
+    ctx.scale(insS, insS);
+    ctx.translate(-insFx, -stageGroundY(H));
+  }
   const inP = clamp01(t / 500);
   ctx.save();
   ctx.globalAlpha = inP;
@@ -1162,6 +1229,7 @@ export function proverbRowScene(g: SceneCtx): void {
       flip: true,
     });
   }
+  if (insertK > 0) ctx.restore(); // (U3) close the insert camera
 }
 
 /**
@@ -2677,6 +2745,19 @@ export function failureBarsScene(g: SceneCtx): void {
   const by = plate.y + plate.h * 0.245;
   const rowH = plate.h * 0.125;
   const labelW = Math.min(360, bw * 0.38); // (UX-19 / F15) the wider label column — two-line wraps fit, no tail clipped
+  // (U3 / SB-1) THE 39s HOLD CUTS TO ITS SECOND LAYOUT: after ~55% of the
+  // beat the world pushes to a 1.12× insert about the ACTIVE row
+  // (ground-anchored on the desk edge the presenter stands on).
+  const insertK = layoutInsertK(g);
+  if (insertK > 0) {
+    const insActF = Math.min(rows.length - 1, Math.max(0, activeRow(g, rows.length)));
+    const insFx = bx + bw * 0.45;
+    const insS = layoutInsertScale(insertK);
+    ctx.save();
+    ctx.translate(insFx, H * DESK_LINE);
+    ctx.scale(insS, insS);
+    ctx.translate(-insFx, -H * DESK_LINE);
+  }
   rows.forEach((r, i) => {
     // (UX-19 / U3c THE SOLVED-ROWS DIM) the chart finished its story
     // ~30s before the narration: one completed chart held 34s. The
@@ -2757,15 +2838,22 @@ export function failureBarsScene(g: SceneCtx): void {
         // the CURRENT fill, vertically centered — the value column (right
         // 30%) stays clear. The genre's pointer convention: indicate
         // beside the payload, never on it — the value is the row's evidence.
+        // (F-24 / IV-2) THE FIST KEEPS A HAND-WIDTH OFF THE NUMERAL. On
+        // short bars the 62% seat rode within a hand-width of the tip's
+        // numeral — one re-stage from covering it. The seat now clamps to
+        // 150px LEFT of the tip (the numeral's zone) on short fills.
+        const fillPx = tipX - trackX;
         standX = clamp(tipX + 190, W * 0.62, W * 0.885);
-        contact = { x: trackX + Math.max(40, (tipX - trackX) * 0.62), y: rowY, hand: 'fist', bend: -1 };
+        contact = { x: trackX + Math.max(40, Math.min(fillPx * 0.62, fillPx - 150)), y: rowY, hand: 'fist', bend: -1 };
         break;
       }
       if (revI >= 0.88 && revI < 1 && rows[i].tone === 'fail') {
         // the push-down — the palm presses the fail bar back down
         // (UPG-6 / S-07) the press seats on the bar body, off the value.
+        // (F-24) the same numeral-clearance clamp as the grab.
         const pressP = Math.sin(Math.PI * clamp01((revI - 0.88) / 0.12));
-        contact = { x: trackX + Math.max(40, (tipX - trackX) * 0.62), y: rowY + 14 * pressP, hand: 'palm', bend: -1 };
+        const fillPx2 = tipX - trackX;
+        contact = { x: trackX + Math.max(40, Math.min(fillPx2 * 0.62, fillPx2 - 150)), y: rowY + 14 * pressP, hand: 'palm', bend: -1 };
         break;
       }
     }
@@ -2807,6 +2895,7 @@ export function failureBarsScene(g: SceneCtx): void {
       pointAt,
     });
   }
+  if (insertK > 0) ctx.restore(); // (U3) close the insert camera
 }
 
 // ── gapBars — the two-number gap (Citi, Sun Life) ───────────────────────────
@@ -3467,7 +3556,13 @@ export function wealthRiverScene(g: SceneCtx): void {
   const riverRig = 2.6;
   const riverGround = H * 0.84;
   const riverStandX = W * 0.775;
-  const riverSrcX = riverStandX - 60 * (riverRig / 3);
+  // (F-09 / LA-2) THE POUR LEAVES FROM BESIDE THE COAT, NOT FROM INSIDE
+  // IT. The old lip sat at standX − 52 — INSIDE the torso's envelope — so
+  // the water rose THROUGH the figure's coat and the banker read as
+  // standing IN the river. The lip moves to a fixed 118px left of the
+  // stance: clearly outside the coat, still inside the honest reach (the
+  // pinch contact rides the same seat by construction).
+  const riverSrcX = riverStandX - 118;
   const riverSrcY = riverGround - 150 * (riverRig / 3);
   // (U4 reviewer pass) the landing reaches the TO HEIRS seat — the report's
   // (0.20W, 0.52H) landed ~120px short of the label.
@@ -3738,7 +3833,12 @@ export function wealthRiverScene(g: SceneCtx): void {
       // fallback is to not draw at all (the desk source dock already
       // carries the APAC figure), never to overflow the frame edge.
       if (cw2 <= laneR - laneL) {
-        const chipX = Math.min(Math.max(laneL, laneR - cw2), laneR - cw2);
+        // (F-09 / LA-2b) THE CHIP DOCKS AT THE LANE'S LEFT — above the
+        // river's crest it qualifies, NOT above the standing banker. The
+        // old right-dock put the chip directly over the figure and its
+        // leader line ran straight through his head; from the left seat
+        // the leader is short, vertical-ish, and never crosses the body.
+        const chipX = laneL;
         chip(ctx, chipX + cw2 / 2, H * 0.155, chipText, { tone: 'gold', size: cSize, align: 'center', solid: true, allowSmall: cSize < 32 });
         // (U4) the leader — the chip qualifies the river's hump, so a
         // gold hairline runs from the chip's foot to the flow's crest.
@@ -3932,6 +4032,17 @@ export function passRatesScene(g: SceneCtx): void {
 export function caseTimelineScene(g: SceneCtx): void {
   const { ctx, W, H, t, d } = g;
   deskRoom(g, 'case');
+  // (U3 / SB-1) THE 43s HOLD CUTS TO ITS SECOND LAYOUT: after ~55% of the
+  // beat the world (masthead included) pushes to a 1.12× insert about the
+  // ACTIVE event row, anchored on the ground line.
+  const insertK = layoutInsertK(g);
+  if (insertK > 0) {
+    const insS = layoutInsertScale(insertK);
+    ctx.save();
+    ctx.translate(W * 0.485, stageGroundY(H));
+    ctx.scale(insS, insS);
+    ctx.translate(-W * 0.485, -stageGroundY(H));
+  }
   const brand = (g.s.brand as string) ?? 'CASE FILE';
   // (UPGRADE-R7 / S-8) CASE-FILE TIMELINES NEVER WALK BACKWARD. The
   // Pritzker rows listed 1999, 2002, 2003, 2011, 2005 — the final row
@@ -4240,6 +4351,7 @@ export function caseTimelineScene(g: SceneCtx): void {
         : undefined,
     });
   }
+  if (insertK > 0) ctx.restore(); // (U3) close the insert camera
 }
 
 // ── h51Lock — the Hermès H51 holding lock ───────────────────────────────────
@@ -4635,14 +4747,32 @@ export function poolGridScene(g: SceneCtx): void {
     const row = Math.floor(i / 4);
     const px = cx + (col - 1.5) * W * 0.055;
     const py = cy + (row - 1) * H * 0.075 + (1 - pp) * 30;
+    // (F-26 / IV-3) THE ONE NAME PUNCHES AS A COIN, NOT A SENTENCE. All
+    // eleven coins drew identical — the beat's whole point ("1 NAME")
+    // landed only via the verdict text. Coin 0 — the family that keeps
+    // control — carries the emphasis the copy claims: it lands 22%
+    // larger under a slow-pulsing gold ring the other coins never get,
+    // the grid reads as ONE coin that matters plus ten that scattered.
+    const isTheName = i === 0;
+    const nameScale = isTheName ? 1.22 : 1;
     ctx.save();
     ctx.globalAlpha = pp;
-    const g2 = ctx.createRadialGradient(px, py - 6, 4, px, py, W * 0.021);
+    if (isTheName) {
+      // the emphasis ring — cadence-pulsed, visibly heavier than any
+      // coin's own rim
+      const ringK = 0.62 + 0.38 * Math.sin((t / 3700) * Math.PI * 2);
+      ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.35 + 0.4 * ringK);
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.arc(px, py, W * 0.021 * nameScale + 12 + ringK * 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const g2 = ctx.createRadialGradient(px, py - 6, 4, px, py, W * 0.021 * nameScale);
     g2.addColorStop(0, PALETTE.goldDisplay);
     g2.addColorStop(1, PALETTE.goldDeep);
     ctx.fillStyle = g2;
     ctx.beginPath();
-    ctx.ellipse(px, py, W * 0.019, W * 0.021, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py, W * 0.019 * nameScale, W * 0.021 * nameScale, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = rgba('#F5E3B0', 0.7);
     ctx.lineWidth = 2;
@@ -4691,7 +4821,7 @@ export function poolGridScene(g: SceneCtx): void {
   });
 }
 
-// ── threeCircle — Tagiuri & Davis ───────────────────────────────────────────
+// ── threeCircle — Tagiuri & Davis ───────────────────────────────────────
 export function threeCircleScene(g: SceneCtx): void {
   const { ctx, W, H, t } = g;
   deskRoom(g, 'system');
@@ -4817,6 +4947,17 @@ export function constitutionDocScene(g: SceneCtx): void {
   const dh = H * 0.485;
   const dx = W * 0.075;
   const dy = H * 0.165;
+  // (U3 / SB-1) THE 45s HOLD CUTS TO ITS SECOND LAYOUT: after ~55% of the
+  // beat the world pushes to a 1.12× insert about the ACTIVE clause
+  // (ground-anchored; the reading work zone rides the same clock).
+  const insertK = layoutInsertK(g);
+  if (insertK > 0) {
+    const insS = layoutInsertScale(insertK);
+    ctx.save();
+    ctx.translate(dx + dw * 0.5, stageGroundY(H));
+    ctx.scale(insS, insS);
+    ctx.translate(-(dx + dw * 0.5), -stageGroundY(H));
+  }
   const pop = clamp01(t / 500);
   ctx.save();
   ctx.globalAlpha = pop;
@@ -4879,12 +5020,20 @@ export function constitutionDocScene(g: SceneCtx): void {
     clLines.forEach((ln, lj) => {
       ctx.fillText(`${lj === 0 ? `${i + 1}.  ` : ''}${ln}`, dx + 40, cy + rowH * 0.4 + lj * 34);
     });
-    ctx.strokeStyle = rgba(PALETTE.ink, 0.14);
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(dx + 36, cy + rowH * 0.82);
-    ctx.lineTo(dx + dw - 36, cy + rowH * 0.82);
-    ctx.stroke();
+    // (DOC-1 / IV-1) THE DIVIDER RULE SKIPS WRAPPED ROWS. The rule drew at
+    // the fixed rowH*0.82 while a wrapped clause's second line prints at
+    // +34px — on the film's 5-clause document the two landed within 1px
+    // and the rule STRUCK THROUGH "purposes" and "terms". Wrapped rows
+    // skip their rule (single-line rows keep it) — the parchment reads as
+    // ruled paper, never as struck text.
+    if (clLines.length === 1) {
+      ctx.strokeStyle = rgba(PALETTE.ink, 0.14);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(dx + 36, cy + rowH * 0.82);
+      ctx.lineTo(dx + dw - 36, cy + rowH * 0.82);
+      ctx.stroke();
+    }
     });
     ctx.restore();
   });
@@ -4913,7 +5062,13 @@ export function constitutionDocScene(g: SceneCtx): void {
     // brass plaque. The old fixed wrap crossed the blueprint plate's
     // frame lines for the whole beat (D21).
     const footN = plateFootprint();
-    let noteX = W * 0.655;
+    // (F-10 / LA-3) THE NOTE COLUMN STEPS OFF THE REACH LANE. The old seat
+    // put the note's registered rect 8–10px inside the presenter's gesturing
+    // ink at ~920s — a tolerated graze the guard logged on the shipped film
+    // (the exemption class the report flagged). The column shifts 16px
+    // right: the presenter's reach ink clears the note by geometry, the
+    // keep-out law below still owns the wrap budget.
+    let noteX = W * 0.655 + 16;
     let noteMaxW = W * 0.24;
     let noteY = H * 0.30;
     if (footN) {
@@ -4997,6 +5152,7 @@ export function constitutionDocScene(g: SceneCtx): void {
       ctx.restore();
     }
   }
+  if (insertK > 0) ctx.restore(); // (U3) close the insert camera
 }
 
 // ── orgBodies — assembly / council / board ──────────────────────────────────
@@ -5170,6 +5326,17 @@ export function decisionMatrixScene(g: SceneCtx): void {
   const colW = plate.w * 0.80;
   const rowY = plate.y + plate.h * 0.34;
   const rowH = plate.h * 0.115;
+  // (U3 / SB-1) THE 44s HOLD CUTS TO ITS SECOND LAYOUT: after ~55% of the
+  // beat the world pushes to a 1.12× insert about the ACTIVE matrix row
+  // (ground-anchored), the letterboxed interrupt still owning the tail.
+  const insertK = layoutInsertK(g);
+  if (insertK > 0) {
+    const insS = layoutInsertScale(insertK);
+    ctx.save();
+    ctx.translate(colX + colW * 0.45, stageGroundY(H));
+    ctx.scale(insS, insS);
+    ctx.translate(-(colX + colW * 0.45), -stageGroundY(H));
+  }
   // (U18) the sentence-keyed reveal: ONE matrix row state change per
   // spoken sentence — row i inks when the VO reaches it, and the active
   // row (the sentence's own row) carries the gold edge through its
@@ -5261,6 +5428,7 @@ export function decisionMatrixScene(g: SceneCtx): void {
       }
     }
   }
+  if (insertK > 0) ctx.restore(); // (U3) close the insert camera
 }
 
 // ── ruleCards — the Lee Kum Kee rule cards ──────────────────────────────────
@@ -5479,6 +5647,31 @@ export function heirsLadderScene(g: SceneCtx): void {
   ctx.lineTo(lx + lw + 26, y1);
   ctx.stroke();
   ctx.restore();
+  // (LADDER-1 / LA-1) REAL RUNGS BETWEEN THE RAILS. The old ladder was
+  // two vertical hairlines with the rung CARDS pretending to be rungs —
+  // at 480p it read as a pair of gold threads and the climb had nothing
+  // to climb. Real rung bars now span rail-to-rail BEHIND every card
+  // (drawn before the cards and the climber): the ladder reads as a
+  // ladder, the "four rungs" claim becomes a countable visual, and the
+  // climber's grip lands on structure instead of air.
+  {
+    const rungPop = clamp01((t - 400) / 600);
+    if (rungPop > 0) {
+      ctx.save();
+      ctx.globalAlpha = rungPop;
+      ctx.strokeStyle = rgba(PALETTE.gold, 0.75);
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const ry = y1 + i * lh * 1.02 + lh * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(lx - 26, ry);
+        ctx.lineTo(lx + lw + 26, ry);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
   // (D3) the rungs reveal ON THE NARRATION; (D1/D4) the active rung —
   // the one the VO is climbing — lifts with a gold edge
   const actR = activeRow(g, Math.max(1, n));

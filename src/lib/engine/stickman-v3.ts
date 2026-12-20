@@ -20,7 +20,7 @@ import {
 } from './stickman';
 import { registerFigureArea, frameContext } from './composition';
 import { registerFigureZone, registerFigureSegment, liveContentRects, registerGuardIntent } from './collision';
-import { camState, cadenceWeightShift } from './effects';
+import { camState, cadenceWeightShift, figureWallShadow } from './effects';
 
 const D2R = Math.PI / 180;
 
@@ -160,7 +160,7 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     gild: { top: '#C3D2EC', mid: '#8BA1C6', bot: '#55688F', rim: '#DCE7F7' },
     limbRim: PALETTE.steel, limbRimAlpha: 0.55,
     headRim: rgba(PALETTE.steel, 0.72),
-    face: { hair: 'flat', hairTone: '#0F1828', glasses: false, browHeavy: true },
+    face: { hair: 'flat', hairTone: '#26344F', glasses: false, browHeavy: true },
     farHand: '#22304C',
     sleeve: 'rolled',
     pocket: rgba(PALETTE.steel, 0.85),
@@ -407,6 +407,22 @@ export const figureArmRegistry = new Map<string, {
   sx: number; sy: number; ex: number; ey: number; hx: number; hy: number;
   scale: number;
 }>();
+
+// (F-17 / RG-2) REACH TELEMETRY — THE CLAMP IS NO LONGER SILENT. The old
+// reach clamp parked the hand at max extension with no record — exactly
+// how the handshake shipped broken for four "panel-verified" rounds. Every
+// clamped contact/pointAt lands here: {figure, target, px short, beat ms}.
+// The probe (tools/probe-clasp-audit.cjs) and any ESTATE_REACH_LOG render
+// read it, so a contact beyond reach is VISIBLE in QA output, not silent.
+export const figureReachClamps: {
+  tag: string; tx: number; ty: number; deficit: number; kind: string;
+}[] = [];
+function reportReachClamp(tag: string, tx: number, ty: number, deficit: number, kind: string): void {
+  figureReachClamps.push({ tag, tx: Math.round(tx), ty: Math.round(ty), deficit: Math.round(deficit), kind });
+  if (process.env.ESTATE_REACH_LOG) {
+    console.warn(`[reach] ${tag} ${kind} target (${Math.round(tx)},${Math.round(ty)}) clamped ${Math.round(deficit)}px short`);
+  }
+}
 
 // ── hand glyphs ─────────────────────────────────────────────────────────────
 /**
@@ -974,6 +990,18 @@ function drawHead(
     ctx.fill();
     ctx.fillRect(-rx * 0.99, -ry * 0.36, rx * 0.14, ry * 0.4);
     ctx.fillRect(rx * 0.85, -ry * 0.34, rx * 0.14, ry * 0.34);
+    // (F-06 / CA-1) THE CREST RIM — the flat hair's top edge carries the
+    // same rim the Principal's crest has: at 480p the hair mass no longer
+    // merges with the coat below the jaw (the "dark blob" read). The rim
+    // is the steel rim tone — one hairline, inside the silhouette.
+    ctx.strokeStyle = rgba(spec.gild.rim, 0.42);
+    ctx.lineWidth = Math.max(1.4, rx * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.94, -ry * 0.52);
+    ctx.lineTo(-rx * 0.9, -ry * 0.92);
+    ctx.lineTo(rx * 0.82, -ry * 0.88);
+    ctx.lineTo(rx * 0.76, -ry * 0.54);
+    ctx.stroke();
     // (U12) the jaw-length beard — the Skeptic's casting hook: a heavy
     // block hugging the cheek line and hanging past the jaw, notched
     // under the nose so the mouth still reads. The duo stays cast at
@@ -1456,6 +1484,14 @@ export function drawStickmanV3(
   // draw: the band's pixels right now (backdrop, halos, scene content)
   // are what the desk law will restore over the staged legs.
   snapshotDeskBand(ctx, ctx.canvas.width, ctx.canvas.height);
+  // (U4b / F-28 / F-30 / F-31) THE FIGURE CASTS. Every subject figure
+  // carries the wall-shadow pass — a soft smear on the wall BEHIND him,
+  // offset along the key vector (upper-left key → lower-right shadow).
+  // Drawn before the body so the silhouette paints over its own shadow;
+  // gated to subject figures so background ghosts never cast.
+  if (o.subject && (o.shadow ?? 0) > 0.05) {
+    figureWallShadow(ctx, cx0, groundY0, scale, o.alpha ?? 1);
+  }
   const sceneKey = (o.figureTag ?? 'figure') + '@' + Math.round(cx0);
   bbReset(sceneKey);
   const variant: FigureVariant = o.variant ?? 'principal';
@@ -1949,6 +1985,9 @@ export function drawStickmanV3(
     const maxReach = (RIG.upperArm + RIG.lowerArm) * scale * 0.985;
     const dFar = Math.hypot(tgtX - nearShoulder, tgtY - nearShoulderY);
     if (dFar > maxReach) {
+      // (F-17) the clamp reports FIRST — the un-clamped target is the
+      // staging fact QA needs to see.
+      reportReachClamp(o.figureTag ?? 'figure', tgtX, tgtY, dFar - maxReach, 'reach');
       const kFar = maxReach / dFar;
       tgtX = nearShoulder + (tgtX - nearShoulder) * kFar;
       tgtY = nearShoulderY + (tgtY - nearShoulderY) * kFar;
@@ -1985,6 +2024,9 @@ export function drawStickmanV3(
       const vDot = v1x * v2x + v1y * v2y;
       const interiorDeg = Math.acos(clamp(vDot / Math.max(1e-3, Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y)), -1, 1)) * 180 / Math.PI;
       if (interiorDeg > 165) {
+        // (F-17) the 165° clamp also reports — a straight-arm reach is a
+        // staging fact the QA sweep must see.
+        reportReachClamp(o.figureTag ?? 'figure', tgtX, tgtY, (1 - 0.94) * Math.hypot(tgtX - nearShoulder, tgtY - nearShoulderY), 'stiff-arm');
         tgtX = nearShoulder + (tgtX - nearShoulder) * 0.94;
         tgtY = nearShoulderY + (tgtY - nearShoulderY) * 0.94;
         const j4 = solveIK(nearShoulder, nearShoulderY, tgtX, tgtY, RIG.upperArm * scale, RIG.lowerArm * scale, -flipS);
@@ -2197,6 +2239,34 @@ export function drawStickmanV3(
   ctx.closePath();
   ctx.fill();
   ctx.restore();
+  // (F-12 / F-14 / LD-1) THE COAT GETS CLOTH. The torso ran ONE linear
+  // gradient top-to-bottom — vector-flat next to the genuinely modelled
+  // gilded arms (mixed fidelity inside one figure). Two soft fold
+  // shadows and one fold light break the gradient into tailored wool;
+  // static in geometry (scrub-safe), keyed to rig ≥ 2.2 so thumbnail
+  // rigs stay clean.
+  if (scale >= 2.2) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    const foldDefs: { u: number; tone: string; wK: number; aK: number }[] = [
+      { u: -0.38, tone: '#05080F', wK: 0.30, aK: 0.13 },   // the chest break
+      { u: 0.12, tone: spec.gild.rim, wK: 0.16, aK: 0.11 }, // the fold light
+      { u: 0.46, tone: '#05080F', wK: 0.26, aK: 0.12 },   // the hip break
+    ];
+    for (let fi = 0; fi < foldDefs.length; fi++) {
+      const fd = foldDefs[fi];
+      const fx = pelvisX + fd.u * 13.6 * scale * bulk + hemLagFull * 0.12;
+      const topY = mix(neckY, pelvisY, 0.26 + fi * 0.09);
+      const botY = hemY - 4 * scale;
+      ctx.strokeStyle = rgba(fd.tone, fd.aK);
+      ctx.lineWidth = fd.wK * scale * 1.35;
+      ctx.beginPath();
+      ctx.moveTo(fx, topY);
+      ctx.quadraticCurveTo(fx + (fi - 1) * 2.2 * scale, mix(topY, botY, 0.55), fx + hemLagFull * 0.18, botY);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   // (U11c) the deltoid caps — one material-matched round per shoulder.
   // (B8 FIX) THE CAP IS THE SLEEVE HEAD: anchored ON the shoulder point,
   // biased INTO the coat (up-spine), sized to swallow the arm root. The

@@ -741,11 +741,20 @@ export function duoCounselScene(g: SceneCtx): void {
     const onsets = g.sentenceOnsets ?? [];
     const beatDur = d ?? 20000;
     const ARC = 4300;
+    // (CLASP-5) THE WALK-AWAY NEVER STEALS THE HANDSHAKE. The twist onset
+    // keyed to "the last onset that leaves the arc room" — with a sparse
+    // sentence structure that onset could be t=0, and the listener TURNED
+    // AND WALKED DURING THE GRIP (the U6 probe caught it: bWalk true at
+    // 900ms, the second figure 340px from his clasp, reach clamp 342px).
+    // The twist must land AFTER the handshake's release + step-forward:
+    // the grip owns the floor first, the speaker steps, THEN the
+    // walk-away beat plays on the beat's own twist line.
+    const POST_SHAKE = 2300;
     let twist = -1;
     for (let i = onsets.length - 1; i >= 0; i--) {
-      if (beatDur - onsets[i] >= ARC) { twist = onsets[i]; break; }
+      if (onsets[i] >= POST_SHAKE && beatDur - onsets[i] >= ARC) { twist = onsets[i]; break; }
     }
-    if (twist < 0 && beatDur >= ARC) twist = beatDur - ARC;
+    if (twist < 0 && beatDur - POST_SHAKE >= ARC) twist = Math.max(POST_SHAKE, beatDur - ARC);
     if (twist >= 0) {
       const awayDur = 1500, holdDur = 900, backDur = 1600;
       const tSince = t - twist;
@@ -799,18 +808,66 @@ export function duoCounselScene(g: SceneCtx): void {
   // → the speaker steps half-pace forward on his first sentence. The
   // film's longest scene (48.4s) no longer opens on a frozen clasp;
   // three visible events land inside the first 4 seconds.
+  // (CLASP-1) THE CLASP IS SOLVED FROM THE RIG, NOT SEATED. The old
+  // contact was a hard-coded 0.452W point: the Skeptic's 0.62W stance put
+  // the two near shoulders ~505px apart against ~440px of combined arm
+  // reach — geometrically impossible to clasp, and the rig's silent reach
+  // clamp parked both hands short (the bug that shipped four
+  // "panel-verified" rounds). The clasp point is now DERIVED: both near
+  // shoulders (origin + 26.8·rig) and both arms' max extension
+  // (86·rig·0.985, the rig's own clamp) define the reachable band; the
+  // clasp seats at the band's midpoint so both hands land on ONE point.
+  // (CLASP-2) THE SKEPTIC CLOSES THE STANCE. The stance closes just
+  // enough that the band exists with ≥12px of slack per arm — a man
+  // stepping in for a grip, not a teleport. (CLASP-3) THE FOUNDER GRIPS
+  // TOO: the host's contact chain gains the roles branch — both hands
+  // land on the same seat, the grip is mutual.
+  // (F-19 / AN-1) THE SHAKE IS A HANDSHAKE, NOT A TREMOR. The old bob
+  // was sin(t/120)·4 — a ±4px vibration at ~4.2Hz; a handshake reads at
+  // 2–3Hz with ±10–16px full-arm arcs. The clasp now pumps at 2.5Hz
+  // (400ms period) with a ±13px vertical arc, plus the anticipatory lift
+  // into the grip (the first 250ms) and the settle at release — the
+  // film's one two-character emotional beat finally moves like one.
   let shakeContact: { x: number; y: number; hand?: string; bend?: 1 | -1 } | undefined;
   let rolesStep = 0;
+  // (CLASP-2) the Skeptic's roles-mode stance — assigned inside the shake
+  // block from the reach-band solve, consumed by the draw call below.
+  let rolesHeirX = W * 0.62;
   if (mode === 'roles') {
     const SH0 = 500, SH1 = 1700;
+    // (CLASP-1) the shake runs BEFORE any speaker step, so the geometry
+    // is static for the whole grip: both rigs at their rest scale.
+    const hostRigShake = 2.62;
+    const heirRigShake = 2.59;
+    const hostShX = W * 0.285 + 26.8 * hostRigShake;
+    const rHost = 86 * hostRigShake * 0.985;
+    const rHeir = 86 * heirRigShake * 0.985;
+    // (CLASP-2) close the stance only as far as the reach band demands:
+    // shoulder separation = rHost + rHeir − 24 (≥12px slack per arm).
+    const needSep = rHost + rHeir - 24;
+    const curSep = (W * 0.62 - 26.8 * heirRigShake) - hostShX;
+    rolesHeirX = curSep > needSep
+      ? hostShX + 26.8 * heirRigShake + needSep
+      : W * 0.62;
+    // the clasp seats at the midpoint of the two near shoulders
+    const claspX = (hostShX + (rolesHeirX - 26.8 * heirRigShake)) / 2;
     const shakeY = groundY - H * 0.315;
     if (t >= SH0 && t < SH1) {
-      const bob = Math.sin((t - SH0) / 120) * 4;
-      shakeContact = { x: W * 0.452, y: shakeY + bob, hand: 'grip' };
+      const ts = t - SH0;
+      // (F-19) the handshake pump: 2.5Hz, ±13px, with a 250ms
+      // anticipatory lift INTO the grip and an ease-out settle into the
+      // pump's arc — the arm arrives, then the grip pumps.
+      const liftIn = easeOutCubic(clamp01(ts / 250));
+      const pump = Math.sin((ts - 250) / 400 * Math.PI * 2) * 13 * clamp01((ts - 250) / 180);
+      const bob = -10 * (1 - liftIn) + pump * liftIn;
+      shakeContact = { x: claspX, y: shakeY + bob, hand: 'grip' };
     }
+    // (CLASP-4 companion) the step-forward is the RELEASE beat: the grip
+    // owns the hand for the whole 1.2s shake, the speaker steps on the
+    // sentence after release — never mid-grip.
     const ons0 = g.sentenceOnsets ?? [];
-    const onset0 = ons0.length ? ons0[0] : 700;
-    rolesStep = 60 * easeOutCubic(clamp01((t - onset0) / 600));
+    const onset0 = Math.max(SH1, ons0.length ? ons0[0] : SH1);
+    rolesStep = t >= SH1 ? 60 * easeOutCubic(clamp01((t - onset0) / 600)) : 0;
   }
   // the LISTENER reacts (host listens when the second owns the line)
   if (speaker2 && !bWalk) {
@@ -837,6 +894,8 @@ export function duoCounselScene(g: SceneCtx): void {
   const heirRigFinal = 2.59 * (speaker2 ? 1.035 : 1.0);
 
   // the host — near, key-lit
+  // (U4b/LX-1) THE FIGURE CASTS: the wall-shadow pass rides the subject
+  // inside the rig (one site covers every figure in the film).
   subjectHalo(ctx, W * 0.30, H * 0.44, W * 0.2, speaker2 ? 0.8 : 1.25);
   drawStickmanV3(ctx, W * 0.285 + (mode === 'roles' && !speaker2 ? rolesStep : 0), groundY, hostRig, t, {
     pose: poseHost,
@@ -875,7 +934,12 @@ export function duoCounselScene(g: SceneCtx): void {
         // walking heir's swing can never overlap it (frame 33: two hands
         // meeting at one point over nothing)
         ? { x: W * 0.285 + 30 * hostRig, y: deskEdgeY(H) - 10, hand: 'palm', bend: 1 }
-        : undefined,
+        // (CLASP-3) THE FOUNDER GRIPS TOO: the roles branch lands the
+        // host's near hand ON the same derived clasp seat — the grip is
+        // mutual, not one arm reaching into space.
+        : mode === 'roles' && shakeContact
+          ? { x: shakeContact.x, y: shakeContact.y, hand: 'grip', bend: 1 }
+          : undefined,
   });
   // the second figure — the Heir / the Skeptic, in THEIR material.
   // (P3.3c) the LISTENER reacts: when the host owns the line, the
@@ -908,7 +972,7 @@ export function duoCounselScene(g: SceneCtx): void {
   const heirPoseFinal = payoffK > 0.01
     ? blendPose(bWalk ? POSES.walkPose : poseB, POSES.shock, payoffK)
     : (bWalk ? POSES.walkPose : poseB);
-  drawStickmanV3(ctx, bWalk ? bWalk.x : (mode === 'roles' && speaker2 ? heirX - rolesStep : heirX), groundY, heirRigFinal, t + 600, {
+  drawStickmanV3(ctx, bWalk ? bWalk.x : (mode === 'roles' ? rolesHeirX - (speaker2 ? rolesStep : 0) : heirX), groundY, heirRigFinal, t + 600, {
     pose: heirPoseFinal,
     register: 'wry', // (U8/CD-1) the Skeptic's dry resting face — the duo's casting read
     walkPhase: bWalk?.phase,
@@ -1789,7 +1853,9 @@ export function endScreenScene(g: SceneCtx): void {
   ctx.save();
   ctx.globalAlpha = subP;
   setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR), 800);
-  const label = 'SUBSCRIBE \u00b7 THE SERIES CONTINUES';
+  // (STANDALONE) the film ships as one standalone video — the ask carries
+  // the channel, not a series promise.
+  const label = 'SUBSCRIBE \u00b7 THE NEXT FILM IS COMING';
   const lw = ctx.measureText(label).width;
   const bw = lw + 150;
   const bx = W * 0.715 - bw / 2; // (U-P7) the ask lives on the RIGHT half, beside the saved artifact

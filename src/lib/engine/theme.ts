@@ -98,9 +98,16 @@ export const PALETTE: Palette = {
   endure: '#3E9C77',
   endureSoft: '#274A3E',
   fail: '#C26253',
-  failSoft: '#4A2A28',
+  // (F-34 / CO-1) THE CHAPTER JOURNEY REGISTERS ON A PHONE. The ledger
+  // acts (steelSoft) and the case acts (failSoft) sat within a few
+  // percent of luminance — the "room changes" story never landed at
+  // mobile bitrate. The two families now sit a visible step apart: the
+  // ledger walls lift one cooler step, the case walls sink one warmer
+  // plum step — both stay inside the never-black, always-warm law and
+  // BOTH raise contrast for the ivory ink they carry.
+  failSoft: '#3D1F22',
   steel: '#7E93B8',
-  steelSoft: '#2A3850',
+  steelSoft: '#31415F',
   // neutrals
   shadow: '#060B14',
   grid: '#2A3A56',
@@ -154,9 +161,25 @@ export const PANEL_INK = {
 } as const;
 
 export function typeFloorWarn(site: string, size: number): void {
-  if (process.env.NODE_ENV !== 'production' && typeof console !== 'undefined') {
+  // (F-39 / QC-3) THE FLOOR LOG IS A SUMMARY, NOT SPAM. The default render
+  // printed one stdout line per clamp per frame — thousands of lines a
+  // film — while ESTATE_STRICT users got hard throws. The counter records
+  // per site; typeFloorSummary() prints ONE line at render end, and
+  // ESTATE_TYPE_LOG=1 restores the per-hit verbose log for debugging.
+  TYPE_FLOOR_HITS.set(site, (TYPE_FLOOR_HITS.get(site) ?? 0) + 1);
+  if (process.env.ESTATE_TYPE_LOG && typeof console !== 'undefined') {
     console.warn(`[theme] TYPE_FLOOR clamp at ${site}: text wanted <${size}px>`);
   }
+}
+
+const TYPE_FLOOR_HITS = new Map<string, number>();
+export function typeFloorSummary(): string {
+  let total = 0;
+  TYPE_FLOOR_HITS.forEach((n) => { total += n; });
+  if (!total) return 'type-floor clamps: 0';
+  const sites: string[] = [];
+  TYPE_FLOOR_HITS.forEach((n, s) => sites.push(`${s}×${n}`));
+  return `type-floor clamps: ${total} (${sites.join(', ')})`;
 }
 
 // (U6 / AR-2 / QC-2) THE FLOOR BECOMES LAW. The dev warning the engine
@@ -564,7 +587,11 @@ export function chip(
     roundRect(ctx, px, y, w, h, h / 2);
     ctx.fill();
     ctx.strokeStyle = rgba(PALETTE.goldDeep, 0.9);
-    ctx.lineWidth = 1.4;
+    // (F-07 / CA-2) THE 1.4PX GOLD HAIRLINE CLASS IS GONE. At CRF 18
+    // mobile bitrate the 1.1–1.4px hardware lines shimmered/aliased. Every
+    // gold hardware hairline now floors at 1.7px — the line reads as one
+    // continuous stroke at 1080p and survives the transcode.
+    ctx.lineWidth = 1.8;
     roundRect(ctx, px + 0.8, y + 0.8, w - 1.6, h - 1.6, h / 2 - 0.8);
     ctx.stroke();
     ctx.fillStyle = PALETTE.ink;
@@ -860,7 +887,7 @@ export function scenePlate(
   roundRect(ctx, wx + 7, wy + 7, ww - 14, wh - 14, 4);
   ctx.stroke();
   ctx.strokeStyle = rgba(PALETTE.gold, 0.3);
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.7; // (F-07) the plate border hairline floors at 1.7px
   roundRect(ctx, wx + 9.5, wy + 9.5, ww - 19, wh - 19, 3);
   ctx.stroke();
   // the family's own engraving inside the mat
@@ -932,7 +959,7 @@ export function scenePlate(
     ctx.lineTo(cx + ww * 0.24, cy - wh * 0.12);
     ctx.stroke();
     // the chains
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.8; // (F-07) hardware hairline floor
     for (const [pxx, pxx2] of [[cx - ww * 0.24, cx - ww * 0.24], [cx + ww * 0.24, cx + ww * 0.24]] as [number, number][]) {
       ctx.beginPath();
       ctx.moveTo(pxx, cy - wh * 0.12);
@@ -1027,7 +1054,7 @@ export function scenePlate(
   roundRect(ctx, cx - plaqueW / 2, plaqueY, plaqueW, 16, 3);
   ctx.fill();
   ctx.strokeStyle = rgba(PALETTE.gold, 0.42);
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.7; // (F-07) the brass plaque border floors at 1.7px
   roundRect(ctx, cx - plaqueW / 2, plaqueY, plaqueW, 16, 3);
   ctx.stroke();
   ctx.restore();
@@ -1093,8 +1120,18 @@ export function paintBg(
     8: PALETTE.key,
   };
   const washColor = tint[washChapter] ?? washMain;
-  glowPool(ctx, W * 0.72, H * 0.28 + drift(t, 2) * 20, W * 0.44, washColor, 0.16);
-  glowPool(ctx, W * 0.12, H * 0.88, W * 0.32, washColor, 0.11);
+  // (F-34 / CO-1) THE WASH CARRIES THE CHAPTER JOURNEY AT DELIVERY
+  // BITRATE. Every act washed at one 0.16 alpha — the ledger acts and the
+  // case acts measured within a few percent of luminance, so the "room
+  // changes" story never registered on a phone. The wash is now
+  // family-weighted: the case files sink one full warm-plum step deeper
+  // (1.35×), the broken-statistic/2026-data acts run cooler and quieter
+  // (0.72×) — the journey reads at 480p while every tone stays inside the
+  // never-black, always-warm law (the case wash LIFTS red, never crushes).
+  const WASH_K: Record<number, number> = { 0: 1.0, 1: 0.72, 2: 0.72, 3: 1.35, 4: 1.0, 5: 1.0, 6: 1.0, 7: 0.9, 8: 1.0 };
+  const washA = 0.16 * (WASH_K[washChapter] ?? 1);
+  glowPool(ctx, W * 0.72, H * 0.28 + drift(t, 2) * 20, W * 0.44, washColor, washA);
+  glowPool(ctx, W * 0.12, H * 0.88, W * 0.32, washColor, washA * 0.69);
 
   // 5. the stage world
   drawStageWorld(ctx, W, H, t);
@@ -1130,7 +1167,7 @@ export function drawRoomRail(
   ctx.save();
   const y = H * 0.052;
   ctx.strokeStyle = rgba(PALETTE.gold, 0.34 * alphaK);
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.8; // (F-07) the room rail's gold hairline floors at 1.8px
   ctx.beginPath();
   ctx.moveTo(W * 0.17, y);
   ctx.lineTo(W * 0.86, y);
@@ -1223,7 +1260,7 @@ export function drawChapterRoom(
   ctx.stroke();
   // the edge's lamp glint — brighter on the key side
   ctx.strokeStyle = rgba('#F2D99A', 0.65);
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.8; // (F-07) the desk-edge glint floors at 1.8px
   ctx.beginPath();
   ctx.moveTo(W * 0.055, deskTop);
   ctx.lineTo(W * 0.40, deskTop);
@@ -1351,7 +1388,7 @@ export function drawDeskFootwell(
   ctx.stroke();
   // the edge's lamp glint
   ctx.strokeStyle = rgba('#F2D99A', 0.65);
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.8; // (F-07) the desk-edge glint floors at 1.8px
   ctx.beginPath();
   ctx.moveTo(x0, deskTop);
   ctx.lineTo(Math.min(x1, W * 0.40), deskTop);

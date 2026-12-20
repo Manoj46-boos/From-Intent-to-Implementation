@@ -143,6 +143,7 @@ export function resetGuard(context = ''): void {
   NO_OVERLAP_SITES.length = 0;
   WORK_ZONES.length = 0;
   GATE_HITS.length = 0; // (U-8) the gate list is per-frame like the guard
+  EXEMPTION_REPORT.clear(); // (F-38) the exemption report is per-frame too
   CAM = null;
 }
 
@@ -272,6 +273,13 @@ const NO_OVERLAP_SITES: { id: string; x: number; y: number; w: number; h: number
 // occlusion). A body parked on the paper OUTSIDE a declared window
 // still fails.
 const WORK_ZONES: { id: string; x: number; y: number; w: number; h: number }[] = [];
+
+// (F-38 / QC-1) THE EXEMPTION REPORT — every guard pass that SKIPPED a
+// check (work zones, intent pads) is counted here per frame. qa-sweep and
+// the probe print the report, so an exemption is a visible QA fact.
+const EXEMPTION_REPORT = new Map<string, number>();
+export function exemptionReport(): [string, number][] { return [...EXEMPTION_REPORT.entries()]; }
+export function resetExemptionReport(): void { EXEMPTION_REPORT.clear(); }
 export function declareWorkZone(id: string, x: number, y: number, w: number, h: number): void {
   if (!collisionGuard.enabled) return;
   WORK_ZONES.push({ id, x, y, w, h });
@@ -355,7 +363,21 @@ export function collectViolations(): Violation[] {
       const fcx = f.x + f.w / 2;
       const fcy = f.y + f.h / 2;
       const inWork = WORK_ZONES.some((z) => fcx >= z.x && fcx <= z.x + z.w && fcy >= z.y && fcy <= z.y + z.h);
-      if (inWork) continue;
+      // (F-38 / QC-1) THE EXEMPTIONS ARE COUNTED, NOT SILENT. Walk-head
+      // zones, work zones and intent pads all PASSED BY EXEMPTION — which
+      // is exactly how the broken handshake survived four "panel-verified"
+      // rounds while the guard stayed green. Every skipped check lands in
+      // the exemption report; qa-sweep and the probe print it, so an
+      // exemption is a visible QA fact, never a silent one.
+      if (inWork) {
+        const z = WORK_ZONES.find((zz) => fcx >= zz.x && fcx <= zz.x + zz.w && fcy >= zz.y && fcy <= zz.y + zz.h)!;
+        const key = `${z.id}`;
+        EXEMPTION_REPORT.set(key, (EXEMPTION_REPORT.get(key) ?? 0) + 1);
+        continue;
+      }
+      if (intentPad !== null) {
+        EXEMPTION_REPORT.set('intent-pad', (EXEMPTION_REPORT.get('intent-pad') ?? 0) + 1);
+      }
       if (isDisc && !wideDisc) {
         const ccx = f.x + f.w / 2;
         const ccy = f.y + f.h / 2;

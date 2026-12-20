@@ -28,12 +28,8 @@ const arg = (name, def = undefined) => {
 const flag = (name) => process.argv.includes(`--${name}`);
 
 if (flag('rebuild') || !fs.existsSync(path.join(BUILD, 'director.js'))) {
-  const files = [
-    'easing', 'theme', 'stage', 'collision', 'composition', 'effects', 'particles',
-    'stickman', 'stickman-v3', 'charts', 'textfx', 'scene-context', 'scene-props',
-    'score', 'audio', 'timeline', 'script-data', 'scenes-host', 'scenes-data', 'scenes-text',
-    'scene-registry', 'director',
-  ].map((f) => path.join(REPO, 'src', 'lib', 'engine', f + '.ts'));
+  // (F-40) the compile list lives in ONE place — tools/engine-files.mjs
+const files = engineFiles(REPO);
   execSync(
     ['node_modules/.bin/tsc', ...files,
       '--outDir', BUILD, '--module', 'commonjs', '--moduleResolution', 'node',

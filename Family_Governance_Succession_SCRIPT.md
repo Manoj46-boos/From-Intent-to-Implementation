@@ -1,5 +1,5 @@
 # FAMILY GOVERNANCE & SUCCESSION — "The Soft Side of Wealth"
-## Full Production Script · Episode 5 · Premium Long-Form Finance
+## Full Production Script · Premium Long-Form Finance (standalone)
 
 ---
 
@@ -75,7 +75,7 @@ Ninety-six years earlier, the Commodore had died leaving roughly one hundred mil
 
 This video is about those conversations — the governance of families, the unglamorous paperwork that decides whether a fortune is an inheritance or an episode. And two warnings before we start. First: the most famous statistic in this entire field — the one your private banker has probably put in front of you — does not survive scrutiny. I'll show you why, and what replaces it. Second: later in this video, a family that did the exact opposite of what the industry recommends — and won anyway.
 
-`[CARD: EPISODE 5 — FAMILY GOVERNANCE & SUCCESSION]`
+`[CARD: FAMILY GOVERNANCE & SUCCESSION]`
 
 Let's start with the number everyone quotes.
 
@@ -326,9 +326,9 @@ In 1973, a hundred and twenty Vanderbilts gathered, and the fortune was gone. Th
 
 If you've lived through a succession — smooth or ugly — tell me in the comments which of the five questions your family would have failed. No names needed. Those comments make this channel sharper. And if someone in your family keeps saying "we'll deal with all this later" — send them this video. "Later" is a strategy only if you're immortal.
 
-`[VISUAL: End screen — next episode in series + subscribe. 8 seconds max.]`
+`[VISUAL: End screen — next film + subscribe. 8 seconds max.]`
 
-Next in this series: *[next episode title]*. And the full source ledger — every report, every study, every number in this video — is in the description. Check my footnotes. That's the whole point.
+If this earned your subscribe, the next film is already on the channel. And the full source ledger — every report, every study, every number in this video — is in the description. Check my footnotes. That's the whole point.
 
 `[END]`
 
@@ -338,7 +338,7 @@ Next in this series: *[next episode title]*. And the full source ledger — ever
 
 ### YouTube description (copy-paste ready)
 
-> The most-quoted statistic in wealth management — "70% of families lose their wealth by the second generation" — traces back to a 1987 study of 200 Illinois manufacturers. This episode checks the footnote, rebuilds the argument on verified 2026 data (Citi, UBS, UBS×Agreus, Sun Life, Lombard Odier×HEC, Cerulli, AlTi×Campden), and walks through the case files: Gucci vs Hermès, the Pritzker exception, the Rockefeller definition problem, and Lee Kum Kee's rulebook. Then it argues the other side — because governance is insurance, not alpha, and most families are sold the wrong policy.
+> The most-quoted statistic in wealth management — "70% of families lose their wealth by the second generation" — traces back to a 1987 study of 200 Illinois manufacturers. This film checks the footnote, rebuilds the argument on verified 2026 data (Citi, UBS, UBS×Agreus, Sun Life, Lombard Odier×HEC, Cerulli, AlTi×Campden), and walks through the case files: Gucci vs Hermès, the Pritzker exception, the Rockefeller definition problem, and Lee Kum Kee's rulebook. Then it argues the other side — because governance is insurance, not alpha, and most families are sold the wrong policy.
 >
 > **CHAPTERS**
 > 00:00 The Vanderbilt reunion

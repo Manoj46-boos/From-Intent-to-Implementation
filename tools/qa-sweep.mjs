@@ -37,6 +37,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, registerFont } from 'canvas';
 
@@ -67,6 +68,8 @@ const { splitSentences } = require(path.join(BUILD, 'easing.js'));
 const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
 const { drawFrame, groupLengthStats, collisionGuard } = require(path.join(BUILD, 'director.js'));
 const { familyOf } = require(path.join(BUILD, 'composition.js'));
+// (F-38 / QC-1) the exemption report the guard now keeps
+const { exemptionReport } = require(path.join(BUILD, 'collision.js'));
 // (U11 / QC-2) the runtime ledgers the new gates read
 const { interactionLedger, resetInteractionLedger } = require(path.join(BUILD, 'stickman-v3.js'));
 const theme11 = require(path.join(BUILD, 'theme.js'));
@@ -159,6 +162,10 @@ const rows = [];
 const guardHits = [];
 const goldHits = [];
 const handHits = [];
+// (F-38 / QC-1) THE EXEMPTION LEDGER — every guard pass that skipped a
+// check (work zones, intent pads) is aggregated across the sweep and
+// printed in the gate report: exemptions are visible QA facts.
+const exemptionTotals = new Map();
 let prevPooled = null;
 collisionGuard.enabled = RUN_GUARD;
 // (U11 / QC-2) THE TWO NEW SWEEP GATES' STATE. The gold-mass budget and
@@ -172,6 +179,9 @@ for (let t = 0; t < tl.durationMs; t += STEP) {
   const violations = drawFrame(ctx, tl, t, OPTS);
   if (RUN_GUARD && violations && violations.length) {
     guardHits.push({ t, v: violations.slice(0, 4).map((x) => `${x.id}:${x.kind}@${x.depth}px`) });
+  }
+  if (RUN_GUARD) {
+    for (const [k, v] of exemptionReport()) exemptionTotals.set(k, (exemptionTotals.get(k) ?? 0) + v);
   }
   // (U11) THE GOLD-MASS BUDGET — the frame may carry ONE bright mass.
   // Warm-gold family pixels (r>150, g>105, b<150, r>b) over the frame's
@@ -324,7 +334,7 @@ const anchorFails = flowAnchorLog.filter((l) => !l.inside);
 // (c) the hand-on-data + gold-budget frames collected in the loop.
 const gatesBad = !dockOk || anchorFails.length > 0 || goldHits.length > 0 || handHits.length > 0;
 
-const bad = sparseStreaks.length > 0 || frozen.length > 0 || (RUN_GUARD && guardHits.length > 0) || (RUN_PACE && !paceOk) || gatesBad;
+let bad = sparseStreaks.length > 0 || frozen.length > 0 || (RUN_GUARD && guardHits.length > 0) || (RUN_PACE && !paceOk) || gatesBad;
 // ── 5. report ─────────────────────────────────────────────────────────────
 const withDiff = rows.filter((r) => r.diff !== null);
 const lines = [
@@ -342,7 +352,8 @@ const lines = [
 ];
 if (RUN_GUARD) {
   lines.push('', `OCCLUSION GUARD (U1): ${guardHits.length} frames with violations`,
-    ...guardHits.slice(0, 30).map((h) => `  ${(h.t / 1000).toFixed(1)}s  ${h.v.join(', ')}`));
+    ...guardHits.slice(0, 30).map((h) => `  ${(h.t / 1000).toFixed(1)}s  ${h.v.join(', ')}`),
+    '', `EXEMPTION REPORT (F-38/QC-1): ${[...exemptionTotals.entries()].map(([k, v]) => `${k}×${v}`).join(', ') || 'none'}`,);
 }
 lines.push('',
   `STYLE LAW GATES (U11/QC-2):`,
@@ -358,6 +369,23 @@ if (bad) {
 } else {
   lines.push('', 'QA GATE: PASSED');
 }
+
+// (U6 / F-41) THE CLASP PROBE IS PART OF THE GATE LIST. The rig-math bug
+// class (the four-round handshake) dies at CI, not at panel review: the
+// probe renders the staged handshake and asserts both hands land ON the
+// clasp, the grip pumps at handshake rate, and no silent reach failure
+// fired. Skip with --no-clasp (e.g. mid-refactor dry runs).
+if (!process.argv.includes('--no-clasp')) {
+  const probe = spawnSync('node', [path.join(REPO, 'tools', 'probe-clasp-audit.cjs')], {
+    cwd: REPO, encoding: 'utf8', timeout: 300000,
+  });
+  const probeOut = (probe.stdout || '') + (probe.stderr || '');
+  const claspOk = probe.status === 0;
+  lines.push('', `CLASP PROBE (U6/F-41): ${claspOk ? 'PASS' : 'FAIL'}`,
+    ...probeOut.trim().split('\n').slice(-8).map((l) => `  ${l}`));
+  if (!claspOk) bad = true;
+}
+
 fs.writeFileSync(path.join(OUT, 'qa-report.txt'), lines.join('\n') + '\n');
 console.log(lines.join('\n'));
 if (bad) {

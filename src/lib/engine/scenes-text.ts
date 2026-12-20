@@ -21,12 +21,82 @@ import { drawStickmanV3 } from './stickman-v3';
 import { subjectHalo } from './effects';
 import { stageGroundY } from './scenes-host';
 import { narratedReveal, activeRow, rowLiftK, rowDimA } from './narration';
+import { getChapterFamily } from './theme';
+
+/**
+ * (U5 / AD-1) statementFurniture — THE LETTERBOX REGISTER GETS ITS ROOM.
+ * The statement pivots and quotation plates held a serif line on a
+ * near-empty room: the most furniture-free frames of the film landed
+ * exactly where the edit says "cinema" (the letterbox promises a staged
+ * shot and delivered an empty stage — the flattest retention moments sat
+ * where the film is slowest). One piece of STANDING furniture per chapter
+ * family now owns the frame's free lane — the walnut bench-class piece
+ * the audit close already uses, with the family's own accent (the ledger
+ * stacks a bound volume, the case family a document box, the court a
+ * slender pedestal). Low-contrast, low-alpha, off the text block and the
+ * presenter column; deterministic in t.
+ */
+export function statementFurniture(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  family: string,
+  t: number,
+  side: 'left' | 'right'
+): void {
+  const ground = stageGroundY(H);
+  const benchW = W * 0.135;
+  const bx = side === 'left' ? W * 0.045 : W * 0.815;
+  const seatY = ground - H * 0.085;
+  const legH = H * 0.085;
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  // the legs
+  ctx.fillStyle = rgba('#1A1420', 0.92);
+  ctx.fillRect(bx + benchW * 0.10, seatY, W * 0.012, legH);
+  ctx.fillRect(bx + benchW * 0.80, seatY, W * 0.012, legH);
+  // the seat slab — walnut with the key-lit top
+  const g = ctx.createLinearGradient(0, seatY, 0, seatY + H * 0.022);
+  g.addColorStop(0, '#4A3524');
+  g.addColorStop(1, '#2A1E15');
+  ctx.fillStyle = g;
+  ctx.fillRect(bx, seatY, benchW, H * 0.022);
+  // the gold hairline — the film's edge law
+  ctx.strokeStyle = rgba(PALETTE.gold, 0.55);
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(bx, seatY);
+  ctx.lineTo(bx + benchW, seatY);
+  ctx.stroke();
+  // the family accent — ONE object on the bench, in the family's material
+  if (family === 'ledger' || family === 'heirs') {
+    // the bound volume
+    ctx.fillStyle = rgba('#263A63', 0.95);
+    ctx.fillRect(bx + benchW * 0.24, seatY - H * 0.036, benchW * 0.5, H * 0.036);
+    ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(bx + benchW * 0.24, seatY - H * 0.036, benchW * 0.5, H * 0.036);
+  } else if (family === 'case' || family === 'court') {
+    // the case box
+    ctx.fillStyle = rgba('#0E1B30', 0.95);
+    ctx.fillRect(bx + benchW * 0.22, seatY - H * 0.044, benchW * 0.52, H * 0.044);
+    ctx.strokeStyle = rgba(PALETTE.steel, 0.55);
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(bx + benchW * 0.22, seatY - H * 0.044, benchW * 0.52, H * 0.044);
+  } else {
+    // the estate study: the seal weight — the estate's own stamp rest
+    drawSeal(ctx, bx + benchW * 0.5, seatY - H * 0.024, H * 0.017, 1);
+  }
+  ctx.restore();
+}
 
 // ── bigText — the display statement ─────────────────────────────────────────
 // (B17/B19) the old cut held 10–20s on two lines of text in an empty room
 // — sparse plus static plus unlit reads as an unfinished slide. The beat
 // now gets the figure and one prop: the presenter stands into the right
 // third and the type block sits left-of-center.
+// (U5) the letterbox register also gets its standing furniture (AD-1) —
+// one bench-class piece per chapter family in the lane opposite the text.
 export function bigTextScene(g: SceneCtx): void {
   const { ctx, W, H, t, d } = g;
   const s = g.s;
@@ -51,6 +121,10 @@ export function bigTextScene(g: SceneCtx): void {
   // rule, guard rect, seal target, walk origin) rides the same flag.
   const alt = g.chapterIdx % 2 === 1;
   const textCx = W * (alt ? 0.58 : 0.42);
+  // (U5 / AD-1) THE ROOM GETS ITS BENCH. The letterbox register's free
+  // lane carries the chapter family's standing furniture — the staged
+  // shot the cinema bars promise, no longer an empty stage.
+  statementFurniture(ctx, W, H, getChapterFamily() ?? 'estate', t, alt ? 'right' : 'left');
   ctx.save();
   // (FRAME-AUDIT U4 / FLAW-10) THE FADE-IN DEAD FRAME IS GONE. The old
   // block cut in at 0.35 alpha — for ~0.8-1s after every hard cut the
@@ -221,6 +295,9 @@ export function quoteCardScene(g: SceneCtx): void {
   paintBg(ctx, W, H, t, g.chapterTone);
   // (gate 8) the quotation hold breathes on the cadence clock
   cadencePulse(ctx, W, H, t, 23);
+  // (U5 / AD-1) the quotation plate gets its room: the standing furniture
+  // owns the free left lane (the plate owns center, the witness the right).
+  statementFurniture(ctx, W, H, getChapterFamily() ?? 'estate', t, 'left');
   const plateW = W * 0.58;
   const plateH = H * 0.44;
   // (L-15) the plate's own lane geometry, defined before every use
@@ -339,6 +416,17 @@ export function quoteCardScene(g: SceneCtx): void {
   });
   ctx.restore();
   goldMotes(ctx, W, H, t, 0.5);
+  // (U5 / AD-2) THE QUOTATION GETS ITS SEAL — the statement-beat rule
+  // routed through EVERY statement scene. The quotation plate held no
+  // metaphor the figure acts on; the estate's ghost seal now hangs in
+  // the margin between the plate's right edge and the witness's column
+  // (inside the honest reach), the palm DIMS it on arrival, the rings
+  // fire at the seat, and the hold's back half SHEARS it — the witness
+  // acts on the quotation, the plate is sealed, not decorated.
+  const s12qDur = g.beatP > 0.001 ? g.t / g.beatP : g.d;
+  const reT0q = Math.max(12000, s12qDur * 0.55);
+  const rePq = easeOutCubic(clamp01((t - reT0q) / 620));
+  const sealQ = statementSeal(g, W * 0.80, H * 0.27, 110, rePq);
   // ── (B34) THE PRESENTER OWNS THE HOLD: quoteCard ran 15-45s holds on
   // text alone in an empty room — the film's own presence rule was
   // bypassed exactly on its longest static holds. The Counselor now
@@ -405,12 +493,18 @@ export function quoteCardScene(g: SceneCtx): void {
       // plate's edge through the quote, then RE-STAGES to the underline
       // strip once the ink underline draws (the hold's second act) — the
       // hand follows the beat's own emphasis.
+      // (U5 / AD-2) the first act targets THE SEAL — the palm dims the
+      // metaphor on arrival (the statement-beat rule, routed here too).
       pointAt: t > 1150
         ? (t > 6200
             ? { x: px + 90, y: qTopSafe + (qLines2 - 1) * qSizeSafe * 1.18 + qSizeSafe * 0.2 - 26, w: 210, h: 22, hand: 'palm' as const }
-            : { x: px + plateW + 24, y: py + plateH * 0.55, w: 14, h: plateH * 0.42, hand: 'palm' as const })
+            : { x: sealQ.x, y: sealQ.y, w: sealQ.w, h: sealQ.h, hand: 'palm' as const })
         : undefined,
     });
+    // (U5 / AD-2) the seal's seat events — the same stamps the bigText
+    // pivots fire under the arriving palm.
+    if (t >= 1150 && t < 1670) impactRing(ctx, sealQ.x + sealQ.w / 2, sealQ.y + sealQ.h / 2, t - 1150, 60, 340);
+    if (t >= 1150 && t < 1850) sealRing(ctx, sealQ.x + sealQ.w / 2, sealQ.y + sealQ.h / 2, 250, t - 1150);
   }
 }
 

@@ -54,7 +54,8 @@ export const AUDIT_QUESTIONS: { q: string; kicker: string }[] = [
  * number-led titles out-pull concept titles in this band — the film ships
  * as the report's own example, with the concept title as the subtitle.
  * The kaggle-render metadata (and any packaging copy) reads this constant;
- * the in-film chapter cards keep the episode branding.
+ * the film is a STANDALONE video — no series/episode numbering in the
+ * packaging, the cards or the end screen.
  */
 export const FILM_TITLE = 'The 50% Ring That Saved Herm\u00e8s \u2014 Family Governance & Succession';
 
