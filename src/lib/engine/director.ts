@@ -13,7 +13,7 @@ import {
   PALETTE, rgba, setChapterFamily, chapterFamilyFor, setWashChapter,
   getChapterFamily, drawRoomRail, sealWatermark,
   vignette, paintBg, setFont, FONT_UI, LABEL_FLOOR, fitText, type RoomTone, type ChapterFamily, drawSpaced,
-  estateCard, drawOnReveal } from './theme';
+  estateCard, drawOnReveal, glowPool } from './theme';
 import {
   camState, drawGrain, silkWipe, letterbox, lampBloom, lightSweep,
   impactRing, microShake, scalePunch, inkDissolve, glints, drawRule, cadencePulse,
@@ -351,12 +351,14 @@ function cameraFor(
   }
   ctx.save();
   if (isLast) {
-    // the pull-out
-    const s = 1.0 + 0.015 * (1 - p);
+    // the pull-out — (F-ED4) and on the end screen a slow 6% push with a
+    // 30px lateral drift over the hold: the card was a frozen frame for 12 s
+    const endK = sceneType === 'endScreen' ? 1 : 0;
+    const s = (1.0 + 0.015 * (1 - p)) * (1 + 0.06 * easeInOutSine(p) * endK);
     ctx.translate(960, 540);
     ctx.scale(s, s);
     ctx.translate(-960, -540);
-    ctx.translate(drift(gt, 3) * 6, drift(gt, 9) * 6);
+    ctx.translate(drift(gt, 3) * 6 + 30 * easeInOutSine(p) * endK, drift(gt, 9) * 6);
   } else if (sceneType === 'bigText' || sceneType === 'stampCard' || sceneType === 'quoteCard' || sceneType === 'auditCard') {
     // the statement lock — a hold that PUSHES on each spoken line
     // (FRAME-AUDIT U4 / FLAW-D1a) the statement register gains the parity
@@ -364,9 +366,12 @@ function cameraFor(
     // ease right, ±30px over the segment's life. The static lock was the
     // pacing contract's own blind spot — statement recompositions re-framed
     // the SAME composition. 30px < the 96px bg bleed, no edge is exposed.
-    const s = 1.015 + push * 0.026;
-    const panDir2 = groupIdx % 2 === 0 ? -1 : 1;
-    const pan2 = panDir2 * 30 * easeInOutSine(clamp01(p * 1.25));
+    // (U3a / F-ED3b) statements alternate TWO framings per layout too: even
+    // groups wide and 80px right, odd groups 4.5% tighter and 80px left.
+    const oddS = groupIdx % 2 === 1;
+    const s = (1.015 + push * 0.026) * (oddS ? 1.045 : 1);
+    const panDir2 = oddS ? -1 : 1;
+    const pan2 = panDir2 * 80 * easeInOutSine(clamp01(p * 1.25)); // (U3a)
     ctx.translate(960 + drift(gt, groupIdx) * 5 + pan2, 540 + drift(gt, groupIdx + 40) * 5);
     ctx.scale(s, s);
     ctx.translate(-960, -540);
@@ -387,12 +392,24 @@ function cameraFor(
     // frame center — the held document rests at ~0.53W/0.49H, the frame's
     // center mass, so the lens commits to it — plus a small pivot drift
     // toward the document's seat.
-    const breath = (1 + Math.sin((gt / 7000) * Math.PI * 2) * 0.007 + push * 0.016) * (1 + 0.060 * reactWin) * (1 + 0.050 * docPush);
+    // (F-SB1 / U3b) THE HOST FAMILY RE-FRAMES TOO. The long host-family holds
+    // (case files, audit rows) ran on the breath alone — one framing for
+    // 40s. Each 11.5s group now pans 70px toward its parity side and opens
+    // 4% tighter on odd groups, easing over the group's life.
+    // (round-3 review) the host family's figure stands at the LEFT of the
+    // frame: a leftward pan pushed his cane off the edge in c3-gucci. The
+    // re-frame here is rightward on even groups and scale-only on odd ones.
+    const oddH = groupIdx % 2 === 1;
+    const panH = (oddH ? 0 : 60) * easeInOutSine(clamp01(p * 1.25));
+    const breath = (1 + Math.sin((gt / 7000) * Math.PI * 2) * 0.007 + push * 0.016) * (1 + 0.060 * reactWin) * (1 + 0.050 * docPush) * (oddH ? 1.04 : 1);
     const docOx = 56 * docPush;
     const docOy = -11 * docPush;
-    ctx.translate(960 + docOx, 540 + docOy);
+    // the zoom pivots on the HOST COLUMN (x ≈ 260), not the frame centre:
+    // the host family's figure stands at the left edge, and a centre
+    // zoom pushed his cane off the frame (c3-gucci, round-3 review)
+    ctx.translate(260 + docOx + panH, 540 + docOy);
     ctx.scale(breath, breath);
-    ctx.translate(-960, -540);
+    ctx.translate(-260, -540);
     ctx.translate(Math.sin((gt / 9000) * Math.PI * 2 + h * 6) * 15, Math.cos((gt / 11000) * Math.PI * 2) * 11);
   } else {
     // (U20/M6/U4) the data push — the per-sentence onset push rises to
@@ -413,9 +430,12 @@ function cameraFor(
     // (U7b / AN-1) the insert (hoisted above) also commits the data
     // branch's lens — the same 5% push, capped with the branch's other
     // camera events.
+    // (U3a) PARITY RE-FRAMING: odd groups open 5.5% tighter than even ones
+    // (the pacing benchmark: a re-frame every 6–11 s).
+    const odd = groupIdx % 2 === 1;
     const s = Math.min(
-      (1 + push * 0.024) * (1 + 0.012 * p) * (1 + 0.020 * fw) * (1 + 0.050 * docPush),
-      1.085
+      (1 + push * 0.024) * (1 + 0.012 * p) * (1 + 0.020 * fw) * (1 + 0.050 * docPush) * (odd ? 1.055 : 1),
+      1.14
     );
     const fdx = foc.x - 960;
     const fdy = foc.y - 540;
@@ -432,8 +452,11 @@ function cameraFor(
     // visibly different framings, so a 40s beat recomposes without
     // touching a line of scene layout. 34px < the 96px bg bleed, so no
     // edge is ever exposed.
-    const panDir = groupIdx % 2 === 0 ? -1 : 1;
-    const pan = panDir * 34 * easeInOutSine(clamp01(p * 1.25));
+    // (U3a) two framings per layout: even groups sit wide and 70px right;
+    // odd groups sit 5.5% tighter and 90px left — a 160px relative shift
+    // plus a scale change. The tight framing pans LEFT so right-hand column
+    // text stays inside the picture.
+    const pan = (odd ? -90 : 70) * easeInOutSine(clamp01(p * 1.25));
     ctx.translate(960 + dxs + ox + pan, 540 + oy);
     ctx.scale(s, s);
     ctx.translate(-960, -540);
@@ -757,7 +780,7 @@ export function drawFrame(
           // continuous dim curve (outgoing exhale → dimmed still → wipe),
           // no stacking, no muddy window. The plate keeps its focus.
           const pvK = 1 + 0.015 * (1 - Math.pow(1 - wipeP, 3));
-          ctx.globalAlpha = 0.68;
+          ctx.globalAlpha = 1.0; // (F-CO1) the incoming still draws at full strength — the pre-dip owns the whole turn
           ctx.translate(960, 540);
           ctx.scale(pvK, pvK);
           ctx.translate(-960, -540);
@@ -768,6 +791,11 @@ export function drawFrame(
       }
       if (!drew) paintBg(ctx, 1920, 1080, t, chapterTone);
     } else {
+      // (F-LT3) STATEMENTS GET THE FILM'S BRIGHT FRAME. The statement
+      // register drew on the same navy walls as the data beats — the film
+      // had no bright frame anywhere in 12.5 minutes. A warm key pool sits
+      // behind the type, so the statement reads as the lit page.
+      if (familyOf(sceneType) === 'statement') glowPool(ctx, 960, 520, 760, PALETTE.key, 0.30);
       drawer(g);
     }
   } catch (err) {
@@ -835,7 +863,11 @@ export function drawFrame(
     const nextCut = tl.chapterCards.find((c) => t < c.startMs && c.startMs - t <= 280);
     if (nextCut) {
       const dip = clamp01((t - (nextCut.startMs - 280)) / 280);
-      ctx.fillStyle = rgba('#0C1830', 0.32 * (dip * dip));
+      // (F-CO1) ONE DIM CURVE: the pre-dip eases to 14% (was 32%) and the
+      // incoming preview draws at full strength — the turn no longer stacks
+      // two veils into a dark, muddy window (min luminance ≥60% of the
+      // outgoing scene's).
+      ctx.fillStyle = rgba('#0C1830', 0.14 * (dip * dip));
       ctx.fillRect(0, 0, 1920, 1080); // (U1/S-01) design dims inside the design-grid save
     }
   }
@@ -890,7 +922,7 @@ export function drawFrame(
   // on the wall beats; every other scene keeps the full grade.
   vignette(ctx, 1920, 1080, sceneType === 'portraitWall' ? 0.35 : 1); // (U1/S-01) design dims — the grade covers the full frame at every canvas size
   // (U7/F-23) the grain's alpha drops to 0.30 and its tile clock slows 4x (see effects.drawGrain)
-  drawGrain(ctx, 1920, 1080, 0.30, t); // (U1/S-01)
+  drawGrain(ctx, 1920, 1080, 0.12, t); // (U1/S-01) (F-LD3) 0.30 → 0.12: grain stops masking micro-motion
 
   // (L7/U4-5) THE CINEMA FRAMING IS REAL: statement beats and the two
   // full-frame interrupt beats carry the letterbox the director already
@@ -917,17 +949,10 @@ export function drawFrame(
     if (hit !== undefined) {
       const ageI = t - hit;
       const k = Math.min(clamp01(ageI / 260), clamp01((1200 - ageI) / 220));
-      letterbox(ctx, 1920, 1080, k, 0.075); // (U1/S-01)
-      if (k > 0.35) {
-        ctx.save();
-        ctx.globalAlpha = clamp01((k - 0.35) / 0.65) * 0.95;
-        setFont(ctx, FONT_UI, Math.max(30, LABEL_FLOOR + 2), 800);
-        ctx.fillStyle = PALETTE.goldDisplay;
-        ctx.textBaseline = 'middle';
-        const chLine = tl.chapters.find((c) => t >= c.startMs && t < c.endMs) ?? tl.chapters[chapterIdx];
-        drawSpaced(ctx, (chLine?.title ?? 'THE ESTATE LEDGER').toUpperCase(), 960, 540, 6, 'center'); // (TEXT-03) drawSpaced · (U1/S-01) design seat
-        ctx.restore();
-      }
+      letterbox(ctx, 1920, 1080, k, 0.045); // (U1/S-01) (F-MG4) bars only — thin enough to leave the data area readable
+      // (F-MG4) NO TITLE OVER THE DATA. The interject used to print the
+      // chapter title across the live data area for 1.2 s; the re-cut is now
+      // the bars alone — a breath in the room's framing, not an occlusion.
     }
   }
 

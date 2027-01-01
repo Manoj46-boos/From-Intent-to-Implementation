@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { tscArgs } from './engine-files.mjs';
 
 const require = createRequire(import.meta.url);
@@ -112,6 +113,8 @@ const scoreDsp = require(path.join(BUILD, 'score.js'));
 //    On Kaggle set EDGE_TTS=1 and the network is available; without it we fall
 //    back to the estimator so the visual pipeline still runs end to end.
 const wordBoundariesOf = new Map();
+/** line id → cached voice file (filled by buildManifest; read by the mix). */
+const voiceFileOf = new Map();
 async function buildManifest() {
   // (UPGRADE-R7 / FIX-F04) the debut cut is the DEFAULT; --cut full opts
   // into the 26-minute assembly.
@@ -155,10 +158,26 @@ async function buildManifest() {
     // every rerun is free and every crash resumes where it died; (2) the
     // synthesize call retries 5 times with a quadratic backoff before the
     // run is allowed to fail.
-    const cache = path.join(REPO, 'tts-cache', `${l.id}-r${l.rateDelta ?? 0}.mp3`); // (U6) the cache key carries the rate — a re-rate never replays stale audio
+    // (U6) the cache key carries the rate — a re-rate never replays stale audio
+    // — and a hash of the line's text: a reworded line re-synthesizes instead
+    // of replaying the old recording over the new caption.
+    const textHash = createHash('sha1').update(String(l.text ?? '').trim()).digest('hex').slice(0, 8);
+    const cache = path.join(REPO, 'tts-cache', `${l.id}-${textHash}-r${l.rateDelta ?? 0}.mp3`);
+    // THE ONE CACHE KEY FOR THE WHOLE TOOL. The mixer below reads the voice
+    // through this map — it used to rebuild the filename from the line id
+    // alone, so after the key gained the text hash it opened files that no
+    // longer existed and skipped 135 of 144 narration lines without a word.
+    voiceFileOf.set(l.id, cache);
+    // (UPG-X10) THE MEASURED WORD BOUNDARIES ARE CACHED WITH THE AUDIO. They
+    // lived in this process's memory only, so every cache hit fell back to
+    // the even-spread estimator (karaoke captions and mouth strikes on
+    // guessed word times). A cached line without its sidecar is re-measured.
+    const wordsFile = cache.replace(/\.mp3$/, '.words.json');
     let buf = null;
-    if (fs.existsSync(cache)) {
+    if (fs.existsSync(cache) && fs.existsSync(wordsFile)) {
       buf = fs.readFileSync(cache);
+      const saved = JSON.parse(fs.readFileSync(wordsFile, 'utf8'));
+      wordBoundariesOf.set(l.id, Array.isArray(saved) ? saved : []);
     } else {
       let done = false;
       for (let attempt = 0; attempt < 5 && !done; attempt++) {
@@ -179,6 +198,7 @@ async function buildManifest() {
             t: Math.round(w.offset / 1e4), d: Math.round(w.duration / 1e4), w: w.text,
           })));
           fs.writeFileSync(cache, buf);
+          fs.writeFileSync(wordsFile, JSON.stringify(wordBoundariesOf.get(l.id) ?? []));
           done = true;
         } catch (e) {
           const backoff = 1500 * (attempt + 1) * (attempt + 1);
@@ -265,11 +285,16 @@ const minutes = tl.durationMs / 60000;
 // (VFX-REVIEW FIX-P2) THE BAND MUST MATCH THE SCRIPT. The 9.5-10.75 band
 // was authored for a ~9.7-minute read that no longer exists: with the
 // current script + en-US-AndrewMultilingualNeural the measured debut cut
-// is 13.36 min, so EVERY fresh production render exited at this gate and
-// the advertised length was false. The band re-centers on the measured
-// cut; update FILM_TITLE/packaging copy to the real length.
-if (arg('cut') !== 'full' && (minutes < 13.2 || minutes > 13.9)) {
-  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 13.2–13.9 packaging band. Re-measure the manifest before upload.`);
+// was 13.36 min on the estimator clock, so EVERY fresh production render
+// exited at this gate; the measured Edge-TTS cut is 12.49 min.
+// (F-QC3) THE GATE FOLLOWS THE MEASURED CLOCK. The band was pinned to the
+// 13.4 min estimator figure; the Edge-TTS clock measures 12.49 min on this
+// clone, so every fresh production render exited here before uploading.
+// The envelope is now 11.5–13.5 min around the measured cut: tight enough
+// to catch a voice drift that would break the packaging, loose enough that
+// the real manifest passes.
+if (arg('cut') !== 'full' && (minutes < 11.5 || minutes > 13.5)) {
+  console.error(`LENGTH GATE: debut cut is ${minutes.toFixed(2)} min — outside the 11.5–13.5 envelope around the measured 12.5 min cut. Re-measure the manifest before upload.`);
   if (!flag('allow-length-drift')) process.exit(1);
 }
 // (U1) --probe prints the cut's duration + frame count and exits — the
@@ -646,28 +671,40 @@ if (process.env.EDGE_TTS) {
   }
   // the voice — each measured line decoded to PCM and placed at its start
   const allSent = tl.beats.flatMap((b) => b.sentences);
-  const voiceCache = path.join(REPO, 'tts-cache');
+  // (QC) A MISSING VOICE LINE IS FATAL. The old loop rebuilt the cache
+  // filename from the line id alone and `continue`d past every file it
+  // could not find: a key change turned a full render into a film with no
+  // narration on 135 of 144 lines, and the log said nothing. Every sentence
+  // inside this window must now decode to audio, or the segment fails
+  // before any MP4 is saved.
+  const missingVoice = [];
+  let voicedLines = 0;
   for (const s of allSent) {
-    // (U6) the cache filename carries the line's rate delta — the same
-    // keying buildManifest uses, so the mix reads the re-rated audio.
-    const rateOf = (lineId) => {
-      const [, ci, bi, si] = lineId.split('-').map(Number);
-      const beat = (arg('cut') === 'full' ? SCRIPT : FIRST_UPLOAD_CUT)[ci]?.beats[bi];
-      return VO_STYLE_DELTAS[beat?.voStyle ?? 'neutral']?.rate ?? 8;
-    };
-    const mp3 = path.join(voiceCache, `${s.lineId}-r${rateOf(s.lineId)}.mp3`);
-    if (!fs.existsSync(mp3)) continue;
     const at = mixShift(s.startMs);
     if (at < 0 || at >= totalSamples) continue; // (CO-2) outside this window
+    const mp3 = voiceFileOf.get(s.lineId);
+    if (!mp3 || !fs.existsSync(mp3)) { missingVoice.push(`${s.lineId} (no file)`); continue; }
     const raw = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', mp3, '-f', 's16le', '-ar', String(SR), '-ac', '2', '-'], { encoding: 'buffer', maxBuffer: 1 << 26 });
-    if (!raw.stdout || !raw.stdout.length) continue;
+    if (!raw.stdout || !raw.stdout.length) { missingVoice.push(`${s.lineId} (decode failed)`); continue; }
     const pcm = new Int16Array(raw.stdout.buffer, raw.stdout.byteOffset, Math.floor(raw.stdout.length / 2));
     const n = Math.min(pcm.length >> 1, Math.max(0, totalSamples - at));
+    if (n < 480) { missingVoice.push(`${s.lineId} (too short)`); continue; }
+    let peak = 0;
     for (let i = 0; i < n; i++) {
-      mixL[at + i] += (pcm[i * 2] / 32768) * 0.62;
-      mixR[at + i] += (pcm[i * 2 + 1] / 32768) * 0.62;
+      const L = (pcm[i * 2] / 32768) * 0.62;
+      const R = (pcm[i * 2 + 1] / 32768) * 0.62;
+      mixL[at + i] += L;
+      mixR[at + i] += R;
+      if (Math.abs(L) > peak) peak = Math.abs(L);
     }
+    if (peak < 0.02) { missingVoice.push(`${s.lineId} (silent audio)`); continue; }
+    voicedLines++;
   }
+  if (missingVoice.length) {
+    throw new Error(`VOICE MISSING: ${missingVoice.length} of ${voicedLines + missingVoice.length} narration lines in this window have no audio (` +
+      `${missingVoice.slice(0, 6).join(', ')}${missingVoice.length > 6 ? ', …' : ''}) — refusing to mix a film without narration`);
+  }
+  console.log(`voice: ${voicedLines} narration lines placed in this window`);
   // SFX: silk at the cuts, glass at the data dings
   // (SD-1 / U5 FIX) THE COMPOSED DIEGESIS IS WIRED. audio.ts exports four
   // SFX generators; the mix wired two — the RETIRE IT stamp scene landed

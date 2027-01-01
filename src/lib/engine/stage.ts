@@ -198,7 +198,7 @@ export function drawStageWorld(
     const chM = /^c(\d+)/.exec(frameContext().sceneKey);
     const ch = chM ? parseInt(chM[1], 10) : 0;
     const fx = W * (0.80 + hash01(ch * 3.7) * 0.06);
-    const fa = 0.13;
+    const fa = 0.32; // (AD-H) the act furniture reads on a phone (0.13 was invisible)
     ctx.strokeStyle = rgba(PALETTE.gold, fa);
     ctx.fillStyle = rgba(PALETTE.steel, fa * 0.8);
     ctx.lineWidth = 2;

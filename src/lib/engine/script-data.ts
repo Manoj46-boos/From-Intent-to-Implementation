@@ -103,12 +103,12 @@ export const SCRIPT: ChapterSpec[] = [
         scene: P('portraitWall', 'c0-reunion', { phase: 'gather', seed: 1 }),
       },
       {
-        vo: 'This video is about those conversations \u2014 the governance of families, the unglamorous paperwork that decides whether a fortune is an inheritance or an episode.',
+        vo: 'This video is about those conversations \u2014 the governance of families, the unglamorous paperwork that decides whether a fortune is an inheritance or a family fight.',
         pauseAfter: 500,
         voStyle: 'calm',
         scene: P('host', 'c0-host-a', {
           headline: 'The conversations\nthat never happened.',
-          sub: 'The governance of families \u2014 and the paperwork that decides whether a fortune is an inheritance or an episode.',
+          sub: 'The governance of families \u2014 and the paperwork that decides whether a fortune is an inheritance or a family fight.',
           kicker: 'FAMILY GOVERNANCE & SUCCESSION',
           gesture: 'counsel',
         }),

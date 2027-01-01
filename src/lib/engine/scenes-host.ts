@@ -12,7 +12,7 @@
  * commentPrompt / endScreen — the engagement plates.
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, easeOutBack, hashStr, lerp, drift, wrapWords, landPulse } from './easing';
+import { clamp01, easeOutExpo, easeOutCubic, easeInOutCubic, easeInOutSine, easeOutBack, hashStr, lerp, drift, wrapWords, landPulse } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, estateCard, chip, cornerTicks,
   paintBg, scenePlate, glowPool, FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR,
@@ -23,7 +23,7 @@ import { registerFigureArea, scaleForFigureArea } from './composition';
 import { registerText, declareWorkZone } from './collision';
 import { speakerIsSecond, activeRow } from './narration';
 import { AUDIT_QUESTIONS } from './script-data'; // (U-P7) the end screen carries the save artifact
-import { POSES, poseAt, blendPose, walkIn, type Pose } from './stickman';
+import { POSES, poseAt, blendPose, walkIn, gestureBlendAt, type Pose } from './stickman';
 import { accentPulse } from './stickman';
 import { sentenceTake } from './stickman';
 import { drawStickmanV3, figureHeadRegistry } from './stickman-v3';
@@ -150,6 +150,8 @@ function drawHost(
     pose: Pose; faceScale?: number; prop?: 'document' | 'pen'; talking?: boolean;
     walkPhase?: number; landAt?: number;
     pointAt?: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' };
+    /** (F-RG1) ramp of the pointAt takeover (0 = pose hand, 1 = on the target) */
+    engageK?: number;
     register?: 'neutral' | 'wry' | 'warm' | 'grave';
   }
 ): void {
@@ -169,6 +171,7 @@ function drawHost(
     walkPhase: opts.walkPhase,
     landAt: opts.landAt,
     pointAt: opts.pointAt,
+    engageK: opts.engageK,
     register: opts.register, // (U8/CD-1) the chapter's face register
   });
   void W;
@@ -282,7 +285,7 @@ export function hostScene(g: SceneCtx): void {
       ctx.beginPath();
       ctx.arc(tx9, ty9, 20, 0, Math.PI * 2);
       ctx.stroke();
-      setFont(ctx, FONT_UI, 24, 800);
+      setFont(ctx, FONT_UI, LABEL_FLOOR, 800);
       ctx.fillStyle = '#1B2438';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -351,6 +354,7 @@ export function hostScene(g: SceneCtx): void {
       x: W * 0.85, groundY: stageGroundY(H), rig: 2.7,
       gesture: 'counsel',
       pointAt: t > 1150 ? { ...sealSt, hand: 'palm' as const } : undefined,
+      engageK: t > 1150 ? easeInOutSine(clamp01((t - 1150) / 280)) : 1, // (F-RG1)
     });
     goldMotes(ctx, W, H, t, 1.1);
     return; // the statement register owns the beat
@@ -458,13 +462,18 @@ export function hostScene(g: SceneCtx): void {
   const pointAt = presentational && walkPhase === undefined
     ? edgeTarget({ x: W * 0.52, y: H * 0.24, w: W * 0.40, h: H * 0.42 }, hx)
     : undefined;
+  // (F-RG1) the palm glyph appears at the gesture blend's midpoint; the
+  // hand takes the headline over the REST of the rise (blend 0.5 → the
+  // gesture's own peak), never in one frame (measured: 56px at 43.10s).
+  const gb = gestureBlendAt(t + 200, { speaking: g.speaking, sentenceId: g.sentenceId, wordTimes: g.gWordTimes });
+  const engageK = pointAt ? clamp01((gb.blend - 0.5) / Math.max(0.08, gb.amp - 0.5)) : 1;
   // (U8/CD-1) THE FACE FOLLOWS THE CHAPTER'S REGISTER. The resting mouth
   // was one fixed grin in every calm hold; the smile ladder now keys to
   // the chapter's own register — the case against reads grave, the close
   // reads warm, the case files wry. One map, deterministic per chapter.
   const HOST_FACE_REGISTER: ('neutral' | 'wry' | 'warm' | 'grave')[] =
     ['neutral', 'neutral', 'neutral', 'wry', 'wry', 'neutral', 'warm', 'grave', 'warm'];
-  drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking, walkPhase, landAt, pointAt, register: HOST_FACE_REGISTER[Math.min(g.chapterIdx, HOST_FACE_REGISTER.length - 1)] });
+  drawHost(g, hx, { pose, faceScale: 1 + facePop, talking: g.speaking, walkPhase, landAt, pointAt, engageK, register: HOST_FACE_REGISTER[Math.min(g.chapterIdx, HOST_FACE_REGISTER.length - 1)] });
 
   // (P2.2d) THE LEDGER GAG — the book slams open ON the desk edge in
   // front of the host as the act starts: the pages settle, the ink rules
@@ -600,7 +609,7 @@ export function hostScene(g: SceneCtx): void {
   // The thesis line now pre-seats like the kicker chip: readable alpha
   // from the cut's first frame, settling with the block's ease.
   ctx.globalAlpha = Math.max(inP, clamp01(t / 220));
-  setFont(ctx, FONT_UI, Math.max(36, TYPE_FLOOR - 4), 500);
+  setFont(ctx, FONT_UI, TYPE_FLOOR, 500);
   ctx.fillStyle = rgba(PALETTE.ivory, 0.95);
   const subY0 = H * 0.30 + lines.length * hSize * 1.16 + 40;
   const wrapped = sub
@@ -1061,11 +1070,11 @@ export function duoCounselScene(g: SceneCtx): void {
     // heading is a prop engraving, not reading copy: the raw sizes keep it
     // INSIDE the card, one line each, no overlap.
     ctx.fillStyle = PANEL_INK.bronze;
-    setFont(ctx, FONT_UI, 13, 800, 'doc-prop-head', { raw: true });
+    setFont(ctx, FONT_UI, 16, 800, 'doc-prop-head', { raw: true });
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     drawSpaced(ctx, 'THE FAMILY CONSTITUTION', 0, -dh / 2 + 22, 0.5, 'center');
-    setFont(ctx, FONT_UI, 10, 600, 'doc-prop-sub', { raw: true });
+    setFont(ctx, FONT_UI, 12, 600, 'doc-prop-sub', { raw: true });
     ctx.fillStyle = rgba(PANEL_INK.bronze, 0.75);
     drawSpaced(ctx, 'DRAFT 1 \u00b7 FOR THE FAMILY TO SIGN', 0, -dh / 2 + 40, 0.3, 'center');
     // the engraved ledger lines the heir is about to read
@@ -1434,7 +1443,7 @@ export function commentPromptScene(g: SceneCtx): void {
   roundRect(ctx, px + 1, py + 1, pw - 2, ph - 2, 20);
   ctx.stroke();
   drawSeal(ctx, px + 76, py + ph * 0.26, 40, 1);
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 800);
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 800);
   ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.98);
   ctx.textBaseline = 'middle';
   drawSpaced(ctx, 'THE COMMENT DEBATE', px + 128, py + ph * 0.26, 4, 'left'); // (TEXT-03) drawSpaced
@@ -1471,7 +1480,7 @@ export function commentPromptScene(g: SceneCtx): void {
   const act2 = clamp01((t - 12000) / 700);
   const act2E = easeOutCubic(act2);
   const stakesY = py + ph * 0.78;
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 700);
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
   const rowBase = 'THE ROCKEFELLERS  \u00b7  THE VANDERBILTS';
   const rowAsk = '  \u00b7  YOUR FAMILY?';
   const rowBaseW = ctx.measureText(rowBase).width;
@@ -1479,7 +1488,7 @@ export function commentPromptScene(g: SceneCtx): void {
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92 - 0.37 * act2E);
   ctx.fillText(rowBase, px + 70, stakesY);
   // "YOUR FAMILY?" lifts: gold, heavier, 6px rise
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8) + 1, 800);
+  setFont(ctx, FONT_UI, LABEL_FLOOR + 1, 800);
   ctx.fillStyle = rgba(PALETTE.goldDisplay, 0.62 + 0.38 * act2E);
   ctx.fillText(rowAsk, px + 70 + rowBaseW, stakesY - 6 * act2E);
   // the underline sweeps under the ask once the flip starts
@@ -1492,7 +1501,7 @@ export function commentPromptScene(g: SceneCtx): void {
     ctx.lineTo(px + 70 + rowBaseW + 2 + (askW - 4) * act2E, stakesY + 13);
     ctx.stroke();
   }
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 700);
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
   // the gold kicker rule — the plate's value accent (gate 7)
   ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.95);
   ctx.lineWidth = 3.2;
@@ -1582,6 +1591,7 @@ export function commentPromptScene(g: SceneCtx): void {
     contact: t > 950
       ? { x: px + pw + 6, y: py + ph * 0.70, hand: 'grip' }
       : undefined,
+    engageK: t > 950 ? easeInOutSine(clamp01((t - 950) / 280)) : 1, // (F-RG1)
   });
 
   // (E3) the speech tail from the plate to the Counselor — RETIRED (U3 /
@@ -1640,7 +1650,7 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.globalAlpha = inP * aPop;
     estateCard(ctx, ax, ay, aw, ah, { tone: 'ivory', rule: false, shadow: 0.5 });
     cornerTicks(ctx, ax + 14, ay + 14, aw - 28, ah - 28, 18, 0.55);
-    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 800); // (VFX-REVIEW F-18) the audit kicker clears the 28px floor
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 800); // (VFX-REVIEW F-18) the audit kicker clears the 28px floor
     ctx.fillStyle = PANEL_INK.bronze;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -1653,13 +1663,13 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.moveTo(ax + 36, ay + 66);
     ctx.lineTo(ax + 36 + 150, ay + 66);
     ctx.stroke();
-    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 700); // (VFX-REVIEW F-18)
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 700); // (VFX-REVIEW F-18)
     ctx.fillStyle = rgba(PALETTE.inkSoft, 0.85);
     ctx.fillText('Run it at the next family meeting. Or dinner.', ax + 36, ay + 94);
     let qy = ay + 132;
     AUDIT_QUESTIONS.forEach((q, qi) => {
       const rowH2 = (ah - 160) / AUDIT_QUESTIONS.length;
-      setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 800); // (VFX-REVIEW F-18) the audit kicker clears the 28px floor
+      setFont(ctx, FONT_UI, LABEL_FLOOR, 800); // (VFX-REVIEW F-18) the audit kicker clears the 28px floor
       ctx.fillStyle = PANEL_INK.bronze;
       ctx.fillText(`${qi + 1} \u00b7 ${q.kicker}`, ax + 36, qy);
       // (VFX-REVIEW FIX-G) MEASURE AT THE DRAWN SIZE. The question drew
@@ -1720,7 +1730,7 @@ export function endScreenScene(g: SceneCtx): void {
   ctx.fillStyle = PALETTE.ivory;
   ctx.fillText(nextTitle, halfCx, cy + H * 0.095);
   drawRule(ctx, halfCx, cy + H * 0.14, W * 0.14, 0.8);
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 600);
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 600);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.92);
   ctx.fillText('Sources for every figure are in the description \u2014 check my footnotes.', halfCx, cy + H * 0.175);
   ctx.restore();
@@ -1771,7 +1781,7 @@ export function endScreenScene(g: SceneCtx): void {
     ctx.lineTo(chx - 12, chy + 15);
     ctx.closePath();
     ctx.fill();
-    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 8), 800);
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.92);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -1798,7 +1808,7 @@ export function endScreenScene(g: SceneCtx): void {
     // the duration chip — (FIX-F19) lifted off the 15px sub-floor: chips
     // at 15-17px raw die at 480p compression, the exact fate the floor
     // law exists to prevent. (D18) the chip floor steps to 24px.
-    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 700);
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
     ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.85);
     ctx.fillText(n.dur, px + 74, py + wnH * 0.82);
     ctx.restore();

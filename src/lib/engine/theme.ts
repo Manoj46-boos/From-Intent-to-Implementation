@@ -895,6 +895,12 @@ export function scenePlate(
     w: hasMate ? wx + ww - mateX : ww,
     h: wh + 26,
   };
+  // The generic ruled "document" plates read as wireframe placeholders next
+  // to real data (review F-AD4). The wall keeps its lamp pool and the room
+  // furniture (stage.ts); the footprint stays registered so the layouts
+  // that measure against it are unchanged.
+  ctx.restore();
+  return;
   if (hasMate) {
     const mx = wx - ww * 0.78, my = wy + wh * (0.35 + h1 * 0.2);
     const mw = ww * 0.5, mh = wh * 0.52;
@@ -1079,7 +1085,7 @@ export function scenePlate(
   // never a static sticker (the review's "furniture never animates").
   // Deterministic in the caller's scene clock; inert when no t is passed.
   if (plateT !== undefined) {
-    const sheenP = ((plateT / 11000) % 1);
+    const sheenP = (((plateT ?? 0) / 11000) % 1);
     const sx0 = wx - ww * 0.35 + sheenP * ww * 1.7;
     const sg = ctx.createLinearGradient(sx0 - ww * 0.35, wy, sx0 + ww * 0.35, wy + wh);
     sg.addColorStop(0, rgba('#F2D99A', 0.0));
@@ -1126,7 +1132,56 @@ export function plateFootprint(): PlateFootprint | null { return lastPlateFoot; 
  *      journey a narrative event
  *   5. the stage world (floor sheen + colonnade + desk edge) from stage.ts
  */
+// (F-MG2) DEPTH OF FIELD. The room used to draw at full sharpness on every
+// plane — walls, panels, furniture, desk and figure all on one focal
+// length, which is the "painted backdrop" look the report flags. node-canvas
+// ignores ctx.filter, so the blur is optical: the room is painted at 1/4
+// resolution and enlarged with high-quality smoothing (≈4px of defocus at
+// 1080p). The desk (below the desk edge) stays sharp — the surface the
+// cards sit on is the plane the viewer reads — with a short blend band.
+let bgCanvas: CanvasRenderingContext2D | null = null;
+let bgCanvasW = 0, bgCanvasH = 0;
+const DOF_K = 0.25;
 export function paintBg(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  t = 0,
+  chapterTone: RoomTone = 'steel'
+): void {
+  const sw = Math.max(2, Math.round(W * DOF_K)), sh = Math.max(2, Math.round(H * DOF_K));
+  if (!bgCanvas || bgCanvasW !== sw || bgCanvasH !== sh) {
+    const mk: (w: number, h: number) => CanvasRenderingContext2D = typeof OffscreenCanvas !== 'undefined'
+      ? (w, h) => {
+          const c = new OffscreenCanvas(w, h) as unknown as HTMLCanvasElement;
+          return c.getContext('2d') as CanvasRenderingContext2D;
+        }
+      : (w, h) => {
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          return c.getContext('2d') as CanvasRenderingContext2D;
+        };
+    bgCanvas = mk(sw, sh); bgCanvasW = sw; bgCanvasH = sh;
+  }
+  const sctx = bgCanvas!;
+  sctx.setTransform(1, 0, 0, 1, 0, 0);
+  sctx.clearRect(0, 0, sw, sh);
+  sctx.setTransform(DOF_K, 0, 0, DOF_K, 0, 0);
+  paintBgSharp(sctx, W, H, t, chapterTone);
+  const deskY = deskEdgeY(H);
+  ctx.save();
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(sctx.canvas as unknown as CanvasImageSource, 0, 0, W, H);
+  // the desk plane stays sharp: full-strength below deskY + 24, half in the 24px band
+  ctx.beginPath(); ctx.rect(0, deskY + 24, W, H - deskY - 24); ctx.clip();
+  paintBgSharp(ctx, W, H, t, chapterTone);
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.beginPath(); ctx.rect(0, deskY, W, 24); ctx.clip();
+  paintBgSharp(ctx, W, H, t, chapterTone);
+  ctx.restore();
+}
+function paintBgSharp(
   ctx: CanvasRenderingContext2D,
   W: number,
   H: number,
@@ -1528,7 +1583,7 @@ export function sealWatermark(
   ctx.globalAlpha = 0.9 * alphaK;
   ctx.fillStyle = PALETTE.ivorySoft;
   ctx.textBaseline = 'middle';
-  setFont(ctx, FONT_UI, 26, 600); // (U6) the wordmark rides the 26px strict floor (the clamp already drew 32)
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 600); // (F-QC2) the wordmark requests the 32px floor the clamp already drew
   // (M12) the wordmark letter-spaces through the shared helper — the
   // harness and the browser paint the same lockup width
   const nameW = drawSpaced(ctx, channelName.toUpperCase(), x - s - 14, y, 3, 'right');

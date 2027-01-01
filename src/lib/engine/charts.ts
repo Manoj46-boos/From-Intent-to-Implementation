@@ -118,9 +118,9 @@ export function sourceDock(
   if (!text || alpha <= 0.01) return;
   const onDesk = opts.onDesk ?? false;
   const inPanel = opts.panelBottom !== undefined || opts.panelInk === true;
-  // (U8/U7) the seat: desk edge (0.718H), navy wall (0.645H), or clamped
+  // (U8/U7) the seat: desk surface (0.72H), navy wall (0.645H), or clamped
   // INSIDE the owning plate when the caller passes its bottom edge.
-  const dockY0 = opts.y ?? (onDesk ? H * 0.718 : H * 0.645);
+  const dockY0 = opts.y ?? (onDesk ? H * 0.72 : H * 0.645); // (F-LY7) seated on the desk surface between the edge line (0.66H) and the caption zone (0.74H)
   const dockY = opts.panelBottom !== undefined
     ? Math.min(dockY0, opts.panelBottom - 8)   // the dock's foot (tick +4) stays inside the plate
     : dockY0;

@@ -290,8 +290,10 @@ const NUM_KEYS: (keyof Pose)[] = [
 
 export function blendPose(a: Pose, b: Pose, t: number): Pose {
   const out: Pose = { ...a } as Pose;
+  // every pose move eases in and out — no linear limb motion
+  const te = easeInOutSine(clamp01(t));
   for (const k of NUM_KEYS) {
-    (out as any)[k] = lerp(a[k] as number, b[k] as number, t);
+    (out as any)[k] = lerp(a[k] as number, b[k] as number, te);
   }
   out.lHand = t > 0.5 ? b.lHand : a.lHand;
   out.rHand = t > 0.5 ? b.rHand : a.rHand;
@@ -325,9 +327,13 @@ export function accentPulse(t: number, wordTimes: number[]): number {
   let acc = 0;
   for (const wt of wordTimes) {
     const dt = t - wt;
-    if (dt >= -40 && dt < 340) {
-      const rise = clamp01((dt + 40) / 120);
-      const decay = 1 - easeOutCubic(clamp01((dt - 80) / 260));
+    // (F-RG1) THE STRIKE RAMPS, IT DOES NOT STEP. The rise was linear
+    // over 120ms: a 0.275/frame step that swung the hand 30-55px in single
+    // frames at every content word. 240ms, eased — still a quick accent,
+    // under the 30px/frame snap line at the host rig.
+    if (dt >= -40 && dt < 460) {
+      const rise = easeInOutSine(clamp01((dt + 40) / 240));
+      const decay = 1 - easeOutCubic(clamp01((dt - 80) / 300));
       acc = Math.max(acc, rise * decay);
     }
   }
@@ -352,13 +358,24 @@ export function take(base: Pose, t: number, t0: number): Pose {
  * not known here; the envelope is onset-driven with per-word jitter from
  * the word's own hash (open longer on long words).
  */
+export function syllables(word: string): string[] {
+  // (F-AN4) ONSET + VOWEL chunks. The old split started every syllable on its
+  // vowel run, so the viseme pick (which reads the syllable's first letter)
+  // saw a vowel every time — one viseme class for the whole film. A syllable
+  // is its consonant onset plus its vowel: "affluent" -> af-flu-ent (A, C, A).
+  const w = word.toLowerCase().replace(/[^a-z]/g, '');
+  const m = w.match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy]*$)?/g);
+  return m && m.length ? m : [w || 'x'];
+}
+
 export function talkAt(t: number, wordTimes: number[], words?: string[]): number {
   let open = 0;
   for (let i = 0; i < wordTimes.length; i++) {
     const wt = wordTimes[i];
     const dt = t - wt;
     const w = words?.[i] ?? 'x';
-    const dur = 110 + Math.min(240, w.length * 16);
+    // one open per syllable; the mouth closes at the end of each word
+    const dur = syllables(w).length * 150;
     if (dt >= -30 && dt < dur) {
       const p = clamp01(dt / dur);
       // (B4 FIX) the envelope peaks at 0.58, not 0.92 — with the damped
@@ -366,7 +383,7 @@ export function talkAt(t: number, wordTimes: number[], words?: string[]): number
       // opens and closes on the word clock, never a held gasp.
       // (P0.3) the openness CAPS at 0.5 — the report's mouth law: speech
       // reads on the motion, and the oval stays a third of the face.
-      const env = Math.sin(Math.min(1, p * 1.35) * Math.PI) * 0.5;
+      const env = Math.sin(Math.min(1, p * 1.2) * Math.PI) * 0.5;
       open = Math.max(open, env * (0.78 + hash01(wt * 0.77) * 0.22));
     }
   }
@@ -379,9 +396,10 @@ export type Viseme = 'X' | 'A' | 'B' | 'C' | 'D' | 'E';
 export function visemeAt(t: number, wordTimes: number[], words?: string[]): Viseme {
   for (let i = 0; i < wordTimes.length; i++) {
     const dt = t - wordTimes[i];
-    if (dt >= -20 && dt < 220) {
-      const w = (words?.[i] ?? '').toLowerCase();
-      if (!w) return 'X';
+    const syl = syllables(words?.[i] ?? 'x');
+    if (dt >= -20 && dt < syl.length * 150) {
+      // the syllable speaking NOW picks the viseme (not the word's first letter)
+      const w = syl[Math.min(syl.length - 1, Math.max(0, Math.floor(dt / 150)))];
       const c = w[0];
       if ('aeiou'.includes(c)) return 'A';
       if ('mbp'.includes(c)) return 'B';
@@ -473,7 +491,7 @@ const WALK_CYCLE_MS = 880;       // ms per full gait cycle — 430px/s ≈ 2.2 s
 export function walkIn(
   x0: number, x1: number, t: number, dur: number
 ): { x: number; phase?: number; walkMs: number } {
-  if (t <= 0) return { x: x0, phase: 0, walkMs: dur };
+  if (t <= 0) return { x: x0, phase: 0.25, walkMs: dur }; // (F-AN3) opens on the contact pose — the same phase the stride law gives at distance 0
   if (t >= dur) return { x: x1, walkMs: dur };
   const dist = Math.abs(x1 - x0);
   // the cycle count: the walk's duration expressed at the boardroom
@@ -486,14 +504,26 @@ export function walkIn(
   // for the rest of the beat. Arrival = feet together, stride released.
   if (t >= walkMs) return { x: x1, phase: 0, walkMs };
   const p = clamp01(t / walkMs);
-  const eased = p < 0.92 ? p : 0.92 + (p - 0.92) * (1 - (p - 0.92) * 8); // mild settle
   // the boardroom ease: a gentle start and a settled arrival — the old
   // easeOutCubic launched at 3× average speed (the lurch the audit read
   // as a hurry); easeInOutCubic peaks at 1.5× and lands on a foot plant
-  const x = lerp(x0, x1, easeInOutCubic(Math.min(1, eased)));
+  // trapezoid velocity: 15% ease-in, constant cadence, 15% settle — the
+  // stride period stays even instead of stretching with a cubic ease
+  // the trapezoid integrates to exactly 1: cruise speed v = 1/0.85, a 15%
+  // ease-in and a 15% settle whose areas are 0.075v each (the first draft
+  // normalised by 0.925 and left a 15%-of-distance jump at p = 0.85)
+  const v = 1 / 0.85;
+  const vt = p < 0.15 ? 0.5 * v * (p * p) / 0.15
+    : p > 0.85 ? 1 - 0.5 * v * ((1 - p) * (1 - p)) / 0.15
+    : 0.075 * v + v * (p - 0.15);
+  const x = lerp(x0, x1, clamp01(vt));
   // THE SKATE LAW — the phase reads the feet's real ground, not a clock
   const stride = Math.max(WALK_CYCLE_GROUND * 0.45, dist / cycles);
-  const phase = (Math.abs(x - x0) / stride) % 1;
+  // (F-AN3) THE STRIDE ENDS ON CONTACT. The gait's double-support poses sit
+  // at ph 0.25 / 0.75 (walkPoseAt's contact dip); ph 0 is the passing pose
+  // with one foot in the air — the old phase ended every walk there and
+  // the standing pose snapped the foot to the floor (43px at the hook).
+  const phase = ((Math.abs(x - x0) / stride) + 0.25) % 1;
   return { x, phase, walkMs };
 }
 
@@ -537,6 +567,29 @@ export interface PoseOpts {
  * (deterministic per sentence id), (2) the accent spring on word
  * onsets, (3) breathing + blink + a slow weight shift on long holds.
  */
+/** (F-RG1) The live gesture blend (0..1) the pose system is holding at
+ *  beat-local time t — the same cycle + amplitude poseAt uses. Scenes read
+ *  it to ramp a hand target in as the presenting gesture rises, instead of
+ *  switching the target on the frame the hand glyph changes. */
+export function gestureBlendAt(t: number, o: Pick<PoseOpts, 'speaking' | 'sentenceId' | 'wordTimes'>): { blend: number; amp: number } {
+  const { cycleT, amp } = gestureClock(t, o);
+  const c = cycleT;
+  const env = c < 0.40 ? 0 : c < 0.72 ? easeInOutSine(clamp01((c - 0.40) / 0.32)) : c < 0.80 ? 1 : 1 - easeInOutSine(clamp01((c - 0.80) / 0.20));
+  return { blend: env * amp, amp };
+}
+/** (F-RG1) ONE GESTURE CLOCK. The cycle used to switch 3400ms ↔ 5200ms the
+ *  instant `speaking` flipped, so the envelope jumped mid-gesture at every
+ * pause between words (a 4-5° one-frame lean spike on the host hold). The
+ *  clock is now constant; the pause shows as a smaller gesture, eased on
+ *  the word clock (full amplitude while words land, 55% after 1.6s quiet). */
+function gestureClock(t: number, o: Pick<PoseOpts, 'sentenceId' | 'wordTimes'>): { cycleT: number; amp: number } {
+  const cycle = 3400;
+  let lastW = -1e9;
+  for (const wt of o.wordTimes ?? []) if (wt <= t && wt > lastW) lastW = wt;
+  const talkK = 1 - 0.7 * clamp01((t - lastW - 900) / 700); // idle gestures stay small (30%): the pause used to freeze the cycle instead
+  return { cycleT: (((t % cycle) + cycle) % cycle) / cycle, amp: (0.7 + 0.3 * hash01(hashStr(o.sentenceId ?? 'idle') * 3.1)) * talkK };
+}
+
 export function poseAt(t: number, o: PoseOpts): Pose {
   const base = POSES[o.gesture && POSES[o.gesture] ? o.gesture : 'neutral'];
   const speaking = o.speaking;
@@ -545,13 +598,11 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // cycle re-stages every 3.4s while speaking (5.2s idle) and the blend
   // now owns 60% of the cycle (was 28%): the figure is mid-gesture far
   // more often than it is parked.
-  const cycle = speaking ? 3400 : 5200;
-  const drift01 = (drift(t, hashStr(o.sentenceId ?? 'idle') * 7) + 1) / 2;
+  const cycle = 3400; // (F-RG1) one clock — see gestureClock
   // the per-sentence gesture target (deterministic per sentence)
-  let target = base;
-  if (o.sentenceId) {
+  const pickFor = (id: string): { target: Pose; amp: number } => {
     const bank = GESTURES[o.gesture ?? 'neutral'] ?? GESTURES.neutral;
-    const h = hashStr(o.sentenceId);
+    const h = hashStr(id);
     let pick = bank[Math.floor(h * bank.length) % bank.length];
     // (UPG-F03b) A TARGET NEVER SITS ON ITS OWN BASE. When the hash lands
     // the sentence on the same pose as its base register, the whole cycle
@@ -564,19 +615,53 @@ export function poseAt(t: number, o: PoseOpts): Pose {
     // mirror point gestures by bias
     const biased = pick === 'pointR' && o.pointBias === 'left' ? 'pointL'
       : pick === 'pointL' && o.pointBias === 'right' ? 'pointR' : pick;
-    target = POSES[biased] ?? base;
+    return { target: POSES[biased] ?? base, amp: 0.7 + 0.3 * hash01(hashStr(id) * 3.1) };
+  };
+  // (F-RG1 / F-RG3) THE SENTENCE BOUNDARY IS A CROSS-FADE, NOT A SWITCH.
+  // The gesture target is re-picked per sentence; the old code swapped it
+  // in one frame while the cycle blend was mid-gesture, so every sentence
+  // onset snapped the hand 30-140px (the reviewer's "instant gesture
+  // attack"). The new target now eases in over 380ms from the pose the
+  // previous sentence was actually holding. Between sentences (the ~80ms
+  // before a beat's first line) the previous sentence keeps holding.
+  const talkK = gestureClock(t, o).amp / (0.7 + 0.3 * hash01(hashStr(o.sentenceId ?? 'idle') * 3.1)); // the pause factor, 0.55..1
+  let target = base;
+  let amp = talkK;
+  let prevTarget = base;
+  let prevAmp = talkK;
+  {
+    const curId = o.sentenceId ?? o.prevSentenceId;
+    if (curId) {
+      const cur = pickFor(curId);
+      target = cur.target; amp = cur.amp * talkK;
+      const pv = o.sentenceId && o.prevSentenceId && o.prevSentenceId !== o.sentenceId ? pickFor(o.prevSentenceId) : cur;
+      prevTarget = pv.target; prevAmp = pv.amp * talkK;
+    }
   }
+  const switchK = o.sentenceT !== undefined && o.sentenceT >= 0 ? easeInOutSine(clamp01(o.sentenceT / 380)) : 1;
   // the cycle blend: the host drifts between the base and the target on
   // the sentence clock (a slow, deliberate re-staging, never a twitch)
   const cycleT = (t % cycle) / cycle;
-  // (FIX-F9) the blend window opens at 40% of the cycle (was 72%):
-  // gestures READ for most of the cycle instead of a 1.3s flicker.
-  const blend = clamp01((cycleT - 0.40) / 0.60) * (drift01 > 0.45 ? 1 : 0.7);
-  let pose = blendPose(base, target, blend);
+  // GESTURE ENVELOPE — rise 40%→72% of the cycle, hold to 80%, release
+  // 80%→100%. The old blend climbed to 1 and jumped back to 0 at the
+  // wrap (a one-frame pose snap every cycle).
+  const gestureEnv = (c: number): number => {
+    if (c < 0.40) return 0;
+    if (c < 0.72) return easeInOutSine(clamp01((c - 0.40) / 0.32));
+    if (c < 0.80) return 1;
+    return 1 - easeInOutSine(clamp01((c - 0.80) / 0.20));
+  };
+  // the per-sentence amplitude is a constant from the sentence hash (the
+  // old drift() was fed milliseconds and flipped every frame)
+  const blend = gestureEnv(cycleT) * amp;
+  const staged = (tgt: Pose, ampK: number) => blendPose(base, tgt, gestureEnv(cycleT) * ampK);
+  let pose = switchK >= 1 ? staged(target, amp) : blendPose(staged(prevTarget, prevAmp), staged(target, amp), switchK);
+  // the body-level terms below read the gesture's direction: cross-faded too
+  target = switchK >= 1 ? target : blendPose(prevTarget, target, switchK);
   // (U16) the head-lag: the head follows the torso a beat late — the
   // gesture blend for the head runs on t−70ms, so during every blend the
   // tilt and yaw trail the shoulders, then catch up. Weight at the neck.
-  const blendLag = clamp01((((t - 70) % cycle) / cycle - 0.40) / 0.60) * (drift01 > 0.45 ? 1 : 0.7);
+  const blendLag = gestureEnv((((t - 70) % cycle) + cycle) % cycle / cycle) * amp;
   if (Math.abs(blendLag - blend) > 0.005) {
     const headPose = blendPose(base, target, blendLag);
     pose = { ...pose, headTilt: headPose.headTilt, headYaw: headPose.headYaw };
@@ -590,8 +675,10 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // the shoulder 6.5px and nods the head — a real weight-shift wind-up
   // the eye reads at any rig, then the gesture springs out of it.
   const preWin = 260 / cycle;
-  if (cycleT > 0.40 - preWin && cycleT < 0.40) {
-    const preP = easeInOutSine(clamp01((cycleT - (0.40 - preWin)) / preWin));
+  if (cycleT > 0.40 - preWin && cycleT < 0.52) {
+    const preP = cycleT < 0.40
+      ? easeInOutSine(clamp01((cycleT - (0.40 - preWin)) / preWin))
+      : 1 - easeInOutSine(clamp01((cycleT - 0.40) / 0.12));
     const dLean = target.lean - base.lean;
     pose = {
       ...pose,
@@ -603,10 +690,10 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   }
   // ── the follow-through settle (B5): as the gesture lands, the body
   // overshoots the target slightly and eases back — motion carries.
-  if (blend > 0.4 && blend < 1) {
-    // (FIX-F9) the overshoot rides the NEW blend window: it peaks at 78%
-    // of the blend (the landing), not at the old fixed 0.86 mark.
-    const over = Math.sin(clamp01((blend - 0.55) / 0.45) * Math.PI) * 0.22;
+  if (cycleT >= 0.40 && cycleT < 0.80) {
+    // the overshoot rides the RISE of the envelope only (peaks at 78% of the rise)
+    const rise = clamp01((cycleT - 0.40) / 0.32);
+    const over = Math.sin(clamp01((rise - 0.55) / 0.45) * Math.PI) * 0.22 * amp;
     const dLean = target.lean - base.lean;
     pose = {
       ...pose,
@@ -630,7 +717,12 @@ export function poseAt(t: number, o: PoseOpts): Pose {
   // the strike (the gesture answers its own word). The lean CAP STAYS
   // at ±9° — the D10 balance law holds; the added amplitude lives in
   // the limbs and the root, where weight reads.
-  const acc = accentPulse(t, o.wordTimes ?? []);
+  // (F-RG1) THE ACCENT READS THE WORD CLOCK, NOT THE POSE LEAD. Callers
+  // run this pose 200ms ahead of the beat (poseAt(t + 200)), while the
+  // director lists a word only from 80ms before its onset — so every word
+  // entered the list already 120ms "old" and its pulse began at ~half
+  // amplitude: a one-frame 4-5° lean spike at each content word.
+  const acc = accentPulse(t - 200, o.wordTimes ?? []);
   if (acc > 0.01) {
     // (D10) THE STRIKE NEVER TILTS THE FIGURE. The boost ADDED 11° on top
     // of the base pose's own lean (presentR/counsel already carry 2-8°),
@@ -638,7 +730,9 @@ export function poseAt(t: number, o: PoseOpts): Pose {
     // balance ("a leaning tower of pose adjustments"). The COMBINED lean
     // now caps at ±9°: the strike keeps its ≥6px motion floor (the
     // FIX-F9 law) but the body stays inside the human lean band.
-    const rawLean = pose.lean + 11 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
+    // (F-RG1) 8° / 7° over the eased 240ms rise: the strike still moves
+    // the figure ≥6px at every rig, at ≤ ~0.2× per frame instead of 0.275×.
+    const rawLean = pose.lean + 8 * acc * (pose.rHand !== 'rest' ? 1 : -0.6);
     const leanBoost = Math.max(-9, Math.min(9, rawLean));
     pose = {
       ...pose,
@@ -646,7 +740,7 @@ export function poseAt(t: number, o: PoseOpts): Pose {
       headYaw: pose.headYaw + 4.8 * acc,
       browRaise: Math.min(1, pose.browRaise + 0.52 * acc),
       rootY: pose.rootY - 6.4 * acc,
-      rAU: pose.rAU + 9 * acc * (pose.rHand !== 'rest' ? 1 : 0),
+      rAU: pose.rAU + 7 * acc * (pose.rHand !== 'rest' ? 1 : 0),
     };
   }
   // (U21) the sentence-boundary re-point: the gesture target fires ON

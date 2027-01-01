@@ -8,7 +8,7 @@
  * clear of the figures.
  */
 
-import { clamp01, easeOutExpo, easeOutCubic, hash01, lerp } from './easing';
+import { clamp01, easeOutExpo, easeOutCubic, easeInOutSine, hash01, lerp } from './easing';
 import { PALETTE, rgba, setFont, fitText, wrapText, roundRect, drawSeal, FONT_DISPLAY, FONT_UI, CAPTION_ZONE_TOP, TYPE_FLOOR, LABEL_FLOOR, drawSpaced } from './theme';
 import { registerCaptionPill } from './collision';
 
@@ -180,8 +180,21 @@ export function drawCaptions(
   const seg = segs.find((s) => tMs >= s.t0 && tMs <= s.t1 + 240) ?? segs[segs.length - 1];
   if (!seg || !seg.rows.length) return;
   const rows = seg.rows;
-  const pillW = Math.min(maxW, Math.max(...rows.map((r) => r.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (r.length - 1)))) + 64;
-  const pillH = rowH * rows.length + 30;
+  const widthOf = (rs: CaptionWord[][]): number => Math.min(maxW, Math.max(...rs.map((r) => r.reduce((s, w) => s + ctx.measureText(w.w).width, 0) + spaceW * (r.length - 1)))) + 64;
+  const pillW0 = widthOf(rows);
+  const pillH0 = rowH * rows.length + 30;
+  // (F-MG3) THE PILL CROSSFADES ITS OWN GEOMETRY. Width and row count used
+  // to change in one frame at every segment handoff (a visible pop on the
+  // most-watched element in the film). The new segment's pill now eases
+  // from the previous segment's width/height over 160 ms — pure f(t), so
+  // scrubbing and parallel frame dumps stay deterministic.
+  const segIdx = segs.indexOf(seg);
+  const prev = segIdx > 0 ? segs[segIdx - 1] : null;
+  const morphK = prev ? easeInOutSine(clamp01((tMs - seg.t0) / 220)) : 1; // 220 ms = 6.6 frames at 30 fps, eased both ends so no single frame carries the change
+  const prevW = prev && prev.rows.length ? widthOf(prev.rows) : pillW0;
+  const prevH = prev && prev.rows.length ? rowH * prev.rows.length + 30 : pillH0;
+  const pillW = prev ? prevW + (pillW0 - prevW) * morphK : pillW0;
+  const pillH = prev ? prevH + (pillH0 - prevH) * morphK : pillH0;
   const cx = W / 2;
   // (M-1) THE PILL KEEPS THE RAIL'S AIR. The pill pinned 36px off the
   // foot — its glass foot and the progress rail (y = H-26) sat ~10px
@@ -263,7 +276,7 @@ export function drawChapterCard(
   // player glitch. The plate lifts to the warm navy register and one
   // alpha step down: the room's lamplight breathes through, the card
   // reads as furniture, not a blackout.
-  ctx.fillStyle = rgba('#101B30', 0.88);
+  ctx.fillStyle = rgba('#1B2B4D', 0.92); // (F-CO1) a lit navy plate: the turn's darkest frame stays ≥60% of the outgoing scene's luminance
   roundRect(ctx, px, py, cw, ch, 20);
   ctx.fill();
   ctx.strokeStyle = rgba(PALETTE.gold, 0.7);
@@ -282,19 +295,9 @@ export function drawChapterCard(
   ctx.stroke();
   // the seal
   drawSeal(ctx, cx, py + ch * 0.24, ch * 0.13, 1);
-  // the roman numeral — the gold display register
-  // (S-12b / M12) THE BROWSER-ONLY PROPERTY IS GONE. ctx.letterSpacing is
-  // ignored by node-canvas — the chapter card's roman numeral drew at
-  // different widths per target (browser vs Kaggle). One helper owns the
-  // behavior: drawSpaced paints identically everywhere and returns the
-  // drawn width.
-  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-  const roman = romans[Math.min(idx, romans.length - 1)];
-  setFont(ctx, FONT_UI, 30, 800);
-  ctx.fillStyle = rgba(PALETTE.gold, 0.95);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  drawSpaced(ctx, roman, cx, py + ch * 0.42, 6, 'center');
+  // (EP) NO NUMERAL. The film is a standalone piece, not an episode of a
+  // series: the card carried a Roman numeral (I–V) that read as episode
+  // numbering. The seal, the title and the hairline rule carry the card.
   // the hairline rule
   ctx.strokeStyle = rgba(PALETTE.gold, 0.5);
   ctx.lineWidth = 1.4;
@@ -310,7 +313,7 @@ export function drawChapterCard(
   ctx.fillStyle = PALETTE.ivory;
   ctx.fillText(title, cx, py + ch * 0.62);
   // the channel line
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 700);
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.95);
   ctx.fillText(channelName.toUpperCase(), cx, py + ch * 0.78);
   ctx.restore();
@@ -386,7 +389,7 @@ export function drawChapterLabel(
   if (alpha <= 0.01) return;
   ctx.save();
   ctx.globalAlpha = alpha;
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 700);
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
   ctx.fillStyle = rgba(PALETTE.gold, 0.9);
   ctx.textBaseline = 'middle';
   // (M12) letter-spacing draws through the shared helper — identical on
@@ -425,7 +428,7 @@ export function drawEndScreen(
   setFont(ctx, FONT_DISPLAY, Math.max(size, TYPE_FLOOR), 600);
   ctx.fillStyle = PALETTE.ivory;
   ctx.fillText(nextTitle, W / 2, cy + H * 0.10);
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 6), 600);
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 600);
   ctx.fillStyle = rgba(PALETTE.ivorySoft, 0.9);
   ctx.fillText('Sources for every figure are in the description — check my footnotes.', W / 2, cy + H * 0.17);
   ctx.restore();

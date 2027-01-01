@@ -427,13 +427,18 @@ export function impactRing(
 }
 
 /** Micro shake — a 2-3 frame camera jolt on slams. Pure f(t, t0). */
-export function microShake(t: number, t0: number, amp = 7): { dx: number; dy: number } {
+export function microShake(t: number, t0: number, amp = 4): { dx: number; dy: number } {
   const dt = t - t0;
   if (dt < 0 || dt > 220) return { dx: 0, dy: 0 };
   const decay = 1 - dt / 220;
+  // (F-FX3) A JOLT, NOT A JITTER. The old sines ran at 0.31/0.47 rad·ms⁻¹ —
+  // 10–16 rad per 30 fps frame, so each frame aliased to a random offset
+  // (a 1-frame jump the eye reads as a glitch). The jolt now runs at
+  // ~1.0/1.4 rad per frame: a smooth 4 px swing in, decayed over 220 ms,
+  // never more than 4 px between consecutive frames.
   return {
-    dx: Math.sin(dt * 0.31) * amp * decay,
-    dy: Math.cos(dt * 0.47) * amp * 0.5 * decay,
+    dx: Math.sin(dt * 0.030) * amp * decay,
+    dy: Math.cos(dt * 0.041) * amp * 0.5 * decay,
   };
 }
 

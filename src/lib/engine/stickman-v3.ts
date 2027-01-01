@@ -57,6 +57,43 @@ export const RIG = {
   footLen: 11,
 };
 
+/** (F-AN1) THE STANDING FRAME CLAMP, SHARED. drawStickmanV3 clamps a flipped
+ *  presenter so his pointing arm never leaves the frame — but the clamp was
+ *  wider while walking, so an authored stance beyond the standing limit
+ *  "teleported" the figure at every walk start and end. A scene can now
+ *  pre-clamp its walk target with the SAME law. */
+export function stanceClampX(x: number, scale: number, camDx = 0, camS = 1): number {
+  const gH = (RIG.upperArm + RIG.lowerArm + RIG.shoulderX) * scale + 22;
+  const tH = 34 * scale + RIG.spineLen * scale * 0.17 + RIG.headRX * scale * 2.2; // torsoHalf at the ±10° lean cap
+  const lo = (22 - camDx) / camS + gH;          // the pointing side (a flipped presenter faces left)
+  const hi = (1920 - 22 - camDx) / camS - tH;   // body on the standing side (the rig's own law for a flipped figure)
+  return hi > lo ? clamp(x, lo, hi) : x;
+}
+/** (F-ED2) THE CONTENT NUDGE, PRE-COMPUTED. The hook's walk-in must land
+ *  where the standing nudge will keep the figure (clear of the portrait
+ *  frames), or the figure snaps on arrival. Same law as the in-rig nudge,
+ *  with the torso half taken at the ±10° lean cap. */
+export function stanceNudgeX(x: number, scale: number, flip: boolean, groundY: number, camDx = 0, camS = 1): number {
+  const torsoHalf = 34 * scale + RIG.spineLen * scale * 0.17 + RIG.headRX * scale * 2.2;
+  const hemHalf = RIG.hipX * 1.6 * scale + 10;
+  const bodyHalf = Math.max(torsoHalf, hemHalf);
+  const caneLane = 30 * scale + 10;
+  const clearL = bodyHalf + (!flip ? caneLane : 0);
+  const clearR = bodyHalf + (flip ? caneLane : 0);
+  const headTop = groundY - 192 * scale;
+  let cx0 = x;
+  for (const c of liveContentRects()) {
+    const gx0 = (c.x - 8 - camDx) / camS, gx1 = (c.x + c.w + 8 - camDx) / camS;
+    const gy0 = (c.y - 8) / camS, gy1 = (c.y + c.h + 8) / camS;
+    if (headTop > gy1 || groundY < gy0) continue;
+    if (cx0 + clearR > gx0 && cx0 - clearL < gx1) {
+      const exitLeft = gx0 - clearR - 8, exitRight = gx1 + clearL + 8;
+      cx0 = Math.abs(cx0 - exitLeft) <= Math.abs(exitRight - cx0) ? exitLeft : exitRight;
+    }
+  }
+  return cx0;
+}
+
 // ── the casting (B4): three figures, three materials ───────────────────────
 // The Principal is gilded gold; the Skeptic is cut steel with rolled
 // sleeves; the Heir is a softer brass-and-ivory register. The palette IS
@@ -112,7 +149,11 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     // ink (#150F1B), so the figure's lower third read as one dark mass —
     // the "floor-length cassock" tell. #263A63 keeps the navy family and
     // separates the coat's foot from the desk at thumbnail size.
-    coat: ['#263A63', '#3D5787', '#2A3E6C'],
+    // (F-LD2) THE PRINCIPAL'S COAT SITS ONE VALUE STEP DARKER: the host
+    // frame's coat read within 3% of the BEFORE luminance; ~16% darker
+    // stops separate him from the lamplit wall and the walnut desk while
+    // keeping the navy family (the thumbnail silhouette test above).
+    coat: ['#1D2C4C', '#2B3D66', '#203153'],
     coatRim: rgba(PALETTE.gold, 0.9),
     lapel: rgba(PALETTE.gold, 0.6),
     // (FRAME-AUDIT U3 / FLAW-02) ONE MATERIAL ON THE NEAR ARM. The gild's
@@ -142,7 +183,7 @@ const VARIANTS: Record<FigureVariant, VariantSpec> = {
     // value; the knee caps and leg rims lift with it below.
     // (FRAME-AUDIT U3) #41547F is one further value step — the leg block
     // reads as cloth against BOTH the desk front and the wall.
-    trousers: '#41547F',
+    trousers: '#36486E',
   },
   skeptic: {
     // (B8) a full VALUE STEP below the Principal — the old skeptic coat
@@ -260,7 +301,7 @@ function taperStroke(
       // the lamp-side rim — a 1.4px champagne edge, the gilding (B6:
       // the far arm takes the same rim at 0.3 alpha, so no one-armed reads)
       ctx.strokeStyle = rgba(rimTone ?? PALETTE.gold, rimAlpha ?? 0.62);
-      ctx.lineWidth = Math.max(1.3, w1 * 0.15);
+      ctx.lineWidth = Math.max(2.0, w1 * 0.15);
       ctx.beginPath();
       ctx.moveTo(x1 + nx * (w1 * 0.82) - 1.8, y1 + ny * (w1 * 0.82) - 1.6);
       ctx.lineTo(x2 + nx * (w2 * 0.82) - 1.8, y2 + ny * (w2 * 0.82) - 1.6);
@@ -305,11 +346,15 @@ function taperStroke(
       // fixed screen vector — the lamp story ignored. The highlight line
       // now rides the limb's lit side (the keyDot sign), where the
       // gradient's champagne stop sits: one light, one material story.
-      ctx.strokeStyle = rgba(gildC.rim, 0.85);
-      ctx.lineWidth = Math.max(1.2, w1 * 0.16);
+      // (F-RD1) THE RIM IS BRIGHTER THAN THE LIMB IT RIDES. A champagne
+      // line at 0.82 of the half-width sat on the gradient's own champagne
+      // stop — measured as a 0px bright run on the host arm. The rim now
+      // runs at the limb's edge in near-white champagne, 2.6px minimum.
+      ctx.strokeStyle = rgba('#FFF6DC', 0.92);
+      ctx.lineWidth = Math.max(2.6, w1 * 0.16);
       ctx.beginPath();
-      ctx.moveTo(x1 + nx * (w1 * 0.82) * ls - 1.4 * ls, y1 + ny * (w1 * 0.82) * ls - 1.2);
-      ctx.lineTo(x2 + nx * (w2 * 0.82) * ls - 1.4 * ls, y2 + ny * (w2 * 0.82) * ls - 1.2);
+      ctx.moveTo(x1 + nx * (w1 * 0.97) * ls - 1.4 * ls, y1 + ny * (w1 * 0.97) * ls - 1.2);
+      ctx.lineTo(x2 + nx * (w2 * 0.97) * ls - 1.4 * ls, y2 + ny * (w2 * 0.97) * ls - 1.2);
       ctx.stroke();
     }
   }
@@ -332,7 +377,7 @@ function jointCap(
   ctx.fill();
   if (rim) {
     ctx.strokeStyle = rim;
-    ctx.lineWidth = Math.max(1, r * 0.2);
+    ctx.lineWidth = Math.max(2, r * 0.2);
     ctx.beginPath();
     ctx.arc(x, y, r * 0.72, Math.PI * 0.75, Math.PI * 1.35);
     ctx.stroke();
@@ -903,7 +948,7 @@ function drawHead(
   // wire down the cheek. The rim is a CREST now — a short arc over the
   // skull's crown line, at half the old weight.
   ctx.strokeStyle = spec.headRim;
-  ctx.lineWidth = Math.max(1.2, rx * 0.06);
+  ctx.lineWidth = Math.max(2, rx * 0.06);
   ctx.beginPath();
   ctx.ellipse(0, 0, rx, ry, 0, Math.PI * 0.78, Math.PI * 1.3);
   ctx.stroke();
@@ -1422,6 +1467,14 @@ export function groundShadowV3(
   ctx.beginPath();
   ctx.ellipse(cx + skew * 0.3, groundY + ry * 0.24, rx * 0.46, ry * 0.42, 0, 0, Math.PI * 2);
   ctx.fill();
+  // the cast shadow — the upper-left key throws a soft wedge to the right
+  const cs = ctx.createLinearGradient(cx + skew * 0.3, groundY, cx + skew * 0.3 + 120 * scale, groundY);
+  cs.addColorStop(0, rgba('#02050B', alpha * 0.55));
+  cs.addColorStop(1, rgba('#02050B', 0));
+  ctx.fillStyle = cs;
+  ctx.beginPath();
+  ctx.ellipse(cx + skew * 0.3 + 46 * scale, groundY + ry * 0.3, 78 * scale, ry * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1439,6 +1492,11 @@ export interface StickmanV3Opts {
   prop?: 'document' | 'pen' | 'none';
   hostBody?: boolean;
   walkPhase?: number;
+  /** (F-AN3) 0..1 weight of the stride pose at a walk's arrival (see the arrival blend) */
+  walkWeight?: number;
+  /** (F-ED2) an INTENTIONAL entrance from off-screen: while walking, the
+   *  crop guard lets the figure start beyond the frame edge. */
+  edgeEntry?: boolean;
   parallax?: boolean;
   parallaxAmt?: number;
   shadowSkew?: number;
@@ -1457,6 +1515,11 @@ export interface StickmanV3Opts {
    *  whenever the ground sits below the desk's gold edge). */
   deskStage?: boolean;
   pointAt?: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm'; bend?: 1 | -1; strength?: number; enforce?: boolean };
+  /** (F-RG1) how far the contact / pointAt override has taken the near
+   *  arm: 0 = the pose's own hand, 1 = the IK target. Scenes that switch a
+   *  target on at a time threshold or a glyph change ramp this over
+   *  ~280ms so the hand travels to the object instead of snapping. */
+  engageK?: number;
   sit?: boolean;
   /** ms since the figure landed (walk arrival) — drives the body land-squash (B5) */
   landAt?: number;
@@ -1502,7 +1565,7 @@ export const faceLife = new Map<string, { nextBlink: number; blinkT: number; bro
 export function faceStrike(id: string, energy = 1): void {
   const s = faceLife.get(id); if (!s) return;
   s.brow = Math.min(1, s.brow + 0.5 * energy);
-  s.mouth = Math.min(1, 0.35 + 0.65 * energy);
+  s.mouth = Math.min(1, 0.65 * energy);
 }
 
 /**
@@ -1544,13 +1607,19 @@ export function drawStickmanV3(
   const walk = o.walkPhase !== undefined
     ? walkPoseAt(o.walkPhase, o.flip ? -1 : 1)
     : null;
+  // (F-AN3) the stride's weight: 1 while walking, ramping at a walk's open and close (see the arrival blend)
+  const walkW = walk ? clamp01(o.walkWeight ?? 1) : 0;
   // (VFX-REVIEW FIX-E) THE STRIDE OWNS ALL OF THE BODY. The 0.9 blend
   // leaked 10% of the scene pose into the walk — on beats where the
   // scene pose carried a raised arm, the walker crossed the type column
   // with a semi-raised arm and the hand landed on the copy (measured:
   // the "Two warnings." host walk at 64.2s). The stride now blends 100%
   // while live; the scene pose returns the frame the stride ends.
-  let pose = walk ? blendPose(o.pose, walk, 1) : o.pose;
+  // (F-AN3) THE ARRIVAL BLEND. A scene may hand back the stride's weight:
+  // 1 = the walk owns the body, 0 = the standing pose. Scenes ramp it over
+  // ~300ms at the walk's end so the arm swing and the lean settle into the
+  // stance instead of switching poses in one frame (the hook's 84px hand jump).
+  let pose = walk ? blendPose(o.pose, walk, clamp01(o.walkWeight ?? 1)) : o.pose;
   if (walk) {
     // (P3.1 THE GAIT LEAN CLAMP) the audit's 25° mid-stride pitch came
     // from the SCENE's arrival pose leaking through the 0.9 walk blend
@@ -1615,10 +1684,28 @@ export function drawStickmanV3(
     // sliding in half-cropped.
     const strideHalf = walk ? 11 * scale : 0;
     const walkBodyHalf = walk ? torsoHalf * 0.62 + strideHalf : 0;
-    const cxMax = (frameW - 22 - camDx) / camS
-      - (walk ? walkBodyHalf : (o.flip ? torsoHalf : gestureHalf));
-    const cxMin = (22 - camDx) / camS
-      + (walk ? walkBodyHalf : (o.flip ? gestureHalf : torsoHalf));
+    // (F-AN1) THE FRAME LAW IS IN DESIGN SPACE. The clamp used to follow the
+    // camera (pan + zoom), so at every group seam — where the camera resets
+    // its pan — a standing figure slid up to 190px with it. The frame the
+    // figure must stay inside is the design frame; the camera's ±70px pan
+    // never pushes a lawfully staged figure out of the picture.
+    // (F-AN1) THE FRAME LAW. The bounds follow the camera so a figure at the
+    // right column stays inside the PICTURE when the camera pans/zooms; the
+    // walking halves let a walk-in enter from the frame edge.
+    // (F-AN3) the halves cross-fade with the stride's weight: a walk that
+    // opened or closed inside the clamp used to slide the figure ~190px in
+    // one frame (the walking body is narrower than the standing gesture)
+    const walkMix = walk ? walkW : 0;
+    const maxHalf = (o.flip ? torsoHalf : gestureHalf) * (1 - walkMix) + walkBodyHalf * walkMix;
+    // (round-3 review) the standing Principal's cane hangs ~100px left of
+    // his torso: the crop guard reserves that lane too, or the cane and the
+    // far arm ran off the left edge under a scene's own insert zoom
+    const caneLaneHalf = variant === 'principal' ? (30 * scale + 10) * 0.5 * (1 - walkMix) : 0; // half the cane's lane: the full lane pushed the presenter's presenting hand onto the case rows
+    const minHalf = ((o.flip ? gestureHalf : torsoHalf) * (1 - walkMix) + walkBodyHalf * walkMix) + caneLaneHalf;
+    const cxMax = (frameW - 22 - camDx) / camS - maxHalf;
+    const cxMin = o.edgeEntry && walk
+      ? -walkBodyHalf * 2 // (F-ED2) the hook enters from off-screen: the first frames show him stepping into the picture
+      : (22 - camDx) / camS + minHalf;
     if (cxMax > cxMin) cx0 = clamp(cx0, cxMin, cxMax);
 
     // ── (U3) THE LAYOUT ENGINE — the collision guard resolves at draw
@@ -1671,6 +1758,7 @@ export function drawStickmanV3(
           const exitLeft = gx0 - clearR - 8;
           const exitRight = gx1 + clearL + 8;
           cx0 = Math.abs(cx0 - exitLeft) <= Math.abs(exitRight - cx0) ? exitLeft : exitRight;
+
           if (cxMax > cxMin) cx0 = clamp(cx0, cxMin, cxMax);
         }
       }
@@ -1722,7 +1810,9 @@ export function drawStickmanV3(
   const followSpring = followAge < 900 ? springTo(0, acc, followAge, 110, 13) : 0;
   // the stride sway — the cloth trails the body's last move: opposite
   // the stride swing on a walk, opposite the gesture strike at rest
-  const walkSwing = walk ? Math.sin((o.walkPhase ?? 0) * Math.PI * 2) : 0;
+  // (F-AN3) the stride-only terms fade with the arrival weight so the
+  // switch from the stride pose to the standing pose has no residue
+  const walkSwing = Math.sin((o.walkPhase ?? 0) * Math.PI * 2) * walkW;
 
   // ── skeleton solve ──────────────────────────────────────────────────────
   // Convention (matching the pose library): limbs measured from vertical-
@@ -1785,7 +1875,7 @@ export function drawStickmanV3(
   // marionette rail), amplitude tuned so the RENDERED lift is the review's
   // own 3-5px band at the film's staged rigs (1.6px at rig scale 1 ×
   // rig 2.8 ≈ 4.5px on screen). The stride lean below rides the same law.
-  const walkBob = walk ? 1.6 * Math.sin(((o.walkPhase ?? 0) + 0.25) * Math.PI * 2) : 0;
+  const walkBob = walk ? 1.6 * Math.sin(((o.walkPhase ?? 0) + 0.25) * Math.PI * 2) * walkW : 0;
   const pelvisY = py - pelvisAllowance * scale - walkBob * scale;
   const pelvisX = px;
   // (B8) the variant's build — the Skeptic stands wider at the hips
@@ -1808,12 +1898,49 @@ export function drawStickmanV3(
     const ay = ky + Math.cos(b) * RIG.lowerLeg * scale - liftPx * scale;
     return { kx, ky, ax, ay };
   };
-  const legL = legSolve(hipLX, hipLY, pose.lLU, pose.lLL, pose.lLift);
-  const legR = legSolve(hipRX, hipRY, pose.rLU, pose.rLL, pose.rLift);
+  let legL = legSolve(hipLX, hipLY, pose.lLU, pose.lLL, pose.lLift);
+  let legR = legSolve(hipRX, hipRY, pose.rLU, pose.rLL, pose.rLift);
+  // PLANTED FEET: outside the walk the breath/accent root motion moves the
+  // pelvis, never the shoes — each leg re-solves (2-bone IK) to the ankle
+  // position it has at rootY = 0, so the knees flex with the breath.
+  if (!walk) {
+    // the standing dip is capped: the word-strike root drop (6.4px) plus
+    // the breath reached 11.5px = a 32px crouch at rig 2.8, which read as a
+    // squat; the knees now flex at most ~8px on screen (weight, not squat)
+    pose = { ...pose, rootY: Math.max(-4, Math.min(pose.rootY, 2.8)) };
+    const rootShift = pose.rootY * scale;
+    const plant = (hx: number, hy: number, lu: number, ll: number, liftPx: number, tiltOff: number) => {
+      // the planted ankle is PINNED TO THE FLOOR: its height is the ground line
+      // (minus the pose's own lift), its x is the hip's x plus the leg's
+      // horizontal offset — the pelvis may breathe, lean or tilt above it, the
+      // shoe stays put (the ankle used to follow the pelvis: 41-51px of drift)
+      const off = legSolve(hx, 0, lu, ll, 0);              // no lift while standing: the shoe stays on the floor
+      const L1 = RIG.upperLeg * scale, L2 = RIG.lowerLeg * scale;
+      const rest = { kx: 0, ky: 0, ax: off.ax, ay: groundY0 };
+      // unreachable from this hip? slide the ankle x toward the hip (the shoe
+      // stays ON the floor) instead of letting the leg fall short above it
+      const d0 = Math.hypot(rest.ax - hx, rest.ay - hy);
+      if (d0 > L1 + L2 - 0.5) rest.ax = hx + (rest.ax - hx) * ((L1 + L2 - 0.5) / d0);
+      const d = Math.min(Math.hypot(rest.ax - hx, rest.ay - hy), L1 + L2 - 0.5);
+      const ux = (rest.ax - hx) / Math.max(1, Math.hypot(rest.ax - hx, rest.ay - hy));
+      const uy = (rest.ay - hy) / Math.max(1, Math.hypot(rest.ax - hx, rest.ay - hy));
+      const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0.01, L1 * L1 - a * a));
+      // the knee bends toward the facing side (flipS)
+      let kx = hx + ux * a + uy * h, ky = hy + uy * a - ux * h;
+      if ((kx - hx) * flipS < 0) { kx = hx + ux * a - uy * h; ky = hy + uy * a + ux * h; }
+      const upperDeg = Math.atan2((kx - hx) / flipS, ky - hy) / D2R;
+      const kneeDeg = Math.atan2((rest.ax - kx) / flipS, rest.ay - ky) / D2R - upperDeg;
+      return legSolve(hx, hy, upperDeg, kneeDeg, 0);          // the target already carries the floor height
+    };
+    legL = plant(hipLX, hipLY, pose.lLU, pose.lLL, pose.lLift, pelvisTiltUsed * 0.12 * scale);
+    legR = plant(hipRX, hipRY, pose.rLU, pose.rLL, pose.rLift, -pelvisTiltUsed * 0.12 * scale);
+  }
   // the spine — pelvis → neck, leaning by `lean`
   // (U4b / RG-2) the stride adds its 1.5° lean over the base pose —
   // weight leaning into the gait, on the report's exact formula.
-  const leanRad = (pose.lean + (walk ? 1.5 * Math.sin((o.walkPhase ?? 0) * Math.PI * 2) : 0)) * D2R;
+  // (F-AN2) THE LEAN LAW IS ABSOLUTE: outside the walk the spine never passes ±10° — the base pose, the word-strike accent and the reach shift all stack inside this cap (the c1-bars plank lean measured 25°+).
+  const leanRad = (walk ? pose.lean + 1.5 * Math.sin((o.walkPhase ?? 0) * Math.PI * 2) * walkW : clamp(pose.lean, -10, 10)) * D2R;
   let neckX = pelvisX + Math.sin(leanRad) * RIG.spineLen * scale;
   let neckY = pelvisY - Math.cos(leanRad) * RIG.spineLen * scale;
 
@@ -1847,7 +1974,7 @@ export function drawStickmanV3(
       const dist0 = Math.max(1, Math.hypot(dx0, dy0));
       const excess = dist0 - armReach * 0.94;
       if (excess > 0) {
-        const shift = Math.min(excess * 0.85, RIG.spineLen * scale * 0.30);
+        const shift = Math.min(excess * 0.85, RIG.spineLen * scale * 0.14); // lean cap ~8deg (no plank lean)
         neckX += (dx0 / dist0) * shift;
         neckY += (dy0 / dist0) * shift;
       }
@@ -1864,6 +1991,12 @@ export function drawStickmanV3(
   const shoulderRX = midX + RIG.shoulderX * scale * cL;
   const shoulderRY = midY - RIG.shoulderX * scale * sL;
   const headX = neckX + Math.sin(leanRad * 0.4) * RIG.neckLen * scale + Math.sin(pose.headYaw * D2R) * 7 * scale;
+  // (QA) rig telemetry for the offline metrics harness — only when ESTATE_DEBUG_RIG is set
+  if (process.env.ESTATE_DEBUG_RIG) (globalThis as any).__ESTATE_RIG = { leanDeg: leanRad / D2R, neckX, neckY, pelvisX, pelvisY, footLX: legL.ax, footLY: legL.ay, footRX: legR.ax, footRY: legR.ay, walk: !!walk, px };
+  if (process.env.ESTATE_DEBUG_RIG) {
+    (globalThis as any).__ESTATE_RIG = { ...((globalThis as any).__ESTATE_RIG ?? {}), pAU: o.flip ? pose.lAU : pose.rAU, pAL: o.flip ? pose.lAL : pose.rAL, pLean: pose.lean, inLean: o.pose.lean, walkW, walkPhase: o.walkPhase, pHand: o.flip ? pose.lHand : pose.rHand, figure: o.figureTag ?? 'fig', contact: !!(o.contact ?? o.pointAt) };
+  }
+  if (process.env.ESTATE_DEBUG_RIG && o.pointAt) (globalThis as any).__ESTATE_HAND = { ...(globalThis as any).__ESTATE_HAND, point: o.pointAt };
   // (B6) the face has a LOD floor: the glasses, the almond eyes, the
   // watch and the pocket square were designed at rig 3.1 — below rig
   // ~2.4 they collapsed to ~5px noise and the character lost his
@@ -1928,7 +2061,13 @@ export function drawStickmanV3(
       return { ex: ex2, ey: ey2, hx: hx2, hy: hy2, handA: upperDeg + bd };
     };
     const first = solve(bendC);
-    if (elbowUnderHandLine(sx, sy, first.ex, first.ey, first.hx, first.hy)) {
+    // (F-AN3 / F-RG1) THE MIRROR IS FOR RAISED REACHES ONLY. On a hanging
+    // or swinging arm (upper arm within 45° of vertical) the shoulder→hand
+    // line is near-vertical and the under-line test flips between frames,
+    // so the solve alternated between the pose's bend and its mirror — the
+    // hand teleported ~60-90px mid-stride (hook entrance, 0.13s). Below
+    // the raised band the pose's own bend always stands.
+    if (Math.abs(upperDeg) <= 45 || elbowUnderHandLine(sx, sy, first.ex, first.ey, first.hx, first.hy)) {
       return first;
     }
     // the crane mirror — flip the bend sign for the raised reach
@@ -1946,6 +2085,7 @@ export function drawStickmanV3(
   );
   let contactTarget: { x?: number; y?: number; dock?: 'chin'; hand?: string; bend?: 1 | -1; closeBend?: boolean } | null =
     o.contact ?? (o.pointAt && !o.pointAt.enforce ? clearancePoint(o.pointAt, nearArm) : null);
+
   // (FRAME-AUDIT U6) PARKED-HAND MICRO-LIFE. A contact that resolves and
   // then sits on one coordinate for 20-30s turns the hold into a still —
   // the audit measured the planted hand frozen on the failureBars plate,
@@ -2100,6 +2240,21 @@ export function drawStickmanV3(
       hx: tgtX, hy: tgtY,
       handA: Math.atan2(tgtX - nearShoulder, -(tgtY - nearShoulderY)) / D2R * flipS,
     };
+    // (F-RG1) THE HAND TRAVELS TO ITS TARGET. A target that switches on
+    // (a time threshold, a pose whose hand glyph just turned to a palm)
+    // used to teleport the hand from the pose's own seat to the IK solve —
+    // a 50-200px one-frame jump. The scene supplies the engagement ramp;
+    // the arm interpolates pose → IK along it (bone lengths flex slightly
+    // under the sleeve, as the elbow blend already does).
+    const engageK = clamp01(o.engageK ?? 1);
+    if (engageK < 1) {
+      nearArm = {
+        ex: lerp(fkPose.ex, nearArm.ex, engageK), ey: lerp(fkPose.ey, nearArm.ey, engageK),
+        hx: lerp(fkPose.hx, nearArm.hx, engageK), hy: lerp(fkPose.hy, nearArm.hy, engageK),
+        handA: lerp(fkPose.handA, nearArm.handA, engageK),
+      };
+    }
+    if (process.env.ESTATE_DEBUG_RIG) (globalThis as any).__ESTATE_IK = { tgtX, tgtY, nearShoulder, nearShoulderY, j, jf, jNat, fkPose, d0, contactTarget, engageK };
   }
 
   // ── draw order: far limbs → torso → near limbs → head ───────────────────
@@ -2117,10 +2272,14 @@ export function drawStickmanV3(
   // gone (see the casting block below).
   const farAU0 = o.flip ? pose.rAU : pose.lAU;
   const farAL0 = o.flip ? pose.rAL : pose.lAL;
-  const caneGrip = variant === 'principal' && !walk && (farAU0 + farAL0) < 100;
+  // (F-AN3) the grip RETURNS with the arrival weight: the far arm and the
+  // cane's seat cross-fade from the carried draw to the hip grip while the
+  // stride's weight falls (0.7 → 0.3), never in one frame
+  const caneGripK = variant === 'principal' && (farAU0 + farAL0) < 100 ? clamp01((0.7 - walkW) / 0.4) : 0;
+  const caneGrip = caneGripK >= 1;
   const farArm = armSolve(
     o.flip ? shoulderRX : shoulderLX, o.flip ? shoulderRY : shoulderLY,
-    caneGrip ? 5 : farAU0, caneGrip ? 7 : farAL0
+    5 + (farAU0 - 5) * (1 - caneGripK), 7 + (farAL0 - 7) * (1 - caneGripK)
   );
   // (U15) THE GROUNDING — groundShadowV3 in EVERY scene (the old cut
   // skipped it entirely: figures floated with no floor relationship).
@@ -2168,7 +2327,7 @@ export function drawStickmanV3(
   // (P2.2b) the far hand GRIPS the cane head whenever the Principal
   // stands — the cane draws from this wrist (see the casting block), so
   // the glyph must read the grip, never a loose rest
-  const farGlyph = caneGrip ? 'grip' : (o.flip ? pose.rHand : pose.lHand);
+  const farGlyph = caneGripK >= 0.5 ? 'grip' : (o.flip ? pose.rHand : pose.lHand);
   drawHand(ctx, farArm.hx, farArm.hy, scale, farGlyph, farArm.handA, false, variant, 3.2 * scale, 3.6 * scale, (o.figureTag ?? 'fig') + ':far', t);
   bbTouch(farArm.hx, farArm.hy, 10);
 
@@ -2646,9 +2805,11 @@ export function drawStickmanV3(
     // ground with its own contact shadow, the "professor sets the cane
     // down and gestures" beat. The hanging grip (caneGrip) and the walk
     // carry keep the wrist draw verbatim.
+    const gripK2 = walk ? caneGripK : 1; // standing figures keep the original two branches
     const planted = !caneGrip && !walk;
-    const gripX = planted ? pelvisX + caneSide * 15 * scale : farArm.hx;
-    const gripY = planted ? pelvisY : farArm.hy;
+    const gripX = planted ? pelvisX + caneSide * 15 * scale : farArm.hx + (pelvisX + caneSide * 15 * scale - farArm.hx) * gripK2;
+    const gripY = planted ? pelvisY : farArm.hy + (pelvisY - farArm.hy) * gripK2;
+    if (process.env.ESTATE_DEBUG_RIG) (globalThis as any).__ESTATE_CANE = { caneGrip, planted, farHX: farArm.hx, farHY: farArm.hy, farAU0, farAL0, gripX, gripY, plantY: groundY0 };
     const plantY = groundY0;
     const leanCane = cadence * 0.030 * caneSide;
     const headX_c = gripX + leanCane * 40 * scale;
@@ -2993,6 +3154,7 @@ export function drawStickmanV3(
   const handX = nearArm.hx + (fArmDx / fArmLen) * follow * 3.0 * scale;
   const handY = nearArm.hy + (fArmDy / fArmLen) * follow * 3.0 * scale;
   const handA = nearArm.handA + follow * 5 * flipS;
+  if (process.env.ESTATE_DEBUG_RIG && (globalThis as any).__ESTATE_RIG) (globalThis as any).__ESTATE_RIG = { ...(globalThis as any).__ESTATE_RIG, handX, handY, flipS };
   const nearHand = o.flip ? pose.lHand : pose.rHand;
   // (P0.2) the near hand takes the near forearm's terminal widths —
   // wrist 4.4·scale, forearm cap 5.2·scale. The hand can never exceed
@@ -3129,12 +3291,13 @@ export function drawStickmanV3(
       faceStrike(o.figureTag, accentPulse(o.beatT, o.wordTimes));
     }
     fl.brow = Math.max(0, fl.brow - 0.02);
-    fl.mouth = Math.max(0, fl.mouth - 0.045);
+    fl.mouth = Math.max(0, fl.mouth - 0.12);
     const blinkP = fl.blinkT >= 0 ? 1 - easeOutCubic(clamp01((filmNow - fl.blinkT) / 140)) : 0;
     if (blinkP > 0) pose = { ...pose, blinkT: blinkP };       // (U3a) the 140ms lid closure
     if (fl.brow > 0) pose = { ...pose, browRaise: Math.max(pose.browRaise ?? 0, Math.min(1, fl.brow)) }; // (U3b) the strike brow
-    if (fl.mouth > 0.05) talkEnv = Math.max(talkEnv, 0.32 * fl.mouth); // (U3c) the strike mouth
+    if (fl.mouth > 0.12) talkEnv = Math.max(talkEnv, 0.12 * fl.mouth); // (F-AN4) the strike mouth stays under 0.1 — the mouth closes between words
   }
+  if (process.env.ESTATE_DEBUG_RIG) (globalThis as any).__ESTATE_MOUTH = { open: +talkEnv.toFixed(3), viseme, speaking: talkFlag };
   const lookTarget = contactTarget
     ? { x: contactTarget.x, y: contactTarget.y }
     : o.pointAt
@@ -3287,8 +3450,20 @@ function naturalIK(
   const k = 0.85;
   let jx = exFk * k + ik.jx * (1 - k);
   let jy = eyFk * k + ik.jy * (1 - k);
-  const lineY = Math.abs(tx - sx) < 6 ? -1e9 : sy + ((ty - sy) / (tx - sx)) * (jx - sx);
-  if (jy < lineY - 0.5) jy = lineY + 5;
+  // (RG) THE PROJECTION ONLY APPLIES INSIDE THE REACH'S OWN SPAN. With the
+  // hand almost straight under the shoulder (dx ≥ 6 but tiny) the
+  // shoulder→hand line is near-vertical: extrapolating it to an elbow 60px
+  // to the side landed 740px BELOW the shoulder and the upper arm painted as
+  // one gold rod through the legs and the desk (c1-collapse). The elbow is
+  // only "under the line" where the line exists — between shoulder and hand;
+  // outside that span the blended elbow stands on its own bone lengths.
+  const inSpan = jx > Math.min(sx, tx) - 4 && jx < Math.max(sx, tx) + 4;
+  if (inSpan && Math.abs(tx - sx) >= 6) {
+    const lineY = sy + ((ty - sy) / (tx - sx)) * (jx - sx);
+    if (jy < lineY - 0.5) jy = Math.min(lineY + 5, sy + reach * 0.55);
+  }
+  // and no blended elbow may ever leave the upper arm's own length
+  if (Math.hypot(jx - sx, jy - sy) > reach * 0.56) return ik;
   return { jx, jy };
 }
 

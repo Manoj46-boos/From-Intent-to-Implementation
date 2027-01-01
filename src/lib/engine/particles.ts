@@ -55,10 +55,10 @@ function build(
         seed,
         x: u * W,
         y: v * H,
-        r: 1.2 + q * 2.6,
+        r: 2.0 + q * 1.8,             // (F-FX1) 2–4 px: visible at 1080p and after the 480p transcode
         vy: -(10 + q * 16),           // px/s upward
         vx: Math.sin(seed * 12.9898) * 6,
-        a: 0.05 + v * 0.12,
+        a: 0.26 + v * 0.14,           // (F-FX1) 0.26–0.40 alpha (was 0.05–0.17: invisible)
         hue: PALETTE.key,
       };
     case 'coldAsh':
@@ -66,10 +66,10 @@ function build(
         seed,
         x: u * W,
         y: v * H,
-        r: 1.0 + q * 2.0,
+        r: 2.0 + q * 1.6,
         vy: 8 + q * 12,               // sinking
         vx: Math.sin(seed * 4.898) * 4,
-        a: 0.04 + v * 0.09,
+        a: 0.18 + v * 0.12,
         hue: PALETTE.steel,
       };
     case 'paperMotes':
@@ -80,7 +80,7 @@ function build(
         r: 1.6 + q * 3.2,
         vy: -(6 + q * 10),
         vx: Math.cos(seed * 2.33) * 9,
-        a: 0.045 + v * 0.08,
+        a: 0.06 + v * 0.06,          // (F-FX1) paper motes stay a hint (the gold dust carries the visibility law)
         hue: '#EFE7D3',
       };
     case 'lampFlare':

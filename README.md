@@ -18,7 +18,7 @@ This is the successor studio to the K-Shaped Economy engine, rebuilt around a co
 
 ## The film
 
-- **The debut is the first-upload cut** (`FIRST_UPLOAD_CUT` — the default render target, `node tools/kaggle-render.mjs`): cold open → broken statistic → 2026 data → one case file → the audit. **Measured ~13.4–13.5 min** with the current script + `en-US-AndrewMultilingualNeural`; the length gate ships re-banded to the measured cut (13.2–13.9 min), so the documented runbook renders green on a fresh clone without undocumented flags (U1/F-51). A zero-subscriber channel defends a 10-minute shape; the top quartile of 5–15-minute videos clears ~41% average percentage viewed against ~33% for 15–60 minutes (AIR Media-Tech, 2025). The **~26.5-minute full ledger** (30 fps, 1080p, 720p option) ships as the follow-up once the channel has a retention baseline — render it with `node tools/kaggle-render.mjs --cut full --full`.
+- **The debut is the first-upload cut** (`FIRST_UPLOAD_CUT` — the default render target, `node tools/kaggle-render.mjs`): cold open → broken statistic → 2026 data → one case file → the audit. **Measured 12.5 min (12:29, 22,481 frames) on the Edge-TTS word clock** with the current script + `en-US-AndrewMultilingualNeural`; the length gate ships re-banded to that measured cut (an 11.5–13.5 min envelope), so the documented runbook renders green on a fresh clone without undocumented flags (U1/F-51, F-QC3). A zero-subscriber channel defends a 10-minute shape; the top quartile of 5–15-minute videos clears ~41% average percentage viewed against ~33% for 15–60 minutes (AIR Media-Tech, 2025). The **~26.5-minute full ledger** (30 fps, 1080p, 720p option) ships as the follow-up once the channel has a retention baseline — render it with `node tools/kaggle-render.mjs --cut full --full`.
 - **9 chapters** mirroring the script’s retention architecture: the 1973 reunion cold open → the broken 70% statistic → the verified 2026 survey data → Gucci vs Hermès → the Pritzker exception → the operating system → preparing heirs → the case against → **the five-question audit** (the save artifact)
 - **~300 spoken sentences** of neural voiceover (free Microsoft/Edge voices, per-beat vocal direction: calm/urgent/reveal); measured per-word Edge-TTS boundaries drive the karaoke captions
 - **The Estate Suite** — an original score composed in code (royalty-free, monetizable), with dramatic-silence windows ducked before each payoff line
@@ -62,7 +62,7 @@ The full render path is browser-free and runs on a free Kaggle CPU session; the 
 # Kaggle CPU, one cell per line:
 !pip install huggingface_hub
 !npm i canvas @andresaya/edge-tts typescript
-!EDGE_TTS=1 node tools/kaggle-render.mjs                 # debut cut, ~13.4 min measured (the default)
+!EDGE_TTS=1 node tools/kaggle-render.mjs                 # debut cut, 12.5 min measured on the Edge-TTS clock (the default)
 !EDGE_TTS=1 node tools/kaggle-render.mjs --cut full      # 26.4-min follow-up film
 !EDGE_TTS=1 node tools/kaggle-render.mjs --segments 16   # OOM-proof variant: 16 fresh-process segments, auto-concat (U14)
 !node tools/kaggle-render.mjs --finalize                 # loudnorm I=-14 TP=-1.5 LRA=11
@@ -79,12 +79,15 @@ The signature 3D Principal — the 2D film's own rig metrics, pose table, palett
 ```bash
 # local / any Blender-as-module box (Python 3.11):
 pip install bpy numpy
-python3 tools/estate_3d_upgrade.py --out frames3d --res 854x480 --samples 32 --seconds 6   # CPU smoke test
-python3 tools/estate_3d_upgrade.py --out frames3d --res 1920x1080 --samples 128            # full render
-npm run render:3d                                  # the pipeline slot (smoke test)
+python3 tools/estate3d/estate3d_pipeline.py --out frames3d --res 854x480 --samples 16 --seconds 7   # CPU smoke test (7 s: walk-in, bars, hand contact)
+python3 tools/estate3d/estate3d_pipeline.py --out frames3d --res 1920x1080 --samples 64              # full shot list at delivery quality
+npm run render:3d                                                                                   # the pipeline slot (smoke test)
+# or with a Blender install (no pip): blender -b -P tools/estate3d/estate3d_pipeline.py -- --out frames3d --seconds 7
 ```
 
-Kaggle cells (one per step, GPU T4/P100 session) live in `tools/estate-3d-kaggle-cells.txt`; the Hugging Face upload reads the token from Kaggle Secrets — no token in code, no token on a command line. The 3D figure renders RGBA and composites UNDER the existing 2D chart layer (or runs as full-3D shots from its BEATS table).
+The pipeline (`tools/estate3d/estate3d_pipeline.py`, tested on Blender 4.5 / Cycles CPU) builds the Principal as capsule geometry on a 22-bone armature (part-based skinning, IK shins and forearms, connected feet), an analytic gait, a low desk and a bar-chart stage, the three-light law as real lamps, a SHOTS table (walk-in → bars → hand contact → turn), and encodes to MP4 with ffmpeg. `--frames 0,60,120` renders stills instead. The earlier `tools/estate_3d_upgrade.py` / `tools/estate-ledger-3d.py` scripts were removed: they placed the limbs at one scale inside a body at another and read Blender's own argv as pipeline options, so they could not render.
+
+Kaggle cells (one per step, GPU T4/P100 session) live in `tools/estate3d/kaggle_cells.txt`; the Hugging Face upload reads the token from Kaggle Secrets — no token in code, no token on a command line. `tools/estate3d/chrome_overlay.mjs` renders the 2D engine's karaoke captions and progress rail on a transparent canvas for an ffmpeg overlay over the 3D frames.
 
 ## Fonts
 

@@ -5,7 +5,7 @@
  * (the five-question save artifact).
  */
 
-import { clamp, clamp01, easeOutExpo, easeOutCubic, stagger as staggerFn, hash01, hashStr, wrapWords } from './easing';
+import { clamp, clamp01, easeOutExpo, easeOutCubic, easeInOutSine, stagger as staggerFn, hash01, hashStr, wrapWords } from './easing';
 import {
   PALETTE, rgba, setFont, fitText, roundRect, drawSeal, cornerTicks,
   FONT_DISPLAY, FONT_UI, TYPE_FLOOR, LABEL_FLOOR, paintBg, TONE, CAPTION_ZONE_TOP, PANEL_INK,
@@ -137,7 +137,7 @@ export function bigTextScene(g: SceneCtx): void {
   const cy = H * 0.47 + (1 - easeOutExpo(inP)) * 30;
   // the kicker — (U4) seated from t=0, its gold rule with it
   if (kicker) {
-    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 4), 800);
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 800);
     ctx.fillStyle = rgba(PALETTE.gold, 0.95);
     ctx.textBaseline = 'middle';
     // (TEXT-03 / M12) spacing through drawSpaced — identical pixels on
@@ -161,14 +161,26 @@ export function bigTextScene(g: SceneCtx): void {
   size = Math.max(size, TYPE_FLOOR + 8);
   setFont(ctx, FONT_DISPLAY, size, 600);
   ctx.textAlign = 'center';
+  // (F-SB2) THE THIRD STATE. A 20s+ statement beat held two states (the
+  // lines in, the gold underline at 6.2s) and then sat still. From the
+  // beat's fourth sentence (62% of the beat when there are fewer) the
+  // verdict line takes the stage: it grows 8% about its own centre while
+  // the other lines dim to 55% — one recomposition, on the narration.
+  const sOns3 = g.sentenceOnsets ?? [];
+  const thirdAt = sOns3.length >= 4 ? sOns3[3] : d * 0.62;
+  const k3 = easeInOutSine(clamp01((t - thirdAt) / 600));
+  const goldI = tone === 'gold' ? Math.min(1, lines.length - 1) : -1;
   lines.forEach((ln, i) => {
     const ly = cy + (i - (lines.length - 1) / 2) * size * 1.24;
     const pop = staggerFn(t, i, 190, 760);
     ctx.save();
-    ctx.globalAlpha = inP * pop;
-    ctx.fillStyle = i === (tone === 'gold' ? Math.min(1, lines.length - 1) : -1)
-      ? PALETTE.goldDisplay
-      : PALETTE.ivory;
+    ctx.globalAlpha = inP * pop * (i === goldI ? 1 : 1 - 0.45 * k3);
+    ctx.fillStyle = i === goldI ? PALETTE.goldDisplay : PALETTE.ivory;
+    if (i === goldI && k3 > 0) {
+      ctx.translate(textCx, ly);
+      ctx.scale(1 + 0.08 * k3, 1 + 0.08 * k3);
+      ctx.translate(-textCx, -ly);
+    }
     ctx.translate(0, (1 - pop) * 18);
     ctx.fillText(ln, textCx, ly);
     ctx.restore();
@@ -190,7 +202,7 @@ export function bigTextScene(g: SceneCtx): void {
       const kly = cy + (goldIdx - (lines.length - 1) / 2) * size * 1.24;
       ctx.save();
       ctx.strokeStyle = rgba(PALETTE.goldDisplay, 0.92);
-      ctx.lineWidth = 3.4;
+      ctx.lineWidth = 3.4 * (1 + 0.6 * k3); // (F-SB2) the rule weightens with the verdict line
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(textCx - kw / 2, kly + size * 0.72);
@@ -205,7 +217,7 @@ export function bigTextScene(g: SceneCtx): void {
   setFont(ctx, FONT_DISPLAY, size, 600);
   let maxLine = 0;
   for (const ln of lines) maxLine = Math.max(maxLine, ctx.measureText(ln).width);
-  registerText('bigtext-block', textCx - maxLine / 2, cy - lines.length * size * 0.72, maxLine, lines.length * size * 1.44 + 80);
+  registerText('bigtext-block', textCx - maxLine / 2 - maxLine * 0.04 * k3, cy - lines.length * size * 0.72 - size * 0.05 * k3, maxLine * (1 + 0.08 * k3), lines.length * size * 1.44 + 80 + size * 0.1 * k3); // (F-SB2) the grown verdict line stays inside the registered block
 
   goldMotes(ctx, W, H, t, 0.7);
   // ── the statement-beat rule (3.5) + the interaction motif (3.1): the
@@ -395,7 +407,7 @@ export function quoteCardScene(g: SceneCtx): void {
     setFont(ctx, FONT_DISPLAY, Math.max(qSizeSafe, TYPE_FLOOR), 600);
     let qMaxW2 = 0;
     for (const ln of qLines) qMaxW2 = Math.max(qMaxW2, ctx.measureText(ln).width);
-    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 700);
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
     const attrW = ctx.measureText(attribution.toUpperCase()).width;
     registerText('quote-plate', px + 66, qTopSafe - 30, Math.max(qMaxW2, attrW) + 68, qBlockH + 118, 0, 24);
   }
@@ -408,7 +420,7 @@ export function quoteCardScene(g: SceneCtx): void {
   // statement holds. The witness figure stays; the plate visibly
   // finishes assembling mid-hold.
   drawOnReveal(ctx, px + 66, py + plateH * 0.76, plateW - 150, plateH * 0.16, act2, () => {
-    setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 700);
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
     ctx.fillStyle = PANEL_INK.bronze;
     drawSpaced(ctx, attribution.toUpperCase(), px + 90, py + plateH * 0.82, 3, 'left'); // (TEXT-03) drawSpaced
     // the gold kicker rule under the attribution — the frame's value accent
@@ -633,7 +645,7 @@ export function stampCardScene(g: SceneCtx): void {
       const dlY = plateY6 + 40;
       const dlW = 218;
       drawOnReveal(ctx, dlX - 10, dlY - 16, dlW + 12, 36, act2, () => {
-        setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 10), 700);
+        setFont(ctx, FONT_UI, LABEL_FLOOR, 700);
         ctx.fillStyle = rgba(PALETTE.ink, 0.72);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -874,7 +886,7 @@ export function auditCardScene(g: SceneCtx): void {
   cornerTicks(ctx, px + 16, py + 16, cardW - 32, cardH - 32, 26, 0.9);
   // the header — the seal + the title
   drawSeal(ctx, px + 74, py + 78, 34, 1);
-  setFont(ctx, FONT_UI, Math.max(26, LABEL_FLOOR - 2), 800);
+  setFont(ctx, FONT_UI, LABEL_FLOOR, 800);
   ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
   ctx.textBaseline = 'middle';
   drawSpaced(ctx, 'THE FIVE-QUESTION AUDIT', px + 128, py + 66, 5, 'left'); // (TEXT-03) drawSpaced
@@ -915,7 +927,7 @@ export function auditCardScene(g: SceneCtx): void {
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.55);
     ctx.textBaseline = 'middle';
     ctx.fillText(String(gi + 1), px + 44, gy + rowH * 0.34);
-    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 800);
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.26); // (UPG-F07) the ghost kicker whispers — geometry reads, words do not // (VFX-REVIEW F-18) lifted to the 28px content floor
     ctx.letterSpacing = '3px';
     ctx.fillText(questions[gi].kicker, px + 92, gy + 14);
@@ -992,7 +1004,7 @@ export function auditCardScene(g: SceneCtx): void {
     // (VFX-REVIEW F-18) THE AUDIT KICKER CLEARS THE 28PX CONTENT FLOOR —
     // the engine's own audit called 24px "smeared at 480p"; the film's
     // save artifact no longer ships in that class.
-    setFont(ctx, FONT_UI, Math.max(28, LABEL_FLOOR - 4), 800);
+    setFont(ctx, FONT_UI, LABEL_FLOOR, 800);
     ctx.fillStyle = rgba(PALETTE.goldDeep, 0.95);
     ctx.letterSpacing = '3px';
     ctx.fillText(q.kicker, px + 92, ry + 14);

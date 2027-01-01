@@ -205,10 +205,14 @@ function rectsOverlap(
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 function intentPadFor(c: { x: number; y: number; w: number; h: number }): number | null {
+  // the WIDEST pad registered for this rect wins: two intents on one card
+  // (a 34px presentation pad and an 84px touch pad) used to resolve to
+  // whichever was registered first
+  let pad: number | null = null;
   for (const it of FRAME_INTENTS) {
-    if (rectsOverlap(it.rect, c)) return it.pad;
+    if (rectsOverlap(it.rect, c)) pad = pad === null ? it.pad : Math.max(pad, it.pad);
   }
-  return null;
+  return pad;
 }
 
 /** (U3) the live content registry, read at draw time. The layout engine
@@ -436,6 +440,32 @@ export function collectViolations(): Violation[] {
           pill: { x: r.x, y: r.y, w: r.w, h: r.h },
           depth: Math.round(Math.min(dx, dy)),
         });
+      }
+    }
+  }
+  // ── sweep 5 (F-QC1): TEXT-VS-TEXT, EVERY FRAME. The text-overlap law
+  // above only fires for sites that opted in via assertNoOverlap; the
+  // c1-bars garble (row label under the title) and the c3-lock smear
+  // (ring caption over the source dock) never called it. Any two
+  // label-height rects (< 70px tall) sharing more than 2px of pixels in
+  // both axes is garbled type, whoever registered them. Cards and plates
+  // (taller) are exempt: labels legitimately sit on them.
+  {
+    const labels = REG.filter((r) => r.kind === 'content' && r.h > 0 && r.h < 70);
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i + 1; j < labels.length; j++) {
+        const a = labels[i], b = labels[j];
+        const dx = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+        const dy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+        if (dx > 2 && dy > 2) {
+          out.push({
+            id: a.id,
+            kind: 'text-vs-text',
+            rect: { x: a.x, y: a.y, w: a.w, h: a.h },
+            pill: { x: b.x, y: b.y, w: b.w, h: b.h },
+            depth: Math.round(Math.min(dx, dy)),
+          });
+        }
       }
     }
   }

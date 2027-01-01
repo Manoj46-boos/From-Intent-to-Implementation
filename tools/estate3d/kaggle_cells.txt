@@ -1,0 +1,39 @@
+# Kaggle runbook — the 3D character pipeline (free tier, no tokens in code)
+# One cell per step. Session: Settings -> Accelerator -> GPU T4 or P100 (Cycles uses CUDA/OptiX
+# when present and falls back to CPU automatically).
+
+## Cell 1 - Blender as a Python module (Kaggle images ship Python 3.11)
+!python --version
+!pip install -q bpy numpy
+
+## Cell 2 - get the pipeline + font (upload with the notebook file picker, or fetch from your repo)
+!git clone -q https://github.com/Manoj46-boos/From-Intent-to-Implementation repo && cd repo   # pipeline + fonts travel with the repo
+
+## Cell 3 - CPU smoke test (first 7 s: walk-in + bars + hand contact; about 2-4 min on CPU)
+!python tools/estate3d/estate3d_pipeline.py --out out_test --res 854x480 --samples 16 --seconds 7
+
+## Cell 4 - full shot list at delivery quality (GPU; 19 s x 30 fps = 570 frames)
+!python tools/estate3d/estate3d_pipeline.py --out out_full --res 1920x1080 --samples 64
+
+## Cell 5 (optional) - captions + progress rail from the 2D engine, composited over the 3D frames
+# Needs the repo (git clone), node + canvas + typescript, and the measured voice manifest
+# (.estate-manifest.json written by `EDGE_TTS=1 node tools/kaggle-render.mjs --probe`).
+!npm i -q canvas typescript
+!node tools/frame-dump.mjs --at 0 --out /tmp/x.png            # compiles the engine once
+!node tools/estate3d/chrome_overlay.mjs --repo . --manifest .estate-manifest.json --cut first --from 0 --to 19000 --out-dir chrome
+!ffmpeg -y -framerate 30 -i out_full/frames/f_%04d.png -framerate 30 -i chrome/c_%05d.png -filter_complex "[0:v][1:v]overlay=format=auto" -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart out_full/estate3d_captioned.mp4
+
+## Cell 6 - save the finished MP4 to Hugging Face (token read from Kaggle Secrets, never typed in code)
+from kaggle_secrets import UserSecretsClient
+import os
+os.environ['HF_TOKEN'] = UserSecretsClient().get_secret('HF_TOKEN')   # add the secret once under Settings -> Secrets
+!pip install -q huggingface_hub
+import subprocess, sys
+video = 'out_full/estate3d_captioned.mp4' if os.path.exists('out_full/estate3d_captioned.mp4') else 'out_full/estate3d.mp4'
+subprocess.run([sys.executable, 'tools/hf-upload.py', video, '--repo', '<your-hf-user>/estate-ledger-renders',
+                '--path-in-repo', os.path.basename(video)], check=True)
+
+# Notes
+# - Nothing above contains a token; HF_TOKEN exists only in the session environment.
+# - The 2D film's own runbook (tools/kaggle-render.mjs) is unchanged; the 3D pipeline replaces the
+#   scene layer shot by shot while the caption/progress chrome keeps coming from the 2D engine.

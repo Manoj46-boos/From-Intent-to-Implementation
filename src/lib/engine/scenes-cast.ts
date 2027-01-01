@@ -38,6 +38,8 @@ export interface PresenterOpts {
   gesture?: string;
   /** the content rect the presenter ENGAGES (the B1 discipline) */
   pointAt?: { x: number; y: number; w: number; h: number; hand?: 'point' | 'palm' };
+  /** (F-RG1) 0..1 ramp of the pointAt / contact takeover of the near arm */
+  engageK?: number;
   /** the one prop (B17: the figure and one prop) */
   prop?: 'document' | 'pen';
   /** subject-halo strength */
@@ -270,6 +272,7 @@ export function deskPresenter(g: SceneCtx, o: PresenterOpts = {}): void {
     pointAt,
     contact: deskRest,
     noNudge: o.noNudge,
+    engageK: o.engageK,
     register: o.register, // (U8/CD-1) the face register rides through
   });
 

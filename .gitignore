@@ -129,3 +129,4 @@ tools/probe-gold.mjs
 tools/probe-clasp-audit.cjs.bak
 __pycache__/
 *.pyc
+.estate-manifest.json
